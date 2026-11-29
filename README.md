@@ -53,8 +53,10 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
 - **Mesh editing** — `EditableMesh` with extrude/inset/bevel on primitive faces;
   inspector buttons edit the selected cube live (verts/faces count shown).
 - **Material node graph** — `View > Material graph` opens a draggable node
-  canvas with 6 PBR nodes (base colour, metallic, roughness, emission, AO,
-  normal scale) and live value preview.
+  canvas with 7 PBR nodes (base colour, metallic, roughness, emission, AO,
+  normal scale, texture). Texture node loads PNG/JPEG with thumbnail preview.
+- **UV editor** — `View > UV editor` draws the selected entity's UV layout on a
+  checker grid with triangle overlay and vertex dots (primitives, glTF, edited).
 - **Smoke mode** — `nex-editor --smoke 60 --asset assets/test_cube.gltf` renders
   a fixed number of frames, prints render stats and exits (CI-friendly).
 - **Tests** — 31 unit tests over math, meshes, editable mesh ops, glTF import,
@@ -92,8 +94,8 @@ NexStudio/
 - Phase 0: Foundation (rendering, math, scene graph) — done
 - Phase 1: Editor v0.1 (viewport, panels, gizmo, projects, glTF, NEX lint,
   frustum culling, material editor, play mode, wireframe, mesh editing,
-  material node graph) — done
-  - next: in-process NEX scripting (FFI), texture nodes, UV editor
+  material node graph, UV editor, texture node) — done
+  - next: in-process NEX scripting (FFI), UV transform tools, rigging
 - Phase 2: Modeling tools (mesh editing, UV, rigging, animation)
 - Phase 3: AI integration (MCP tools, auto-error detection, patching)
 - Phase 4: AAA realism (PBR, GI, physics, audio, optimization)
