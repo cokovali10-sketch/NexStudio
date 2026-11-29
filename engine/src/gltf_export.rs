@@ -30,8 +30,7 @@ pub fn export_scene(scene: &Scene) -> Result<String, String> {
             },
         };
 
-        let mesh_index = add_mesh(&data, &mut bin, &mut buffer_views, &mut accessors, meshes.len());
-        meshes.push(mesh_index);
+        add_mesh(&data, &mut bin, &mut buffer_views, &mut accessors, &mut meshes);
 
         let t = entity.transform;
         let node = json!({
@@ -72,32 +71,47 @@ fn add_mesh(
     bin: &mut Vec<u8>,
     buffer_views: &mut Vec<Value>,
     accessors: &mut Vec<Value>,
-    _index: usize,
-) -> Value {
-    // Positions (VEC3 float).
-    let pos_bytes = pack_f32_slice(&data.vertices.iter().flat_map(|v| v.position).collect::<Vec<_>>());
+    meshes: &mut Vec<Value>,
+) {
+    // Positions (VEC3 float) with real min/max.
+    let positions: Vec<f32> = data.vertices.iter().flat_map(|v| v.position).collect();
+    let mut min = [f32::INFINITY; 3];
+    let mut max = [f32::NEG_INFINITY; 3];
+    for v in &data.vertices {
+        for k in 0..3 {
+            min[k] = min[k].min(v.position[k]);
+            max[k] = max[k].max(v.position[k]);
+        }
+    }
+    let pos_bytes = pack_f32_slice(&positions);
     let pos_view = add_buffer_view(bin, buffer_views, &pos_bytes);
-    let pos_acc = add_accessor(accessors, pos_view, 3, 5126, data.vertices.len() as u32, true);
+    let pos_acc = add_accessor(accessors, pos_view, 3, 5126, data.vertices.len() as u32, Some((min, max)));
 
     // Normals.
-    let nrm_bytes = pack_f32_slice(&data.vertices.iter().flat_map(|v| v.normal).collect::<Vec<_>>());
+    let normals: Vec<f32> = data.vertices.iter().flat_map(|v| v.normal).collect();
+    let nrm_bytes = pack_f32_slice(&normals);
     let nrm_view = add_buffer_view(bin, buffer_views, &nrm_bytes);
-    let nrm_acc = add_accessor(accessors, nrm_view, 3, 5126, data.vertices.len() as u32, false);
+    let nrm_acc = add_accessor(accessors, nrm_view, 3, 5126, data.vertices.len() as u32, None);
 
     // Indices.
     let idx_bytes = pack_u32_slice(&data.indices);
     let idx_view = add_buffer_view(bin, buffer_views, &idx_bytes);
-    let idx_acc = add_accessor(accessors, idx_view, 1, 5125, data.indices.len() as u32, false);
+    let idx_acc = add_accessor(accessors, idx_view, 1, 5125, data.indices.len() as u32, None);
 
-    json!({
+    meshes.push(json!({
         "primitives": [{
             "attributes": { "POSITION": pos_acc, "NORMAL": nrm_acc },
             "indices": idx_acc,
         }]
-    })
+    }));
 }
 
 fn add_buffer_view(bin: &mut Vec<u8>, views: &mut Vec<Value>, bytes: &[u8]) -> u32 {
+    // glTF requires accessor byteOffset to be a multiple of the component size
+    // (4 bytes here); pad the buffer to a 4-byte boundary before each view.
+    while bin.len() % 4 != 0 {
+        bin.push(0);
+    }
     let offset = bin.len();
     bin.extend_from_slice(bytes);
     let index = views.len() as u32;
@@ -105,25 +119,29 @@ fn add_buffer_view(bin: &mut Vec<u8>, views: &mut Vec<Value>, bytes: &[u8]) -> u
     index
 }
 
-fn add_accessor(accessors: &mut Vec<Value>, view: u32, comp: u32, ty: u32, count: u32, minmax: bool) -> u32 {
+fn add_accessor(
+    accessors: &mut Vec<Value>,
+    view: u32,
+    comp: u32,
+    ty: u32,
+    count: u32,
+    minmax: Option<([f32; 3], [f32; 3])>,
+) -> u32 {
     let index = accessors.len() as u32;
-    let ty_str = if comp == 1 { "SCALAR" } else { "VEC" };
     let type_value = if comp == 1 {
         "SCALAR".to_string()
     } else {
         format!("VEC{}", comp)
     };
-    let _ = ty_str;
     let mut acc = json!({
         "bufferView": view,
         "componentType": ty,
         "count": count,
         "type": type_value,
     });
-    if minmax && comp == 3 {
-        // min/max are filled by caller data; leave default [0,0,0]/[0,0,0].
-        acc["min"] = json!([0.0, 0.0, 0.0]);
-        acc["max"] = json!([0.0, 0.0, 0.0]);
+    if let Some((min, max)) = minmax {
+        acc["min"] = json!(min);
+        acc["max"] = json!(max);
     }
     accessors.push(acc);
     index
@@ -138,20 +156,24 @@ fn pack_u32_slice(vals: &[u32]) -> Vec<u8> {
 }
 
 fn quat_from_euler(deg: Vec3) -> [f32; 4] {
-    // XYZ order, degrees -> quaternion (x,y,z,w).
-    let (rx, ry, rz) = (
-        deg.x.to_radians() * 0.5,
-        deg.y.to_radians() * 0.5,
-        deg.z.to_radians() * 0.5,
-    );
-    let (sx, cx) = rx.sin_cos();
-    let (sy, cy) = ry.sin_cos();
-    let (sz, cz) = rz.sin_cos();
+    // Match mat_trs = T * Rz * Ry * Rx, i.e. q = qz * qy * qx.
+    let qx = axis_angle_quat([1.0, 0.0, 0.0], deg.x.to_radians());
+    let qy = axis_angle_quat([0.0, 1.0, 0.0], deg.y.to_radians());
+    let qz = axis_angle_quat([0.0, 0.0, 1.0], deg.z.to_radians());
+    quat_mul(quat_mul(qz, qy), qx)
+}
+
+fn axis_angle_quat(axis: [f32; 3], rad: f32) -> [f32; 4] {
+    let (s, c) = (rad * 0.5).sin_cos();
+    [axis[0] * s, axis[1] * s, axis[2] * s, c]
+}
+
+fn quat_mul(a: [f32; 4], b: [f32; 4]) -> [f32; 4] {
     [
-        sx * cy * cz + cx * sy * sz,
-        cx * sy * cz - sx * cy * sz,
-        cx * cy * sz + sx * sy * cz,
-        cx * cy * cz - sx * sy * sz,
+        a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+        a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+        a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+        a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2],
     ]
 }
 
