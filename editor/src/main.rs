@@ -342,6 +342,25 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
         }
     }
 
+    /// Frame the whole scene: center the camera on the AABB of all entities.
+    fn frame_all(&mut self) {
+        if self.scene.entities.is_empty() {
+            self.camera.focus(Vec3::ZERO, 1.0);
+            return;
+        }
+        let mut min = Vec3::splat(f32::INFINITY);
+        let mut max = Vec3::splat(f32::NEG_INFINITY);
+        for e in &self.scene.entities {
+            let p = e.transform.position;
+            let r = e.transform.scale.length() * 0.5;
+            min = Vec3::new(min.x.min(p.x - r), min.y.min(p.y - r), min.z.min(p.z - r));
+            max = Vec3::new(max.x.max(p.x + r), max.y.max(p.y + r), max.z.max(p.z + r));
+        }
+        let center = (min + max) * 0.5;
+        let radius = (max - min).length() * 0.5;
+        self.camera.focus(center, radius.max(0.5));
+    }
+
     fn import_nex_scene(&mut self) {
         let project = PathBuf::from("scripts");
         let report = nex_scripting::run_script(&project);
@@ -1337,7 +1356,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
     }
 
     fn handle_shortcuts(&mut self, ctx: &Context) {
-        let (save, undo, redo, delete, focus, translate, rotate, scale, play, wireframe) = ctx.input(|i| {
+        let (save, undo, redo, delete, focus, translate, rotate, scale, play, wireframe, frame_all) = ctx.input(|i| {
             (
                 i.modifiers.command && i.key_pressed(egui::Key::S),
                 i.modifiers.command && i.key_pressed(egui::Key::Z),
@@ -1349,6 +1368,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 i.key_pressed(egui::Key::R),
                 i.modifiers.command && i.key_pressed(egui::Key::P),
                 i.key_pressed(egui::Key::Z) && !i.modifiers.command,
+                i.key_pressed(egui::Key::Home),
             )
         });
         if ctx.wants_keyboard_input() {
@@ -1386,6 +1406,9 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
             if let Some(r) = self.renderer.as_mut() {
                 r.set_wireframe(self.wireframe);
             }
+        }
+        if frame_all {
+            self.frame_all();
         }
     }
 
