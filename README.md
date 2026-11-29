@@ -66,9 +66,10 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
   culled history over the last 120 frames.
 - **Smoke mode** — `nex-editor --smoke 60 --asset assets/test_cube.gltf` renders
   a fixed number of frames, prints render stats and exits (CI-friendly).
-- **Tests** — 39 unit tests over math, meshes, editable mesh ops, glTF import,
-  scene serialization, PBR world state, gizmo picking, frustum planes, native
-  culling/transform, animation and NEX scene parsing.
+- **Tests** — 56 unit tests over math, meshes, editable mesh ops, glTF
+  import/export round-trip, scene serialization, PBR world state, gizmo picking,
+  frustum planes, native culling/transform, animation, rigging/skinning and NEX
+  scene parsing.
 
 ## Controls
 
