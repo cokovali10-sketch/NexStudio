@@ -362,6 +362,23 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
         self.camera.focus(center, radius.max(0.5));
     }
 
+    fn export_gltf(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("glTF", &["gltf"])
+            .set_file_name("scene.gltf")
+            .set_title("Export glTF")
+            .save_file()
+        {
+            match nex_engine::gltf_export::export_scene(&self.scene) {
+                Ok(json) => match std::fs::write(&path, json) {
+                    Ok(()) => self.log(Level::Info, format!("Exported {}", path.display())),
+                    Err(e) => self.log(Level::Error, format!("Export failed: {e}")),
+                },
+                Err(e) => self.log(Level::Error, format!("Export failed: {e}")),
+            }
+        }
+    }
+
     fn import_nex_scene(&mut self) {
         let project = PathBuf::from("scripts");
         let report = nex_scripting::run_script(&project);
@@ -469,6 +486,10 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 }
                 if ui.button("Import NEX scene").clicked() {
                     self.import_nex_scene();
+                    ui.close_menu();
+                }
+                if ui.button("Export glTF...").clicked() {
+                    self.export_gltf();
                     ui.close_menu();
                 }
                 ui.separator();
