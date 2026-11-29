@@ -10,7 +10,7 @@ use crate::mesh::MeshData;
 use serde::{Deserialize, Serialize};
 
 /// A bone in a skeleton hierarchy.
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Bone {
     pub name: String,
     /// Index of the parent bone, or `None` for a root bone.
@@ -47,7 +47,7 @@ impl Transform {
 }
 
 /// A skeleton: an ordered list of bones (parents before children).
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Skeleton {
     pub bones: Vec<Bone>,
 }

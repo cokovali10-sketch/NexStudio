@@ -2,6 +2,7 @@
 
 use crate::editable::EditableMesh;
 use crate::math::{mat_trs, Mat4, Vec3};
+use crate::rig::Skeleton;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -146,6 +147,9 @@ pub struct Entity {
     #[serde(default = "default_ao")]
     pub ao: f32,
     pub visible: bool,
+    /// Optional skeleton for skinned rendering (not yet wired to GPU).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skeleton: Option<Skeleton>,
 }
 
 impl Entity {
@@ -164,6 +168,7 @@ impl Entity {
             normal_scale: 1.0,
             ao: 1.0,
             visible: true,
+            skeleton: None,
         }
     }
 
@@ -182,6 +187,7 @@ impl Entity {
             normal_scale: 1.0,
             ao: 1.0,
             visible: true,
+            skeleton: None,
         }
     }
 

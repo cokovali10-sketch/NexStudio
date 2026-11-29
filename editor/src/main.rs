@@ -6,6 +6,7 @@
 mod gizmo;
 mod material_graph;
 mod profiler;
+mod rig_panel;
 mod timeline;
 mod uv_editor;
 
@@ -764,6 +765,12 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 ui.label(format!("Mesh: {}", mesh_label));
                 ui.label("Material: default PBR");
                 ui.label("Script: scripts/main.nex");
+
+                // --- Rig (skeleton) ----------------------------------------------
+                ui.separator();
+                ui.label(RichText::new("Rig").strong());
+                let entity_mut = self.scene.entities.get_mut(index);
+                let _ = rig_panel::draw(ui, entity_mut);
 
                 // --- Mesh editing (primitives only) -----------------------------
                 if let Some(_prim) = prim {
