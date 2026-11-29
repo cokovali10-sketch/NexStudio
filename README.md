@@ -46,8 +46,11 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
   node transforms and material colours; assets are cached per file and reusable.
 - **NEX diagnostics** — `nex lint` on `scripts/main.nex` with hot-reload polling,
   console output, AI context panel (copy diagnostics for the AI layer).
-- **Play mode** — `Ctrl+P` runs `scripts/main.nex` via `nex run`, streams output
-  into the console (in-process `on_update(dt)` hot-reload lands with the NEX FFI).
+- **Play mode** — `Ctrl+P` runs the NEX project (`scripts/`, `nex run`), streams
+  output into the console.
+- **Import NEX scene** — `File > Import NEX scene` runs the script, parses
+  `NEXSCENE <name> <kind> <x> <y> <z>` lines and adds them as entities. The
+  bundled `scripts/src/main.nex` generates Hero/Ball/Ground.
 - **Wireframe overlay** — `Z` toggles a depth-tested edge overlay (unique edge
   list generated from triangle indices).
 - **Mesh editing** — `EditableMesh` with extrude/inset/bevel on primitive faces;
@@ -59,9 +62,9 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
   checker grid with triangle overlay and vertex dots (primitives, glTF, edited).
 - **Smoke mode** — `nex-editor --smoke 60 --asset assets/test_cube.gltf` renders
   a fixed number of frames, prints render stats and exits (CI-friendly).
-- **Tests** — 31 unit tests over math, meshes, editable mesh ops, glTF import,
-  scene serialization, PBR world state, gizmo picking, frustum planes and native
-  culling/transform.
+- **Tests** — 39 unit tests over math, meshes, editable mesh ops, glTF import,
+  scene serialization, PBR world state, gizmo picking, frustum planes, native
+  culling/transform, animation and NEX scene parsing.
 
 ## Controls
 
@@ -95,7 +98,9 @@ NexStudio/
 - Phase 1: Editor v0.1 (viewport, panels, gizmo, projects, glTF, NEX lint,
   frustum culling, material editor, play mode, wireframe, mesh editing,
   material node graph, UV editor, texture node) — done
-  - next: in-process NEX scripting (FFI), UV transform tools, rigging
+- Phase 2: Modeling + animation (UV coords, UV editor, texture node, animation
+  system, timeline, NEX scene generator + import) — done
+  - next: in-process NEX scripting (FFI), rigging, UV transform tools
 - Phase 2: Modeling tools (mesh editing, UV, rigging, animation)
 - Phase 3: AI integration (MCP tools, auto-error detection, patching)
 - Phase 4: AAA realism (PBR, GI, physics, audio, optimization)
