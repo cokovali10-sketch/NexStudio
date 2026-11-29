@@ -355,6 +355,12 @@ impl Scene {
 
     pub fn load_json(json: &str) -> Result<Self, String> {
         let project: ProjectFile = serde_json::from_str(json).map_err(|e| e.to_string())?;
+        if project.format > PROJECT_FORMAT {
+            return Err(format!(
+                "unsupported project format {} (this build supports up to {})",
+                project.format, PROJECT_FORMAT
+            ));
+        }
         Ok(Self::from_project(project))
     }
 }
@@ -427,5 +433,18 @@ mod tests {
         let mut other = scene.clone();
         other.selected = Some(2);
         assert!(scene.content_eq(&other));
+    }
+
+    #[test]
+    fn load_rejects_future_format() {
+        let json = r#"{"format":999,"name":"x","entities":[],"assets":[],"world":{}}"#;
+        assert!(Scene::load_json(json).is_err());
+    }
+
+    #[test]
+    fn load_accepts_current_format() {
+        let scene = Scene::demo();
+        let json = scene.save_json();
+        assert!(Scene::load_json(&json).is_ok());
     }
 }
