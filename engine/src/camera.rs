@@ -1,0 +1,138 @@
+//! Orbit camera used by the editor viewport.
+
+use crate::math::{
+    mat_inverse, mat_look_at, mat_mul, mat_perspective, mat_transform_point, project, Mat4,
+    Projected, Vec3,
+};
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Camera {
+    pub target: Vec3,
+    /// Rotation around the world Y axis, in degrees.
+    pub yaw: f32,
+    /// Elevation above the horizon, in degrees (clamped to ±89).
+    pub pitch: f32,
+    pub distance: f32,
+    pub fov_deg: f32,
+    pub near: f32,
+    pub far: f32,
+}
+
+impl Default for Camera {
+    fn default() -> Self {
+        Self {
+            target: Vec3::new(0.0, 0.75, 0.0),
+            yaw: 45.0,
+            pitch: 28.0,
+            distance: 9.0,
+            fov_deg: 55.0,
+            near: 0.05,
+            far: 500.0,
+        }
+    }
+}
+
+impl Camera {
+    pub fn position(&self) -> Vec3 {
+        let yaw = self.yaw.to_radians();
+        let pitch = self.pitch.to_radians();
+        let dir = Vec3::new(
+            yaw.sin() * pitch.cos(),
+            pitch.sin(),
+            yaw.cos() * pitch.cos(),
+        );
+        self.target + dir * self.distance
+    }
+
+    pub fn view(&self) -> Mat4 {
+        mat_look_at(self.position(), self.target, Vec3::Y)
+    }
+
+    pub fn projection(&self, aspect: f32) -> Mat4 {
+        mat_perspective(
+            self.fov_deg.to_radians(),
+            aspect.max(1e-4),
+            self.near,
+            self.far,
+        )
+    }
+
+    pub fn view_projection(&self, aspect: f32) -> Mat4 {
+        mat_mul(self.projection(aspect), self.view())
+    }
+
+    pub fn orbit(&mut self, delta_x: f32, delta_y: f32) {
+        self.yaw = (self.yaw - delta_x * 0.35).rem_euclid(360.0);
+        self.pitch = (self.pitch + delta_y * 0.35).clamp(-89.0, 89.0);
+    }
+
+    pub fn zoom(&mut self, scroll: f32) {
+        let factor = (1.0 - scroll * 0.0015).clamp(0.2, 5.0);
+        self.distance = (self.distance * factor).clamp(0.35, 200.0);
+    }
+
+    /// Move the orbit target in the camera's screen plane.
+    pub fn pan(&mut self, delta_x: f32, delta_y: f32) {
+        let view = self.view();
+        let right = Vec3::new(view[0][0], view[1][0], view[2][0]);
+        let up = Vec3::new(view[0][1], view[1][1], view[2][1]);
+        let speed = self.distance * 0.0016;
+        self.target += right * (-delta_x * speed) + up * (delta_y * speed);
+    }
+
+    pub fn focus(&mut self, point: Vec3, radius: f32) {
+        self.target = point;
+        self.distance = (radius.max(0.4) * 3.2).clamp(0.5, 200.0);
+    }
+
+    /// Project a world point to screen fractions and depth.
+    pub fn project(&self, point: Vec3, aspect: f32) -> Option<Projected> {
+        project(self.view_projection(aspect), point)
+    }
+
+    /// Convert a `0..1` screen point to a world-space ray direction.
+    pub fn screen_ray(&self, ndc_x: f32, ndc_y: f32, aspect: f32) -> Vec3 {
+        let inv = mat_inverse(self.view_projection(aspect));
+        let near = mat_transform_point(inv, Vec3::new(ndc_x, ndc_y, 0.0));
+        let far = mat_transform_point(inv, Vec3::new(ndc_x, ndc_y, 1.0));
+        let a = Vec3::new(near[0], near[1], near[2]) / near[3];
+        let b = Vec3::new(far[0], far[1], far[2]) / far[3];
+        (b - a).normalize()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn camera_looks_at_target() {
+        let cam = Camera::default();
+        let p = cam.project(cam.target, 1.5).expect("target visible");
+        assert!((p.x - 0.5).abs() < 1e-3);
+        assert!((p.y - 0.5).abs() < 1e-3);
+    }
+
+    #[test]
+    fn zoom_is_clamped() {
+        let mut cam = Camera::default();
+        for _ in 0..1000 {
+            cam.zoom(500.0);
+        }
+        assert!(cam.distance >= 0.35);
+        for _ in 0..1000 {
+            cam.zoom(-500.0);
+        }
+        assert!(cam.distance <= 200.0);
+    }
+
+    #[test]
+    fn orbit_clamps_pitch() {
+        let mut cam = Camera::default();
+        cam.orbit(0.0, 1000.0);
+        assert!(cam.pitch <= 89.0);
+        cam.orbit(0.0, -5000.0);
+        assert!(cam.pitch >= -89.0);
+    }
+}

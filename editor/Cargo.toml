@@ -6,6 +6,7 @@ license.workspace = true
 
 [dependencies]
 nex-engine = { path = "../engine" }
+nex-scripting = { path = "../nex-scripting" }
 winit.workspace = true
 pollster.workspace = true
 log.workspace = true

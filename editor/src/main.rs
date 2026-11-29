@@ -1,274 +1,965 @@
-use egui::Context;
+//! Nex Studio editor — Phase 1.
+//!
+//! Layout: menu bar, hierarchy (left), inspector (right), asset browser and
+//! console (bottom), 3D viewport (center) with a transform gizmo.
+
+mod gizmo;
+
+use std::collections::VecDeque;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::Instant;
+
+use egui::{Color32, Context, FontId, Pos2, Rect, RichText, Sense, Stroke};
 use egui_wgpu::Renderer as EguiRenderer;
 use egui_winit::State as EguiState;
-use nex_engine::Renderer;
-use std::sync::Arc;
+use nex_engine::math::Vec3;
+use nex_engine::{Camera, Primitive, Renderer, Scene, ViewportRect};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::window::{Window, WindowId};
+
+const PROJECT_FILE: &str = "project.nexproj";
+const SCRIPT_FILE: &str = "scripts/main.nex";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Level {
+    Info,
+    Warn,
+    Error,
+}
+
+struct ConsoleLine {
+    level: Level,
+    text: String,
+}
 
 struct App {
     window: Option<Arc<Window>>,
     egui_ctx: Context,
     egui_state: Option<EguiState>,
     egui_renderer: Option<EguiRenderer>,
-    wgpu_renderer: Option<Renderer>,
-    // Scene state
-    entities: Vec<String>,
-    selected: Option<usize>,
+    renderer: Option<Renderer>,
+
+    scene: Scene,
+    camera: Camera,
+    gizmo_mode: gizmo::GizmoMode,
+    drag: Option<gizmo::DragState>,
+
     show_hierarchy: bool,
     show_inspector: bool,
     show_assets: bool,
     show_console: bool,
-    console_log: Vec<String>,
+    show_ai: bool,
+
+    console: Vec<ConsoleLine>,
+    project_path: PathBuf,
+    dirty: bool,
+
+    watcher: nex_scripting::ScriptWatcher,
+    nex_version: Option<String>,
+    script_poll: f32,
+
+    fps_samples: VecDeque<f32>,
+    last_frame: Instant,
+
+    undo: Vec<Scene>,
+    redo: Vec<Scene>,
+    pending_snapshot: Option<Scene>,
+    hierarchy_filter: String,
+    ai_context: String,
 }
 
 impl App {
     fn new() -> Self {
-        Self {
+        let mut app = Self {
             window: None,
             egui_ctx: Context::default(),
             egui_state: None,
             egui_renderer: None,
-            wgpu_renderer: None,
-            entities: vec!["Cube".to_string(), "Camera".to_string(), "Light".to_string()],
-            selected: Some(0),
+            renderer: None,
+            scene: Scene::demo(),
+            camera: Camera::default(),
+            gizmo_mode: gizmo::GizmoMode::Translate,
+            drag: None,
             show_hierarchy: true,
             show_inspector: true,
             show_assets: true,
             show_console: true,
-            console_log: vec!["Nex Studio Phase 1 - ready.".to_string()],
+            show_ai: false,
+            console: Vec::new(),
+            project_path: PathBuf::from(PROJECT_FILE),
+            dirty: false,
+            watcher: nex_scripting::ScriptWatcher::new(SCRIPT_FILE),
+            nex_version: None,
+            script_poll: 0.0,
+            fps_samples: VecDeque::with_capacity(90),
+            last_frame: Instant::now(),
+            undo: Vec::new(),
+            redo: Vec::new(),
+            pending_snapshot: None,
+            hierarchy_filter: String::new(),
+            ai_context: String::new(),
+        };
+        app.log(Level::Info, "Nex Studio 0.1.0 — Phase 1 (editor shell)");
+        app.nex_version = nex_scripting::nex_version();
+        match &app.nex_version {
+            Some(v) => app.log(Level::Info, format!("NEX toolchain: {v}")),
+            None => app.log(
+                Level::Warn,
+                "NEX toolchain not found — scripting and linting disabled",
+            ),
         }
+        app.log(
+            Level::Info,
+            "RMB orbit · MMB pan · wheel zoom · W/E/R gizmo · Del delete · F focus · Ctrl+S save",
+        );
+        app
     }
-}
 
-impl ApplicationHandler for App {
-    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
-        if self.window.is_none() {
-            let attrs = Window::default_attributes()
-                .with_title("Nex Studio")
-                .with_inner_size(winit::dpi::LogicalSize::new(1280.0, 720.0));
-            let window = event_loop.create_window(attrs).unwrap();
-            let window = Arc::new(window);
-            self.window = Some(window.clone());
-
-            // WGPU renderer
-            let renderer = pollster::block_on(Renderer::new(window.clone())).unwrap();
-            let surface_format = renderer.config.format;
-            self.wgpu_renderer = Some(renderer);
-
-            // Egui
-            let egui_state = EguiState::new(
-                self.egui_ctx.clone(),
-                self.egui_ctx.viewport_id(),
-                &window,
-                Some(window.scale_factor() as f32),
-                None,
-                None,
-            );
-            self.egui_state = Some(egui_state);
-
-            let egui_renderer = EguiRenderer::new(
-                &self.wgpu_renderer.as_ref().unwrap().device,
-                surface_format,
-                None,
-                1,
-                false,
-            );
-            self.egui_renderer = Some(egui_renderer);
+    fn log(&mut self, level: Level, text: impl Into<String>) {
+        let text = text.into();
+        eprintln!("[nex-studio] {text}");
+        self.console.push(ConsoleLine { level, text });
+        if self.console.len() > 500 {
+            self.console.drain(0..100);
         }
     }
 
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
-        // Feed egui
-        if let (Some(state), Some(window)) = (&mut self.egui_state, &self.window) {
-            let _ = state.on_window_event(window, &event);
+    fn undo(&mut self) {
+        if let Some(prev) = self.undo.pop() {
+            let current = std::mem::replace(&mut self.scene, prev);
+            self.redo.push(current);
+            self.dirty = true;
+            self.log(Level::Info, "Undo");
         }
+    }
 
-        match event {
-            WindowEvent::CloseRequested => event_loop.exit(),
-            WindowEvent::Resized(size) => {
-                if let Some(r) = self.wgpu_renderer.as_mut() {
-                    r.resize(size.width, size.height);
-                }
+    fn redo(&mut self) {
+        if let Some(next) = self.redo.pop() {
+            let current = std::mem::replace(&mut self.scene, next);
+            self.undo.push(current);
+            self.dirty = true;
+            self.log(Level::Info, "Redo");
+        }
+    }
+
+    fn save_project(&mut self) {
+        let json = self.scene.save_json();
+        match std::fs::write(&self.project_path, json) {
+            Ok(()) => {
+                self.dirty = false;
+                self.log(
+                    Level::Info,
+                    format!("Saved {}", self.project_path.display()),
+                );
             }
-            WindowEvent::RedrawRequested => {
-                self.render_frame();
-                if let Some(w) = &self.window {
-                    w.request_redraw();
-                }
-            }
-            _ => {}
+            Err(e) => self.log(Level::Error, format!("Save failed: {e}")),
         }
     }
-}
 
-impl App {
-    fn render_frame(&mut self) {
-        // Run egui
-        let ctx = self.egui_ctx.clone();
-        let mut entities = std::mem::take(&mut self.entities);
-        let mut selected = self.selected;
-        let mut show_hierarchy = self.show_hierarchy;
-        let mut show_inspector = self.show_inspector;
-        let mut show_assets = self.show_assets;
-        let mut show_console = self.show_console;
-        let mut console_log = std::mem::take(&mut self.console_log);
+    fn open_project(&mut self) {
+        match std::fs::read_to_string(&self.project_path) {
+            Ok(json) => match Scene::load_json(&json) {
+                Ok(scene) => {
+                    self.scene = scene;
+                    self.dirty = false;
+                    self.log(
+                        Level::Info,
+                        format!("Opened {}", self.project_path.display()),
+                    );
+                }
+                Err(e) => self.log(Level::Error, format!("Invalid project file: {e}")),
+            },
+            Err(e) => self.log(Level::Error, format!("Open failed: {e}")),
+        }
+    }
 
-        let raw_input = self.egui_state.as_mut().unwrap().take_egui_input(self.window.as_ref().unwrap());
-        let full_output = ctx.run(raw_input, |ctx| {
-            // Menu bar
-            egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
+    fn new_project(&mut self) {
+        self.scene = Scene {
+            name: "Untitled".to_string(),
+            entities: Vec::new(),
+            selected: None,
+        };
+        self.scene
+            .add(nex_engine::Entity::new("Cube", Primitive::Cube, Vec3::ZERO));
+        self.scene.selected = Some(0);
+        self.dirty = true;
+        self.log(Level::Info, "New project");
+    }
+
+    fn create_sample_script(&mut self) {
+        let path = PathBuf::from(SCRIPT_FILE);
+        if let Some(dir) = path.parent() {
+            if let Err(e) = std::fs::create_dir_all(dir) {
+                self.log(Level::Error, format!("Cannot create scripts/: {e}"));
+                return;
+            }
+        }
+        let sample = "// Nex Studio gameplay script (hot-reloaded)\n\
+fn on_start() {\n    print(\"Nex Studio: script loaded\");\n}\n\
+fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase 4.\n}\n";
+        match std::fs::write(&path, sample) {
+            Ok(()) => {
+                self.watcher.set_path(&path);
+                self.log(Level::Info, format!("Created {}", path.display()));
+                self.poll_script(true);
+            }
+            Err(e) => self.log(Level::Error, format!("Cannot write script: {e}")),
+        }
+    }
+
+    fn poll_script(&mut self, force: bool) {
+        if !force && self.script_poll < 0.5 {
+            return;
+        }
+        self.script_poll = 0.0;
+        if let Some(report) = self.watcher.poll() {
+            let level = if report.ok { Level::Info } else { Level::Error };
+            let header = if report.ok {
+                "script lint: ok"
+            } else {
+                "script lint: errors"
+            };
+            self.log(level, format!("{header}\n{}", report.output));
+            self.ai_context = report.output;
+        }
+    }
+
+    fn focus_selected(&mut self) {
+        if let Some(entity) = self.scene.selected_entity() {
+            let radius = entity
+                .transform
+                .scale
+                .to_array()
+                .iter()
+                .fold(0.0f32, |a, b| a.max(b.abs()));
+            self.camera.focus(entity.transform.position, radius.max(0.5));
+        }
+    }
+
+    fn pick_entity(&mut self, viewport: ViewportRect, screen: Rect, pointer: Pos2) {
+        let aspect = viewport.aspect();
+        let mut best: Option<(usize, f32)> = None;
+        for (i, entity) in self.scene.entities.iter().enumerate() {
+            if !entity.visible {
+                continue;
+            }
+            let Some(p) = self.camera.project(entity.transform.position, aspect) else {
+                continue;
+            };
+            let pos = Pos2::new(
+                screen.min.x + p.x * screen.width(),
+                screen.min.y + p.y * screen.height(),
+            );
+            let dist = (pos - pointer).length();
+            if dist <= 28.0 && best.map(|(_, d)| p.depth < d).unwrap_or(true) {
+                best = Some((i, p.depth));
+            }
+        }
+        if let Some((i, _)) = best {
+            self.scene.selected = Some(i);
+        }
+    }
+
+    fn ui_menu(&mut self, ctx: &Context, ui: &mut egui::Ui) {
+        egui::menu::bar(ui, |ui| {
+            ui.menu_button("File", |ui| {
+                if ui.button("New Project").clicked() {
+                    self.new_project();
+                    ui.close_menu();
+                }
+                if ui.button("Open project.nexproj").clicked() {
+                    self.open_project();
+                    ui.close_menu();
+                }
+                if ui.button("Save  (Ctrl+S)").clicked() {
+                    self.save_project();
+                    ui.close_menu();
+                }
+                ui.separator();
+                if ui.button("Exit").clicked() {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            });
+            ui.menu_button("Edit", |ui| {
+                if ui.button("Undo  (Ctrl+Z)").clicked() {
+                    self.undo();
+                    ui.close_menu();
+                }
+                if ui.button("Redo  (Ctrl+Y)").clicked() {
+                    self.redo();
+                    ui.close_menu();
+                }
+                ui.separator();
+                if ui.button("Duplicate selected").clicked() {
+                    if let Some(i) = self.scene.duplicate_selected() {
+                        self.scene.selected = Some(i);
+                    }
+                    ui.close_menu();
+                }
+                if ui.button("Delete selected").clicked() {
+                    self.scene.remove_selected();
+                    ui.close_menu();
+                }
+            });
+            ui.menu_button("View", |ui| {
+                ui.checkbox(&mut self.show_hierarchy, "Hierarchy");
+                ui.checkbox(&mut self.show_inspector, "Inspector");
+                ui.checkbox(&mut self.show_assets, "Asset browser");
+                ui.checkbox(&mut self.show_console, "Console");
+                ui.checkbox(&mut self.show_ai, "AI diagnostics");
+            });
+            ui.menu_button("Gizmo", |ui| {
+                for mode in [
+                    gizmo::GizmoMode::Translate,
+                    gizmo::GizmoMode::Rotate,
+                    gizmo::GizmoMode::Scale,
+                ] {
+                    if ui
+                        .selectable_label(self.gizmo_mode == mode, mode.label())
+                        .clicked()
+                    {
+                        self.gizmo_mode = mode;
+                        ui.close_menu();
+                    }
+                }
+            });
+            ui.menu_button("AI", |ui| {
+                if ui.button("Ask Nex AI").clicked() {
+                    self.show_ai = true;
+                    self.log(
+                        Level::Warn,
+                        "AI: model provider lands in Phase 4 — diagnostics context is ready",
+                    );
+                    ui.close_menu();
+                }
+                if ui.button("Fix Errors").clicked() {
+                    self.show_ai = true;
+                    self.poll_script(true);
+                    self.log(
+                        Level::Warn,
+                        "AI: collected lint diagnostics; automatic patch application lands in Phase 4",
+                    );
+                    ui.close_menu();
+                }
+                if ui.button("Optimize Scene").clicked() {
+                    self.log(
+                        Level::Warn,
+                        "AI: scene optimizer lands in Phase 4",
+                    );
+                    ui.close_menu();
+                }
+            });
+            ui.separator();
+            ui.label(
+                RichText::new(format!("{} entities", self.scene.entities.len()))
+                    .color(Color32::from_gray(150)),
+            );
+            if self.dirty {
+                ui.label(RichText::new("● unsaved").color(Color32::from_rgb(220, 170, 70)));
+            }
+        });
+    }
+
+    fn ui_hierarchy(&mut self, ctx: &Context) {
+        egui::SidePanel::left("hierarchy")
+            .default_width(220.0)
+            .show(ctx, |ui| {
+                ui.add_space(4.0);
+                ui.heading("Hierarchy");
+                ui.separator();
                 ui.horizontal(|ui| {
-                    ui.menu_button("File", |ui| {
-                        if ui.button("New Project").clicked() { ui.close_menu(); }
-                        if ui.button("Open...").clicked() { ui.close_menu(); }
-                        if ui.button("Save").clicked() { ui.close_menu(); }
-                        if ui.button("Exit").clicked() { std::process::exit(0); }
+                    ui.label("Filter");
+                    ui.text_edit_singleline(&mut self.hierarchy_filter);
+                });
+                ui.separator();
+
+                egui::ScrollArea::vertical()
+                    .max_height(ui.available_height() - 90.0)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        let filter = self.hierarchy_filter.to_lowercase();
+                        for (i, entity) in self.scene.entities.iter().enumerate() {
+                            if !filter.is_empty() && !entity.name.to_lowercase().contains(&filter) {
+                                continue;
+                            }
+                            let selected = self.scene.selected == Some(i);
+                            let label = format!(
+                                "{}  {}",
+                                if entity.visible { "◉" } else { "○" },
+                                entity.name
+                            );
+                            let response = ui.selectable_label(selected, label);
+                            if response.clicked() {
+                                self.scene.selected = Some(i);
+                            }
+                            if response.double_clicked() {
+                                self.camera.focus(entity.transform.position, 1.0);
+                            }
+                        }
                     });
-                    ui.menu_button("Edit", |ui| {
-                        if ui.button("Undo").clicked() { ui.close_menu(); }
-                        if ui.button("Redo").clicked() { ui.close_menu(); }
+
+                ui.separator();
+                ui.horizontal(|ui| {
+                    for primitive in Primitive::ALL {
+                        if ui.small_button(format!("+ {}", primitive.label())).clicked() {
+                            let idx = self.scene.add(nex_engine::Entity::new(
+                                primitive.label(),
+                                primitive,
+                                Vec3::new(0.0, 0.5, 0.0),
+                            ));
+                            self.scene.selected = Some(idx);
+                        }
+                    }
+                });
+            });
+    }
+
+    fn ui_inspector(&mut self, ctx: &Context) {
+        #[derive(Clone, Copy, PartialEq)]
+        enum Action {
+            None,
+            Duplicate,
+            Delete,
+            Focus,
+        }
+
+        let mut action = Action::None;
+        egui::SidePanel::right("inspector")
+            .default_width(270.0)
+            .show(ctx, |ui| {
+                ui.add_space(4.0);
+                ui.heading("Inspector");
+                ui.separator();
+                let Some(index) = self.scene.selected else {
+                    ui.label("No selection");
+                    return;
+                };
+                let Some(mut entity) = self.scene.entities.get(index).cloned() else {
+                    ui.label("No selection");
+                    return;
+                };
+
+                let mut changed = false;
+                let mesh_label = entity.primitive.label();
+
+                ui.horizontal(|ui| {
+                    ui.label("Name");
+                    changed |= ui.text_edit_singleline(&mut entity.name).changed();
+                });
+                ui.horizontal(|ui| {
+                    changed |= ui.checkbox(&mut entity.visible, "Visible").changed();
+                    if ui
+                        .button(format!("{} \u{25b8}", entity.primitive.label()))
+                        .on_hover_text("Cycle primitive")
+                        .clicked()
+                    {
+                        entity.primitive = entity.primitive.cycle();
+                        changed = true;
+                    }
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Color");
+                    changed |= ui.color_edit_button_rgb(&mut entity.color).changed();
+                });
+
+                ui.separator();
+                ui.label(RichText::new("Transform").strong());
+
+                egui::Grid::new("transform_grid")
+                    .num_columns(4)
+                    .spacing([6.0, 4.0])
+                    .show(ui, |ui| {
+                        ui.label("");
+                        ui.label(RichText::new("X").color(gizmo::AXIS_COLORS[0]));
+                        ui.label(RichText::new("Y").color(gizmo::AXIS_COLORS[1]));
+                        ui.label(RichText::new("Z").color(gizmo::AXIS_COLORS[2]));
+                        ui.end_row();
+
+                        ui.label("Position");
+                        changed |= drag_f32(ui, &mut entity.transform.position.x);
+                        changed |= drag_f32(ui, &mut entity.transform.position.y);
+                        changed |= drag_f32(ui, &mut entity.transform.position.z);
+                        ui.end_row();
+
+                        ui.label("Rotation");
+                        changed |= drag_f32(ui, &mut entity.transform.rotation.x);
+                        changed |= drag_f32(ui, &mut entity.transform.rotation.y);
+                        changed |= drag_f32(ui, &mut entity.transform.rotation.z);
+                        ui.end_row();
+
+                        ui.label("Scale");
+                        changed |= drag_f32(ui, &mut entity.transform.scale.x);
+                        changed |= drag_f32(ui, &mut entity.transform.scale.y);
+                        changed |= drag_f32(ui, &mut entity.transform.scale.z);
+                        ui.end_row();
                     });
-                    ui.menu_button("AI", |ui| {
-                        if ui.button("Ask Nex AI").clicked() { ui.close_menu(); }
-                        if ui.button("Fix Errors").clicked() { ui.close_menu(); }
-                        if ui.button("Optimize Scene").clicked() { ui.close_menu(); }
-                    });
-                    ui.menu_button("Help", |ui| {
-                        if ui.button("Documentation").clicked() { ui.close_menu(); }
-                        if ui.button("About").clicked() { ui.close_menu(); }
-                    });
+
+                ui.horizontal(|ui| {
+                    if ui.button("Reset transform").clicked() {
+                        entity.transform = Default::default();
+                        changed = true;
+                    }
+                    if ui.button("Focus").clicked() {
+                        action = Action::Focus;
+                    }
+                });
+
+                if changed {
+                    if let Some(slot) = self.scene.entities.get_mut(index) {
+                        *slot = entity;
+                    }
+                }
+
+                ui.separator();
+                ui.label(RichText::new("Components").strong());
+                ui.label(format!("Mesh: {}", mesh_label));
+                ui.label("Material: default PBR");
+                ui.label("Script: scripts/main.nex");
+
+                ui.separator();
+                ui.horizontal(|ui| {
+                    if ui.button("Duplicate").clicked() {
+                        action = Action::Duplicate;
+                    }
+                    if ui.button("Delete").clicked() {
+                        action = Action::Delete;
+                    }
                 });
             });
 
-            // Hierarchy panel (left)
-            if show_hierarchy {
-                egui::SidePanel::left("hierarchy")
-                    .default_width(220.0)
-                    .show(ctx, |ui| {
-                        ui.heading("Hierarchy");
-                        ui.separator();
-                        for (i, name) in entities.iter().enumerate() {
-                            let is_sel = selected == Some(i);
-                            if ui.selectable_label(is_sel, name).clicked() {
-                                selected = Some(i);
-                            }
-                        }
-                        ui.separator();
-                        if ui.button("+ Add Entity").clicked() {
-                            entities.push(format!("Entity {}", entities.len()));
-                        }
-                    });
+        match action {
+            Action::None => {}
+            Action::Focus => self.focus_selected(),
+            Action::Duplicate => {
+                if let Some(i) = self.scene.duplicate_selected() {
+                    self.scene.selected = Some(i);
+                }
             }
-
-            // Inspector panel (right)
-            if show_inspector {
-                egui::SidePanel::right("inspector")
-                    .default_width(260.0)
-                    .show(ctx, |ui| {
-                        ui.heading("Inspector");
-                        ui.separator();
-                        if let Some(idx) = selected {
-                            if let Some(name) = entities.get(idx) {
-                                ui.label(format!("Name: {}", name));
-                                ui.separator();
-                                ui.label("Transform");
-                                ui.label("  Position: (0, 0, 0)");
-                                ui.label("  Rotation: (0, 0, 0)");
-                                ui.label("  Scale: (1, 1, 1)");
-                                ui.separator();
-                                ui.label("Components");
-                                ui.label("  Mesh: Cube");
-                                ui.label("  Material: Default");
-                            }
-                        } else {
-                            ui.label("No selection");
-                        }
-                    });
+            Action::Delete => {
+                self.scene.remove_selected();
             }
+        }
+    }
 
-            // Asset browser (bottom)
-            if show_assets {
-                egui::TopBottomPanel::bottom("assets")
-                    .default_height(140.0)
-                    .show(ctx, |ui| {
+    fn ui_bottom(&mut self, ctx: &Context) {
+        if self.show_assets {
+            egui::TopBottomPanel::bottom("assets")
+                .default_height(120.0)
+                .show(ctx, |ui| {
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
                         ui.heading("Asset Browser");
                         ui.separator();
-                        ui.horizontal(|ui| {
-                            for name in ["Cube", "Sphere", "Material", "Texture", "Script.nex"] {
-                                ui.label(format!("[{}]", name));
-                            }
-                        });
-                    });
-            }
-
-            // Console (bottom, above assets)
-            if show_console {
-                egui::TopBottomPanel::bottom("console")
-                    .default_height(100.0)
-                    .show(ctx, |ui| {
-                        ui.heading("Console");
-                        ui.separator();
-                        for line in &console_log {
-                            ui.label(line);
+                        if ui.button("Create sample script").clicked() {
+                            self.create_sample_script();
+                        }
+                        if ui.button("Lint script").clicked() {
+                            self.poll_script(true);
                         }
                     });
-            }
+                    ui.separator();
+                    ui.horizontal_wrapped(|ui| {
+                        for primitive in Primitive::ALL {
+                            if ui
+                                .button(format!("◆ {}", primitive.label()))
+                                .on_hover_text("Add to scene")
+                                .clicked()
+                            {
+                                let idx = self.scene.add(nex_engine::Entity::new(
+                                    primitive.label(),
+                                    primitive,
+                                    Vec3::new(0.0, 0.5, 0.0),
+                                ));
+                                self.scene.selected = Some(idx);
+                            }
+                        }
+                        let script_exists = std::path::Path::new(SCRIPT_FILE).exists();
+                        let script_label = if script_exists {
+                            "▶ main.nex"
+                        } else {
+                            "▶ main.nex (missing)"
+                        };
+                        ui.label(
+                            RichText::new(script_label).color(if script_exists {
+                                Color32::from_rgb(140, 200, 255)
+                            } else {
+                                Color32::from_gray(120)
+                            }),
+                        );
+                        ui.label(
+                            RichText::new(format!("· project: {}", self.project_path.display()))
+                                .color(Color32::from_gray(140)),
+                        );
+                    });
+                });
+        }
 
-            // Central viewport
-            egui::CentralPanel::default().show(ctx, |ui| {
-                ui.heading("Viewport");
-                ui.label("Phase 1: egui panels integrated. 3D viewport rendering below.");
+        if self.show_console {
+            egui::TopBottomPanel::bottom("console")
+                .default_height(150.0)
+                .show(ctx, |ui| {
+                    ui.add_space(2.0);
+                    ui.horizontal(|ui| {
+                        ui.heading("Console");
+                        ui.separator();
+                        if ui.button("Clear").clicked() {
+                            self.console.clear();
+                        }
+                    });
+                    ui.separator();
+                    egui::ScrollArea::vertical()
+                        .stick_to_bottom(true)
+                        .auto_shrink([false, false])
+                        .show(ui, |ui| {
+                            for line in &self.console {
+                                let color = match line.level {
+                                    Level::Info => Color32::from_gray(190),
+                                    Level::Warn => Color32::from_rgb(230, 190, 90),
+                                    Level::Error => Color32::from_rgb(240, 110, 110),
+                                };
+                                ui.label(
+                                    RichText::new(&line.text)
+                                        .monospace()
+                                        .size(12.0)
+                                        .color(color),
+                                );
+                            }
+                        });
+                });
+        }
+    }
+
+    fn ui_ai_window(&mut self, ctx: &Context) {
+        if !self.show_ai {
+            return;
+        }
+        let mut open = self.show_ai;
+        egui::Window::new("AI diagnostics")
+            .open(&mut open)
+            .default_width(520.0)
+            .show(ctx, |ui| {
+                ui.label(
+                    "Phase 1 collects real diagnostics from the NEX toolchain so the AI layer \
+                     (Phase 4) has grounded context instead of guessing.",
+                );
+                ui.separator();
+                ui.horizontal(|ui| {
+                    if ui.button("Re-lint script").clicked() {
+                        self.poll_script(true);
+                    }
+                    if ui.button("Check project").clicked() {
+                        let report = nex_scripting::check_project(std::path::Path::new("."));
+                        let level = if report.ok { Level::Info } else { Level::Error };
+                        self.log(level, format!("nex check\n{}", report.output));
+                        self.ai_context = report.output;
+                    }
+                    if ui.button("Copy context").clicked() {
+                        ui.output_mut(|o| o.copied_text = self.ai_context.clone());
+                        self.log(Level::Info, "AI context copied to clipboard");
+                    }
+                });
+                ui.separator();
+                egui::ScrollArea::vertical()
+                    .max_height(320.0)
+                    .auto_shrink([false, false])
+                    .show(ui, |ui| {
+                        if self.ai_context.is_empty() {
+                            ui.label(
+                                RichText::new("No diagnostics collected yet.")
+                                    .color(Color32::from_gray(140)),
+                            );
+                        } else {
+                            ui.label(RichText::new(&self.ai_context).monospace().size(12.0));
+                        }
+                    });
             });
+        self.show_ai = open;
+    }
+
+    fn ui_viewport(&mut self, ctx: &Context) -> Option<(ViewportRect, Rect)> {
+        let mut result = None;
+        egui::CentralPanel::default()
+            .frame(egui::Frame::none().fill(Color32::TRANSPARENT))
+            .show(ctx, |ui| {
+                let size = ui.available_size();
+                let (rect, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
+                let ppp = ui.ctx().pixels_per_point();
+                let viewport = ViewportRect {
+                    x: rect.min.x * ppp,
+                    y: rect.min.y * ppp,
+                    width: rect.width() * ppp,
+                    height: rect.height() * ppp,
+                };
+                result = Some((viewport, rect));
+
+                // --- camera controls -------------------------------------------------
+                if response.dragged_by(egui::PointerButton::Middle) {
+                    let d = response.drag_delta();
+                    self.camera.orbit(d.x, d.y);
+                }
+                if response.dragged_by(egui::PointerButton::Secondary) {
+                    let d = response.drag_delta();
+                    self.camera.pan(d.x, d.y);
+                }
+                if response.hovered() {
+                    let scroll = ui.input(|i| i.raw_scroll_delta.y);
+                    if scroll.abs() > 0.0 {
+                        self.camera.zoom(scroll);
+                    }
+                }
+
+                // --- gizmo -----------------------------------------------------------
+                let painter = ui.painter_at(rect);
+                let pointer = ui.input(|i| i.pointer.hover_pos());
+                let origin = self.scene.selected_entity().map(|e| e.transform.position);
+                let handles = origin
+                    .map(|o| gizmo::axis_handles(&self.camera, viewport, rect, o))
+                    .unwrap_or_default();
+                let hovered = pointer.and_then(|p| gizmo::pick_handle(&handles, p, 10.0));
+
+                if response.drag_started_by(egui::PointerButton::Primary) {
+                    if let (Some(p), Some(axis)) = (pointer, hovered) {
+                        if let Some(entity) = self.scene.selected_entity() {
+                            self.drag = gizmo::begin_drag(
+                                self.gizmo_mode,
+                                axis,
+                                p,
+                                &self.camera,
+                                viewport,
+                                rect,
+                                entity.transform.position,
+                                entity.transform,
+                            );
+                        }
+                    }
+                }
+
+                if let Some(drag) = self.drag.clone() {
+                    if response.dragged_by(egui::PointerButton::Primary) {
+                        if let Some(p) = pointer {
+                            if let Some(entity) = self.scene.selected_entity_mut() {
+                                drag.apply(p, &mut entity.transform);
+                            }
+                        }
+                    }
+                    if response.drag_stopped_by(egui::PointerButton::Primary) {
+                        self.drag = None;
+                    }
+                } else if response.clicked() && hovered.is_none() {
+                    if let Some(p) = pointer {
+                        self.pick_entity(viewport, rect, p);
+                    }
+                }
+
+                // --- overlays --------------------------------------------------------
+                if let Some(entity) = self.scene.selected_entity() {
+                    let half = entity.transform.scale * 0.5;
+                    gizmo::draw_selection_box(
+                        &painter,
+                        &self.camera,
+                        viewport,
+                        rect,
+                        entity.transform.position,
+                        half,
+                        Color32::from_rgba_unmultiplied(255, 190, 80, 120),
+                    );
+                }
+                gizmo::draw(
+                    &painter,
+                    self.gizmo_mode,
+                    &handles,
+                    hovered,
+                    self.drag.as_ref().map(|d| d.axis),
+                );
+
+                // --- HUD -------------------------------------------------------------
+                let stats = self
+                    .renderer
+                    .as_ref()
+                    .map(|r| r.stats)
+                    .unwrap_or_default();
+                let fps = self.fps();
+                let cam = self.camera.position();
+                let hud = format!(
+                    "{fps:.0} fps · {} draws · {} tris · {} entities\ncamera ({:.2}, {:.2}, {:.2}) · gizmo: {}",
+                    stats.draw_calls,
+                    stats.triangles,
+                    self.scene.entities.len(),
+                    cam.x,
+                    cam.y,
+                    cam.z,
+                    self.gizmo_mode.label(),
+                );
+                painter.text(
+                    rect.min + egui::vec2(10.0, 8.0),
+                    egui::Align2::LEFT_TOP,
+                    hud,
+                    FontId::monospace(12.0),
+                    Color32::from_rgba_unmultiplied(210, 220, 235, 220),
+                );
+
+                if self.scene.selected.is_none() {
+                    painter.text(
+                        rect.center(),
+                        egui::Align2::CENTER_CENTER,
+                        "Click an object to select · W/E/R switch gizmo",
+                        FontId::proportional(14.0),
+                        Color32::from_gray(140),
+                    );
+                }
+
+                // Viewport border
+                painter.rect_stroke(
+                    rect,
+                    0.0,
+                    Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(90, 100, 120, 160)),
+                );
+            });
+        result
+    }
+
+    fn fps(&self) -> f32 {
+        if self.fps_samples.is_empty() {
+            return 0.0;
+        }
+        let sum: f32 = self.fps_samples.iter().sum();
+        sum / self.fps_samples.len() as f32
+    }
+
+    fn handle_shortcuts(&mut self, ctx: &Context) {
+        let (save, undo, redo, delete, focus, translate, rotate, scale) = ctx.input(|i| {
+            (
+                i.modifiers.command && i.key_pressed(egui::Key::S),
+                i.modifiers.command && i.key_pressed(egui::Key::Z),
+                i.modifiers.command && i.key_pressed(egui::Key::Y),
+                i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace),
+                i.key_pressed(egui::Key::F),
+                i.key_pressed(egui::Key::W),
+                i.key_pressed(egui::Key::E),
+                i.key_pressed(egui::Key::R),
+            )
+        });
+        if ctx.wants_keyboard_input() {
+            return;
+        }
+        if save {
+            self.save_project();
+        }
+        if undo {
+            self.undo();
+        }
+        if redo {
+            self.redo();
+        }
+        if delete && self.scene.selected.is_some() {
+            self.scene.remove_selected();
+        }
+        if focus {
+            self.focus_selected();
+        }
+        if translate {
+            self.gizmo_mode = gizmo::GizmoMode::Translate;
+        }
+        if rotate {
+            self.gizmo_mode = gizmo::GizmoMode::Rotate;
+        }
+        if scale {
+            self.gizmo_mode = gizmo::GizmoMode::Scale;
+        }
+    }
+
+    fn render_frame(&mut self) {
+        let now = Instant::now();
+        let dt = now.duration_since(self.last_frame).as_secs_f32();
+        self.last_frame = now;
+        if dt > 0.0 {
+            self.fps_samples.push_back(1.0 / dt);
+            if self.fps_samples.len() > 90 {
+                self.fps_samples.pop_front();
+            }
+        }
+        self.script_poll += dt;
+        self.poll_script(false);
+
+        let mut viewport = None;
+        // Snapshot before the UI runs so a frame of edits is a single undo step.
+        self.pending_snapshot = Some(self.scene.clone());
+
+        let ctx = self.egui_ctx.clone();
+        let raw_input = self
+            .egui_state
+            .as_mut()
+            .unwrap()
+            .take_egui_input(self.window.as_ref().unwrap());
+        let full_output = ctx.run(raw_input, |ctx| {
+            egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
+                self.ui_menu(ctx, ui);
+            });
+            self.handle_shortcuts(ctx);
+            if self.show_hierarchy {
+                self.ui_hierarchy(ctx);
+            }
+            if self.show_inspector {
+                self.ui_inspector(ctx);
+            }
+            self.ui_bottom(ctx);
+            viewport = self.ui_viewport(ctx);
+            self.ui_ai_window(ctx);
         });
 
-        // Restore state
-        self.entities = entities;
-        self.selected = selected;
-        self.show_hierarchy = show_hierarchy;
-        self.show_inspector = show_inspector;
-        self.show_assets = show_assets;
-        self.show_console = show_console;
-        self.console_log = console_log;
+        let changed = self
+            .pending_snapshot
+            .as_ref()
+            .map(|before| !before.content_eq(&self.scene))
+            .unwrap_or(false);
+        if changed {
+            if let Some(snapshot) = self.pending_snapshot.take() {
+                self.undo.push(snapshot);
+                if self.undo.len() > 64 {
+                    self.undo.remove(0);
+                }
+                self.redo.clear();
+            }
+            self.dirty = true;
+        }
+        self.pending_snapshot = None;
 
-        // Render
-        let window = self.window.as_ref().unwrap();
-        let renderer = self.wgpu_renderer.as_mut().unwrap();
+        let window = match self.window.clone() {
+            Some(w) => w,
+            None => return,
+        };
+        let renderer = match self.renderer.as_mut() {
+            Some(r) => r,
+            None => return,
+        };
+
         let output = match renderer.surface.get_current_texture() {
             Ok(t) => t,
             Err(_) => return,
         };
-        let view = output.texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = renderer.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("frame"),
-        });
-
-        // WGPU render pass (clear + triangle)
-        {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("triangle pass"),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: &view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(wgpu::Color { r: 0.1, g: 0.1, b: 0.15, a: 1.0 }),
-                        store: wgpu::StoreOp::Store,
-                    },
-                })],
-                depth_stencil_attachment: None,
-                occlusion_query_set: None,
-                timestamp_writes: None,
+        let view = output
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = renderer
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("frame"),
             });
-            pass.set_pipeline(&renderer.render_pipeline);
-            pass.set_vertex_buffer(0, renderer.vertex_buffer.slice(..));
-            pass.draw(0..renderer.num_vertices, 0..1);
-        }
 
-        // Egui render pass
-        let egui_state = self.egui_state.as_mut().unwrap();
-        let clipped_primitives = self.egui_ctx.tessellate(full_output.shapes, full_output.pixels_per_point);
+        let vp_rect = viewport.map(|(vp, _)| vp).unwrap_or(ViewportRect {
+            x: 0.0,
+            y: 0.0,
+            width: renderer.config.width as f32,
+            height: renderer.config.height as f32,
+        });
+        renderer.draw_scene(&mut encoder, &view, &self.scene, &self.camera, vp_rect);
+
+        let clipped_primitives = self
+            .egui_ctx
+            .tessellate(full_output.shapes, full_output.pixels_per_point);
         let screen_descriptor = egui_wgpu::ScreenDescriptor {
             size_in_pixels: [window.inner_size().width, window.inner_size().height],
             pixels_per_point: full_output.pixels_per_point,
@@ -309,12 +1000,104 @@ impl App {
 
         renderer.queue.submit(std::iter::once(encoder.finish()));
         output.present();
-        egui_state.handle_platform_output(window, full_output.platform_output);
+
+        self.egui_state
+            .as_mut()
+            .unwrap()
+            .handle_platform_output(&window, full_output.platform_output);
+    }
+}
+
+fn drag_f32(ui: &mut egui::Ui, value: &mut f32) -> bool {
+    ui.add(egui::DragValue::new(value).speed(0.01).max_decimals(3))
+        .changed()
+}
+
+impl ApplicationHandler for App {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.window.is_some() {
+            return;
+        }
+        let (avail_w, avail_h) = event_loop
+            .primary_monitor()
+            .map(|m| {
+                let s = m.size();
+                let sf = m.scale_factor() as f32;
+                (s.width as f32 / sf, s.height as f32 / sf)
+            })
+            .unwrap_or((1366.0, 768.0));
+        let attrs = Window::default_attributes()
+            .with_title("Nex Studio — Phase 1")
+            .with_inner_size(winit::dpi::LogicalSize::new(
+                (avail_w * 0.94).min(1600.0),
+                (avail_h * 0.92).min(950.0),
+            ));
+        let window = Arc::new(event_loop.create_window(attrs).unwrap());
+        self.window = Some(window.clone());
+
+        let renderer = match pollster::block_on(Renderer::new(window.clone())) {
+            Ok(r) => r,
+            Err(e) => {
+                eprintln!("failed to create renderer: {e}");
+                event_loop.exit();
+                return;
+            }
+        };
+        let surface_format = renderer.config.format;
+        self.renderer = Some(renderer);
+
+        let egui_state = EguiState::new(
+            self.egui_ctx.clone(),
+            self.egui_ctx.viewport_id(),
+            &window,
+            Some(window.scale_factor() as f32),
+            None,
+            None,
+        );
+        self.egui_state = Some(egui_state);
+
+        let egui_renderer = EguiRenderer::new(
+            &self.renderer.as_ref().unwrap().device,
+            surface_format,
+            None,
+            1,
+            false,
+        );
+        self.egui_renderer = Some(egui_renderer);
+
+        self.egui_ctx.style_mut(|style| {
+            style.visuals = egui::Visuals::dark();
+            style.visuals.window_rounding = 4.0.into();
+            style.spacing.item_spacing = egui::vec2(6.0, 4.0);
+        });
+        self.last_frame = Instant::now();
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+        if let (Some(state), Some(window)) = (&mut self.egui_state, &self.window) {
+            let _ = state.on_window_event(window, &event);
+        }
+
+        match event {
+            WindowEvent::CloseRequested => event_loop.exit(),
+            WindowEvent::Resized(size) => {
+                if let Some(r) = self.renderer.as_mut() {
+                    r.resize(size.width, size.height);
+                }
+            }
+            WindowEvent::RedrawRequested => {
+                self.render_frame();
+                if let Some(w) = &self.window {
+                    w.request_redraw();
+                }
+            }
+            _ => {}
+        }
     }
 }
 
 fn main() {
-    env_logger::init();
+    env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("warn")).init();
     let event_loop = EventLoop::new().unwrap();
     let mut app = App::new();
     event_loop.run_app(&mut app).unwrap();

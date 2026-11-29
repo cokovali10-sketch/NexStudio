@@ -1,8 +1,9 @@
 # Nex Studio
 
 A game development studio written in Rust, with **NEX** as the scripting language,
-C++ for performance-critical paths, and a modern UI. Phase 0 is in progress:
-a wgpu-based renderer showing a colored triangle.
+C++ for performance-critical paths, and a modern UI. Phase 1 ships a working
+editor: a real 3D viewport, scene graph, transform gizmo, project files and
+NEX-powered diagnostics.
 
 ## Vision
 
@@ -19,25 +20,57 @@ a wgpu-based renderer showing a colored triangle.
 ```powershell
 cargo build
 cargo run -p nex-editor
+cargo test --workspace
 ```
 
 Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
+
+## What works today (Phase 1)
+
+- **3D viewport** — lit primitives (cube, sphere, plane), ground grid, depth
+  buffer, per-object uniforms, HUD with FPS/draw calls/triangles.
+- **Camera** — orbit (RMB), pan (MMB), zoom (wheel), focus (`F`).
+- **Scene graph** — hierarchy panel with filter, add/duplicate/delete, visibility.
+- **Inspector** — name, primitive, colour, position/rotation/scale drag fields,
+  reset, focus.
+- **Transform gizmo** — move/rotate/scale (`W`/`E`/`R`), axis picking and
+  screen-space dragging, selection outline box.
+- **Undo/redo** — frame-accurate scene diffing (`Ctrl+Z` / `Ctrl+Y`).
+- **Projects** — `project.nexproj` JSON save/load (`Ctrl+S`), dirty indicator.
+- **NEX diagnostics** — `nex lint` on `scripts/main.nex` with hot-reload polling,
+  console output, AI context panel (copy diagnostics for the AI layer).
+- **Tests** — 16 unit tests over math, meshes, scene serialization, gizmo picking.
+
+## Controls
+
+| Input | Action |
+| --- | --- |
+| RMB drag | Orbit camera |
+| MMB drag | Pan camera |
+| Wheel | Zoom |
+| LMB click | Select object |
+| LMB drag on gizmo | Move/rotate/scale along axis |
+| `W` / `E` / `R` | Move / rotate / scale gizmo |
+| `F` | Focus selection |
+| `Del` | Delete selection |
+| `Ctrl+S` / `Ctrl+Z` / `Ctrl+Y` | Save / undo / redo |
 
 ## Layout
 
 ```
 NexStudio/
-  engine/        Core engine (rendering, ECS, assets)
-  editor/        Editor binary (winit window + renderer)
-  nex-scripting/ NEX scripting bridge
+  engine/        Core engine (renderer, camera, math, meshes, scene graph)
+  editor/        Editor binary (winit + egui + viewport + gizmo)
+  nex-scripting/ NEX toolchain bridge (lint, check, hot-reload watcher)
 ```
 
 ## Roadmap
 
-- Phase 0: Foundation (rendering, ECS, asset pipeline) — in progress
-- Phase 1: Editor v0.1 (viewport, panels, glTF import)
+- Phase 0: Foundation (rendering, math, scene graph) — done
+- Phase 1: Editor v0.1 (viewport, panels, gizmo, projects, NEX lint) — in progress
+  - next: glTF import, mesh assets, material editor, play mode
 - Phase 2: Modeling tools (mesh editing, UV, rigging, animation)
-- Phase 3: AI integration (MCP tools, auto-error detection)
+- Phase 3: AI integration (MCP tools, auto-error detection, patching)
 - Phase 4: AAA realism (PBR, GI, physics, audio, optimization)
 - Phase 5: Polish and release
 

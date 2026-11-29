@@ -1334,6 +1334,7 @@ dependencies = [
  "env_logger",
  "log",
  "nex-engine",
+ "nex-scripting",
  "pollster",
  "serde",
  "serde_json",
