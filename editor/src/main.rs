@@ -1264,7 +1264,9 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                     if response.dragged_by(egui::PointerButton::Primary) {
                         if let Some(p) = pointer {
                             if let Some(entity) = self.scene.selected_entity_mut() {
-                                drag.apply(p, &mut entity.transform);
+                                let ctrl = ctx.input(|i| i.modifiers.command);
+                                let snap = if ctrl { Some(0.25) } else { None };
+                                drag.apply_with_snap(p, &mut entity.transform, snap);
                             }
                         }
                     }

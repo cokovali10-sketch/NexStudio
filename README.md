@@ -84,6 +84,7 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
 | `Ctrl+P` | Play / stop NEX script |
 | `Z` | Toggle wireframe overlay |
 | `Home` | Frame all (camera frames whole scene) |
+| `Ctrl` (drag) | Snap gizmo drag to 0.25 grid |
 
 ## Layout
 

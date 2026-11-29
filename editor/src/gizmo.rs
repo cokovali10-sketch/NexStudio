@@ -151,6 +151,11 @@ pub fn begin_drag(
 
 impl DragState {
     pub fn apply(&self, pointer: Pos2, transform: &mut Transform) {
+        self.apply_with_snap(pointer, transform, None)
+    }
+
+    /// Apply the drag, optionally snapping translation to a grid step.
+    pub fn apply_with_snap(&self, pointer: Pos2, transform: &mut Transform, snap: Option<f32>) {
         let delta = pointer - self.start_mouse;
         let along = delta.dot(self.screen_dir);
         let world = along / self.pixels_per_unit.max(1e-3);
@@ -158,10 +163,14 @@ impl DragState {
         match self.mode {
             GizmoMode::Translate => {
                 let mut p = self.start_transform.position;
+                let step = snap.unwrap_or(0.0);
+                let snap_axis = |v: f32| -> f32 {
+                    if step > 0.0 { (v / step).round() * step } else { v }
+                };
                 match self.axis {
-                    0 => p.x += world,
-                    1 => p.y += world,
-                    _ => p.z += world,
+                    0 => p.x = snap_axis(p.x + world),
+                    1 => p.y = snap_axis(p.y + world),
+                    _ => p.z = snap_axis(p.z + world),
                 }
                 transform.position = p;
             }
@@ -176,7 +185,12 @@ impl DragState {
                 transform.scale = s;
             }
             GizmoMode::Rotate => {
-                let degrees = world * 45.0;
+                let mut degrees = world * 45.0;
+                if let Some(step) = snap {
+                    if step > 0.0 {
+                        degrees = (degrees / step).round() * step;
+                    }
+                }
                 let mut r = self.start_transform.rotation;
                 match self.axis {
                     0 => r.x = self.start_transform.rotation.x + degrees,
@@ -347,5 +361,30 @@ mod tests {
         assert!(t.position.x.abs() > 0.05, "x moved: {:?}", t.position);
         assert_eq!(t.position.y, 0.0);
         assert_eq!(t.position.z, 0.0);
+    }
+
+    #[test]
+    fn snap_rounds_translation_to_grid() {
+        let cam = Camera::default();
+        let origin = Vec3::ZERO;
+        let handles = axis_handles(&cam, viewport(), screen(), origin);
+        let h = handles[0];
+        let start = h.origin;
+        let drag = begin_drag(
+            GizmoMode::Translate,
+            0,
+            start,
+            &cam,
+            viewport(),
+            screen(),
+            origin,
+            Transform::default(),
+        )
+        .expect("drag");
+        let mut t = Transform::default();
+        drag.apply_with_snap(start + drag.screen_dir * 40.0, &mut t, Some(0.25));
+        // Snapped to a 0.25 multiple.
+        let rem = (t.position.x / 0.25).fract().abs();
+        assert!(rem < 1e-4 || (rem - 1.0).abs() < 1e-4, "x={}", t.position.x);
     }
 }
