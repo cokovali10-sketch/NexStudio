@@ -5,6 +5,7 @@
 
 mod gizmo;
 mod material_graph;
+mod profiler;
 mod timeline;
 mod uv_editor;
 
@@ -60,6 +61,8 @@ struct App {
     show_materials: bool,
     show_uv: bool,
     show_timeline: bool,
+    show_profiler: bool,
+    profiler: profiler::ProfilerHistory,
     anim_clip: nex_engine::AnimationClip,
     anim_state: nex_engine::AnimationState,
     material_graph: material_graph::MaterialGraph,
@@ -108,6 +111,8 @@ impl App {
             show_materials: false,
             show_uv: false,
             show_timeline: false,
+            show_profiler: false,
+            profiler: profiler::ProfilerHistory::default(),
             anim_clip: nex_engine::AnimationClip::new("New Clip"),
             anim_state: nex_engine::AnimationState::default(),
             material_graph: material_graph::MaterialGraph::default(),
@@ -483,6 +488,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 ui.checkbox(&mut self.show_materials, "Material graph");
                 ui.checkbox(&mut self.show_uv, "UV editor");
                 ui.checkbox(&mut self.show_timeline, "Timeline");
+                ui.checkbox(&mut self.show_profiler, "Profiler");
             });
             ui.menu_button("Gizmo", |ui| {
                 for mode in [
@@ -1025,6 +1031,21 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
         }
     }
 
+    fn ui_profiler(&mut self, ctx: &Context) {
+        if !self.show_profiler {
+            return;
+        }
+        let mut open = self.show_profiler;
+        egui::Window::new("Profiler")
+            .open(&mut open)
+            .default_width(480.0)
+            .default_height(160.0)
+            .show(ctx, |ui| {
+                profiler::draw(ui, &self.profiler);
+            });
+        self.show_profiler = open;
+    }
+
     fn ui_timeline(&mut self, ctx: &Context) {
         if !self.show_timeline {
             return;
@@ -1263,6 +1284,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                     .map(|r| r.stats)
                     .unwrap_or_default();
                 let fps = self.fps();
+                self.profiler.push(fps, stats.draw_calls, stats.triangles, stats.culled_entities);
                 let cam = self.camera.position();
                 let hud = format!(
                     "{fps:.0} fps · {} draws · {} tris · {} vis / {} culled · {} entities{}{}\ncamera ({:.2}, {:.2}, {:.2}) · gizmo: {}",
@@ -1424,6 +1446,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
             self.ui_material_graph(ctx);
             self.ui_uv_editor(ctx);
             self.ui_timeline(ctx);
+            self.ui_profiler(ctx);
         });
 
         let changed = self
