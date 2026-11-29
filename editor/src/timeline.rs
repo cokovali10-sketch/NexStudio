@@ -122,8 +122,9 @@ pub fn draw(
         }
     }
 
-    // Add keyframe button (Space).
-    if ui.input(|i| i.key_pressed(egui::Key::Space)) {
+    // Add keyframe button (Space) — only when the timeline is focused.
+    let timeline_focused = response.has_focus() || canvas_rect.contains(pointer_pos(&response));
+    if timeline_focused && ui.input(|i| i.key_pressed(egui::Key::Space)) {
         if let Some(t) = current_transform {
             clip.add_keyframe(state.time, t);
             changed = true;
