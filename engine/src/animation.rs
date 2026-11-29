@@ -1,0 +1,225 @@
+//! Animation system: keyframes, clips, and a player.
+//!
+//! A clip animates a single entity's transform (position, rotation, scale) over
+//! time. Keyframes are interpolated linearly (Lerp for position/scale, shortest-
+//! arc for rotation). The player is driven by the editor timeline or, later, by
+//! NEX scripts calling `play(clip)`.
+
+use crate::math::Vec3;
+use crate::scene::Transform;
+use serde::{Deserialize, Serialize};
+
+/// A single keyframe at time `t` (seconds).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Keyframe {
+    pub t: f32,
+    pub transform: Transform,
+}
+
+/// An animation clip: a sorted list of keyframes.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct AnimationClip {
+    pub name: String,
+    pub keyframes: Vec<Keyframe>,
+    /// Total duration in seconds (max keyframe time).
+    pub duration: f32,
+}
+
+impl AnimationClip {
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            keyframes: Vec::new(),
+            duration: 0.0,
+        }
+    }
+
+    /// Add a keyframe, keeping the list sorted by time. Returns true if added.
+    pub fn add_keyframe(&mut self, t: f32, transform: Transform) -> bool {
+        let t = t.max(0.0);
+        // Replace existing keyframe at (nearly) the same time.
+        if let Some(k) = self.keyframes.iter_mut().find(|k| (k.t - t).abs() < 1e-4) {
+            k.transform = transform;
+            self.recompute_duration();
+            return false;
+        }
+        self.keyframes.push(Keyframe { t, transform });
+        self.keyframes.sort_by(|a, b| a.t.partial_cmp(&b.t).unwrap());
+        self.recompute_duration();
+        true
+    }
+
+    /// Remove the keyframe at `t` (within epsilon). Returns true if removed.
+    pub fn remove_keyframe(&mut self, t: f32) -> bool {
+        let before = self.keyframes.len();
+        self.keyframes.retain(|k| (k.t - t).abs() >= 1e-4);
+        let removed = self.keyframes.len() < before;
+        if removed {
+            self.recompute_duration();
+        }
+        removed
+    }
+
+    fn recompute_duration(&mut self) {
+        self.duration = self
+            .keyframes
+            .iter()
+            .map(|k| k.t)
+            .fold(0.0f32, f32::max);
+    }
+
+    /// Sample the clip at time `t`, returning the interpolated transform.
+    pub fn sample(&self, t: f32) -> Transform {
+        if self.keyframes.is_empty() {
+            return Transform::default();
+        }
+        if self.keyframes.len() == 1 {
+            return self.keyframes[0].transform;
+        }
+        let t = t.clamp(0.0, self.duration);
+
+        // Find surrounding keyframes.
+        let mut prev = &self.keyframes[0];
+        let mut next = &self.keyframes[self.keyframes.len() - 1];
+        for i in 0..self.keyframes.len() - 1 {
+            let a = &self.keyframes[i];
+            let b = &self.keyframes[i + 1];
+            if t >= a.t && t <= b.t {
+                prev = a;
+                next = b;
+                break;
+            }
+        }
+
+        let span = next.t - prev.t;
+        let f = if span > 1e-6 { (t - prev.t) / span } else { 0.0 };
+        lerp_transform(prev.transform, next.transform, f)
+    }
+}
+
+fn lerp_transform(a: Transform, b: Transform, f: f32) -> Transform {
+    Transform {
+        position: a.position.lerp(b.position, f),
+        rotation: a.rotation.lerp(b.rotation, f),
+        scale: a.scale.lerp(b.scale, f),
+    }
+}
+
+/// Per-entity animation state: which clip is playing and at what time.
+#[derive(Clone, Debug, Default)]
+pub struct AnimationState {
+    pub clip: Option<AnimationClip>,
+    pub time: f32,
+    pub playing: bool,
+    pub r#loop: bool,
+}
+
+impl AnimationState {
+    pub fn new(clip: AnimationClip) -> Self {
+        Self {
+            clip: Some(clip),
+            time: 0.0,
+            playing: false,
+            r#loop: true,
+        }
+    }
+
+    /// Advance the playhead by `dt` seconds. Returns true if the transform changed.
+    pub fn advance(&mut self, dt: f32) -> bool {
+        let Some(clip) = &self.clip else {
+            return false;
+        };
+        if !self.playing || clip.duration <= 0.0 {
+            return false;
+        }
+        self.time += dt;
+        if self.r#loop {
+            self.time %= clip.duration;
+        } else if self.time >= clip.duration {
+            self.time = clip.duration;
+            self.playing = false;
+        }
+        true
+    }
+
+    /// Sample the current transform at the playhead.
+    pub fn sample(&self) -> Option<Transform> {
+        self.clip.as_ref().map(|c| c.sample(self.time))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn trs(x: f32, y: f32, z: f32) -> Transform {
+        Transform {
+            position: Vec3::new(x, y, z),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn clip_sorts_keyframes() {
+        let mut c = AnimationClip::new("walk");
+        c.add_keyframe(2.0, trs(2.0, 0.0, 0.0));
+        c.add_keyframe(0.0, trs(0.0, 0.0, 0.0));
+        c.add_keyframe(1.0, trs(1.0, 0.0, 0.0));
+        assert_eq!(c.duration, 2.0);
+        assert_eq!(c.keyframes[0].t, 0.0);
+        assert_eq!(c.keyframes[2].t, 2.0);
+    }
+
+    #[test]
+    fn sample_interpolates_position() {
+        let mut c = AnimationClip::new("move");
+        c.add_keyframe(0.0, trs(0.0, 0.0, 0.0));
+        c.add_keyframe(1.0, trs(10.0, 0.0, 0.0));
+        let mid = c.sample(0.5);
+        assert!((mid.position.x - 5.0).abs() < 1e-4);
+        let start = c.sample(0.0);
+        assert!((start.position.x).abs() < 1e-4);
+        let end = c.sample(1.0);
+        assert!((end.position.x - 10.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn sample_clamps_beyond_range() {
+        let mut c = AnimationClip::new("move");
+        c.add_keyframe(0.0, trs(0.0, 0.0, 0.0));
+        c.add_keyframe(1.0, trs(10.0, 0.0, 0.0));
+        let over = c.sample(5.0);
+        assert!((over.position.x - 10.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn remove_keyframe_works() {
+        let mut c = AnimationClip::new("move");
+        c.add_keyframe(0.0, trs(0.0, 0.0, 0.0));
+        c.add_keyframe(1.0, trs(10.0, 0.0, 0.0));
+        assert!(c.remove_keyframe(0.5) == false); // not present
+        assert!(c.remove_keyframe(1.0));
+        assert_eq!(c.keyframes.len(), 1);
+        assert_eq!(c.duration, 0.0);
+    }
+
+    #[test]
+    fn player_advances_and_loops() {
+        let mut c = AnimationClip::new("spin");
+        c.add_keyframe(0.0, trs(0.0, 0.0, 0.0));
+        c.add_keyframe(1.0, trs(1.0, 0.0, 0.0));
+        let mut state = AnimationState::new(c);
+        state.playing = true;
+        assert!(state.advance(0.5));
+        assert!((state.time - 0.5).abs() < 1e-4);
+        assert!(state.advance(0.6)); // wraps past 1.0
+        assert!(state.time < 1.0);
+    }
+
+    #[test]
+    fn empty_clip_samples_default() {
+        let c = AnimationClip::new("empty");
+        let t = c.sample(0.5);
+        assert_eq!(t.position, Vec3::ZERO);
+    }
+}
