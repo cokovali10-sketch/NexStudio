@@ -15,7 +15,7 @@ pub struct Face {
 }
 
 /// An editable mesh: shared vertices + triangle faces.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct EditableMesh {
     pub vertices: Vec<Vertex>,
     pub faces: Vec<Face>,

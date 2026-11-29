@@ -680,14 +680,12 @@ impl Renderer {
             .map(|(i, e)| {
                 let c = e.transform.position;
                 let s = e.transform.scale;
-                let half = [
-                    s.x.abs() * 0.5,
-                    s.y.abs() * 0.5,
-                    s.z.abs() * 0.5,
-                ];
+                // Bounding-sphere radius from the largest scale axis, so the
+                // AABB is conservative under rotation and edited meshes.
+                let radius = s.x.abs().max(s.y.abs()).max(s.z.abs()) * 0.5;
                 let aabb = nex_native::Aabb::new(
-                    [c.x - half[0], c.y - half[1], c.z - half[2]],
-                    [c.x + half[0], c.y + half[1], c.z + half[2]],
+                    [c.x - radius, c.y - radius, c.z - radius],
+                    [c.x + radius, c.y + radius, c.z + radius],
                 );
                 (i, aabb)
             })
@@ -825,9 +823,13 @@ impl Renderer {
                 let Some(entity) = scene.entities.get(*entity_index) else {
                     continue;
                 };
-                let key = match entity.mesh {
-                    MeshSource::Primitive(p) => MeshKey::Primitive(p),
-                    MeshSource::Asset(i) => MeshKey::Asset(i),
+                let key = if scene.edit_meshes.contains_key(entity_index) {
+                    MeshKey::Asset(u32::MAX - *entity_index as u32)
+                } else {
+                    match entity.mesh {
+                        MeshSource::Primitive(p) => MeshKey::Primitive(p),
+                        MeshSource::Asset(i) => MeshKey::Asset(i),
+                    }
                 };
                 let Some(gpu) = self.meshes.get(&key) else {
                     continue;

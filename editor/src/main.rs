@@ -158,6 +158,7 @@ impl App {
         if let Some(prev) = self.undo.pop() {
             let current = std::mem::replace(&mut self.scene, prev);
             self.redo.push(current);
+            self.invalidate_edit_meshes();
             self.dirty = true;
             self.log(Level::Info, "Undo");
         }
@@ -167,8 +168,18 @@ impl App {
         if let Some(next) = self.redo.pop() {
             let current = std::mem::replace(&mut self.scene, next);
             self.undo.push(current);
+            self.invalidate_edit_meshes();
             self.dirty = true;
             self.log(Level::Info, "Redo");
+        }
+    }
+
+    /// Drop cached GPU meshes for edited entities so the next draw re-uploads.
+    fn invalidate_edit_meshes(&mut self) {
+        if let Some(r) = self.renderer.as_mut() {
+            for i in 0..self.scene.entities.len() {
+                r.invalidate_asset(u32::MAX - i as u32);
+            }
         }
     }
 
@@ -192,6 +203,10 @@ impl App {
                 Ok(scene) => {
                     self.scene = scene;
                     self.dirty = false;
+                    self.undo.clear();
+                    self.redo.clear();
+                    self.anim_clip = nex_engine::AnimationClip::new("New Clip");
+                    self.anim_state = nex_engine::AnimationState::default();
                     self.log(
                         Level::Info,
                         format!("Opened {}", self.project_path.display()),
@@ -216,6 +231,10 @@ impl App {
             .add(nex_engine::Entity::new("Cube", Primitive::Cube, Vec3::ZERO));
         self.scene.selected = Some(0);
         self.dirty = true;
+        self.undo.clear();
+        self.redo.clear();
+        self.anim_clip = nex_engine::AnimationClip::new("New Clip");
+        self.anim_state = nex_engine::AnimationState::default();
         self.log(Level::Info, "New project");
     }
 
@@ -737,9 +756,16 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                                     r.invalidate_asset(u32::MAX - index as u32)
                                 });
                             } else {
-                                let em = nex_engine::EditableMesh::from_mesh_data(
-                                    &nex_engine::mesh::cube(0.5, [1.0; 3]),
-                                );
+                                let data = match _prim {
+                                    nex_engine::scene::Primitive::Sphere => {
+                                        nex_engine::mesh::sphere(0.5, 48, 32, [1.0; 3])
+                                    }
+                                    nex_engine::scene::Primitive::Plane => {
+                                        nex_engine::mesh::plane(1.0, [1.0; 3])
+                                    }
+                                    _ => nex_engine::mesh::cube(0.5, [1.0; 3]),
+                                };
+                                let em = nex_engine::EditableMesh::from_mesh_data(&data);
                                 self.scene.edit_meshes.insert(index, em);
                             }
                         }
@@ -1367,7 +1393,12 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
 
         let mut viewport = None;
         // Snapshot before the UI runs so a frame of edits is a single undo step.
-        self.pending_snapshot = Some(self.scene.clone());
+        // Skip while an animation is playing so playback doesn't flood undo.
+        if !self.anim_state.playing {
+            self.pending_snapshot = Some(self.scene.clone());
+        } else {
+            self.pending_snapshot = None;
+        }
 
         let ctx = self.egui_ctx.clone();
         let raw_input = self

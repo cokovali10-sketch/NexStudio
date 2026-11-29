@@ -256,6 +256,7 @@ impl Scene {
             && self.entities == other.entities
             && self.assets == other.assets
             && self.world == other.world
+            && self.edit_meshes == other.edit_meshes
     }
 
     pub fn selected_entity(&self) -> Option<&Entity> {
@@ -298,6 +299,18 @@ impl Scene {
             return None;
         }
         let removed = self.entities.remove(idx);
+        // Re-index edit_meshes so keys keep pointing at the same entities.
+        if !self.edit_meshes.is_empty() {
+            let old = std::mem::take(&mut self.edit_meshes);
+            for (key, mesh) in old {
+                if key < idx {
+                    self.edit_meshes.insert(key, mesh);
+                } else if key > idx {
+                    self.edit_meshes.insert(key - 1, mesh);
+                }
+                // key == idx: the edited entity was removed, drop its mesh.
+            }
+        }
         self.selected = if self.entities.is_empty() {
             None
         } else {

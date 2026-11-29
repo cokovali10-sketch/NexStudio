@@ -76,11 +76,18 @@ impl AnimationClip {
         if self.keyframes.len() == 1 {
             return self.keyframes[0].transform;
         }
-        let t = t.clamp(0.0, self.duration);
+        // Clamp to the keyframe range (no extrapolation outside the clip).
+        if t <= self.keyframes[0].t {
+            return self.keyframes[0].transform;
+        }
+        let last = &self.keyframes[self.keyframes.len() - 1];
+        if t >= last.t {
+            return last.transform;
+        }
 
         // Find surrounding keyframes.
         let mut prev = &self.keyframes[0];
-        let mut next = &self.keyframes[self.keyframes.len() - 1];
+        let mut next = last;
         for i in 0..self.keyframes.len() - 1 {
             let a = &self.keyframes[i];
             let b = &self.keyframes[i + 1];
@@ -190,6 +197,16 @@ mod tests {
         c.add_keyframe(1.0, trs(10.0, 0.0, 0.0));
         let over = c.sample(5.0);
         assert!((over.position.x - 10.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn sample_clamps_before_first_key() {
+        let mut c = AnimationClip::new("move");
+        c.add_keyframe(1.0, trs(10.0, 0.0, 0.0));
+        c.add_keyframe(2.0, trs(20.0, 0.0, 0.0));
+        // t before the first keyframe must clamp to the first, not extrapolate.
+        let before = c.sample(0.0);
+        assert!((before.position.x - 10.0).abs() < 1e-4);
     }
 
     #[test]
