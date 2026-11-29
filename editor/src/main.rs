@@ -4,6 +4,7 @@
 //! console (bottom), 3D viewport (center) with a transform gizmo.
 
 mod gizmo;
+mod material_graph;
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -54,6 +55,8 @@ struct App {
     show_ai: bool,
     show_world: bool,
     wireframe: bool,
+    show_materials: bool,
+    material_graph: material_graph::MaterialGraph,
 
     console: Vec<ConsoleLine>,
     project_path: PathBuf,
@@ -96,6 +99,8 @@ impl App {
             show_ai: false,
             show_world: true,
             wireframe: false,
+            show_materials: false,
+            material_graph: material_graph::MaterialGraph::default(),
             console: Vec::new(),
             project_path: PathBuf::from(PROJECT_FILE),
             dirty: false,
@@ -408,6 +413,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 ui.checkbox(&mut self.show_world, "World / lighting");
                 ui.checkbox(&mut self.show_ai, "AI diagnostics");
                 ui.checkbox(&mut self.wireframe, "Wireframe (Z)");
+                ui.checkbox(&mut self.show_materials, "Material graph");
             });
             ui.menu_button("Gizmo", |ui| {
                 for mode in [
@@ -943,6 +949,33 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
         }
     }
 
+    fn ui_material_graph(&mut self, ctx: &Context) {
+        if !self.show_materials {
+            return;
+        }
+        let mut open = self.show_materials;
+        egui::Window::new("Material Graph")
+            .open(&mut open)
+            .default_width(640.0)
+            .default_height(420.0)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("Drag nodes · values update the selected entity's material");
+                    if ui.button("Reset layout").clicked() {
+                        self.material_graph = material_graph::MaterialGraph::default();
+                    }
+                });
+                ui.separator();
+                let entity = self.scene.selected_entity_mut();
+                let changed = material_graph::draw(ui, &mut self.material_graph, entity);
+                if changed {
+                    // Material graph is a visual overlay; inline inspector edits
+                    // are the source of truth for now.
+                }
+            });
+        self.show_materials = open;
+    }
+
     fn ui_ai_window(&mut self, ctx: &Context) {
         if !self.show_ai {
             return;
@@ -1235,6 +1268,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
             self.ui_bottom(ctx);
             viewport = self.ui_viewport(ctx);
             self.ui_ai_window(ctx);
+            self.ui_material_graph(ctx);
         });
 
         let changed = self
