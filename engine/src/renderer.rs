@@ -39,6 +39,9 @@ struct Globals {
     view_proj: [[f32; 4]; 4],
     camera_pos: [f32; 4],
     light_dir: [f32; 4],
+    light_color: [f32; 4],
+    ambient_sky: [f32; 4],
+    ambient_ground: [f32; 4],
 }
 
 #[repr(C)]
@@ -46,6 +49,8 @@ struct Globals {
 struct ObjectUniform {
     model: [[f32; 4]; 4],
     color: [f32; 4],
+    /// x = metallic, y = roughness
+    params: [f32; 4],
 }
 
 #[repr(C)]
@@ -60,12 +65,16 @@ struct Globals {
     view_proj: mat4x4<f32>,
     camera_pos: vec4<f32>,
     light_dir: vec4<f32>,
+    light_color: vec4<f32>,
+    ambient_sky: vec4<f32>,
+    ambient_ground: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> globals: Globals;
 
 struct Object {
     model: mat4x4<f32>,
     color: vec4<f32>,
+    params: vec4<f32>,
 };
 @group(1) @binding(0) var<uniform> object: Object;
 
@@ -94,22 +103,51 @@ fn vs_main(in: VsIn) -> VsOut {
     return out;
 }
 
+// GGX specular distribution.
+fn distribution_ggx(n_dot_h: f32, roughness: f32) -> f32 {
+    let a = roughness * roughness;
+    let a2 = a * a;
+    let d = n_dot_h * n_dot_h * (a2 - 1.0) + 1.0;
+    return a2 / max(3.14159265 * d * d, 1e-5);
+}
+
+fn geometry_schlick(n_dot_v: f32, roughness: f32) -> f32 {
+    let r = roughness + 1.0;
+    let k = (r * r) / 8.0;
+    return n_dot_v / max(n_dot_v * (1.0 - k) + k, 1e-5);
+}
+
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let n = normalize(in.normal);
-    let l = normalize(-globals.light_dir.xyz);
-    let diffuse = max(dot(n, l), 0.0);
+    let l = normalize(globals.light_dir.xyz);
     let view_dir = normalize(globals.camera_pos.xyz - in.world_pos);
     let half_vec = normalize(l + view_dir);
-    let specular = pow(max(dot(n, half_vec), 0.0), 48.0) * 0.25;
-    let rim = pow(1.0 - max(dot(n, view_dir), 0.0), 3.0) * 0.18;
 
-    let ambient = vec3<f32>(0.10, 0.11, 0.14);
-    let sky = vec3<f32>(0.24, 0.28, 0.38);
-    let hemi = mix(ambient, sky, n.y * 0.5 + 0.5);
+    let n_dot_l = max(dot(n, l), 0.0);
+    let n_dot_v = max(dot(n, view_dir), 1e-4);
+    let n_dot_h = max(dot(n, half_vec), 0.0);
+    let v_dot_h = max(dot(view_dir, half_vec), 0.0);
 
-    let color = in.color * (hemi + diffuse * 0.95) + specular + rim;
-    return vec4<f32>(color, 1.0);
+    let metallic = clamp(object.params.x, 0.0, 1.0);
+    let roughness = clamp(object.params.y, 0.045, 1.0);
+    let albedo = in.color;
+
+    let f0 = mix(vec3<f32>(0.04), albedo, metallic);
+    let fresnel = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - v_dot_h, 5.0);
+    let d = distribution_ggx(n_dot_h, roughness);
+    let g = geometry_schlick(n_dot_v, roughness) * geometry_schlick(n_dot_l, roughness);
+    let specular = (d * g * fresnel) / max(4.0 * n_dot_v * n_dot_l, 1e-4);
+
+    let light = globals.light_color.rgb * globals.light_color.w;
+    let hemi = mix(globals.ambient_ground.rgb, globals.ambient_sky.rgb, n.y * 0.5 + 0.5);
+
+    let kd = (vec3<f32>(1.0) - fresnel) * (1.0 - metallic);
+    let direct = (kd * albedo / 3.14159265 + specular) * light * n_dot_l;
+    let ambient = albedo * hemi * (1.0 - metallic * 0.6);
+    let rim = pow(1.0 - n_dot_v, 3.0) * 0.10 * hemi;
+
+    return vec4<f32>(direct + ambient + rim, 1.0);
 }
 "#;
 
@@ -229,10 +267,30 @@ impl Renderer {
         };
         surface.configure(&device, &config);
 
+        let world = crate::scene::World::default();
+        let sun = world.sun_dir();
         let globals = Globals {
             view_proj: crate::math::mat_identity(),
             camera_pos: [0.0, 0.0, 0.0, 1.0],
-            light_dir: [0.45, -0.8, 0.35, 0.0],
+            light_dir: [sun.x, sun.y, sun.z, 1.0],
+            light_color: [
+                world.sun_color[0],
+                world.sun_color[1],
+                world.sun_color[2],
+                world.sun_intensity,
+            ],
+            ambient_sky: [
+                world.ambient_sky[0],
+                world.ambient_sky[1],
+                world.ambient_sky[2],
+                1.0,
+            ],
+            ambient_ground: [
+                world.ambient_ground[0],
+                world.ambient_ground[1],
+                world.ambient_ground[2],
+                1.0,
+            ],
         };
         let globals_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("globals"),
@@ -513,13 +571,33 @@ impl Renderer {
             (rect.height.floor() as u32).clamp(1, self.config.height.saturating_sub(y).max(1));
 
         let aspect = width as f32 / height as f32;
+        let world = &scene.world;
+        let sun = world.sun_dir();
         let globals = Globals {
             view_proj: camera.view_projection(aspect),
             camera_pos: {
                 let p = camera.position();
                 [p.x, p.y, p.z, 1.0]
             },
-            light_dir: [0.45, -0.8, 0.35, 0.0],
+            light_dir: [sun.x, sun.y, sun.z, 1.0],
+            light_color: [
+                world.sun_color[0],
+                world.sun_color[1],
+                world.sun_color[2],
+                world.sun_intensity,
+            ],
+            ambient_sky: [
+                world.ambient_sky[0],
+                world.ambient_sky[1],
+                world.ambient_sky[2],
+                1.0,
+            ],
+            ambient_ground: [
+                world.ambient_ground[0],
+                world.ambient_ground[1],
+                world.ambient_ground[2],
+                1.0,
+            ],
         };
         self.queue
             .write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
@@ -537,6 +615,7 @@ impl Renderer {
                     ObjectUniform {
                         model,
                         color: [e.color[0], e.color[1], e.color[2], 1.0],
+                        params: [e.metallic, e.roughness, 0.0, 0.0],
                     },
                 )
             })

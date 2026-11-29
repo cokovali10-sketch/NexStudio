@@ -75,6 +75,49 @@ impl Transform {
     }
 }
 
+/// Lighting environment for the scene (sun + hemispheric ambient).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct World {
+    /// Sun azimuth in degrees.
+    pub sun_yaw: f32,
+    /// Sun elevation in degrees.
+    pub sun_pitch: f32,
+    pub sun_intensity: f32,
+    pub sun_color: [f32; 3],
+    pub ambient_sky: [f32; 3],
+    pub ambient_ground: [f32; 3],
+}
+
+impl Default for World {
+    fn default() -> Self {
+        Self {
+            sun_yaw: 35.0,
+            sun_pitch: 55.0,
+            sun_intensity: 1.0,
+            sun_color: [1.0, 0.96, 0.90],
+            ambient_sky: [0.24, 0.28, 0.38],
+            ambient_ground: [0.10, 0.11, 0.14],
+        }
+    }
+}
+
+impl World {
+    /// Unit vector pointing *towards* the sun.
+    pub fn sun_dir(&self) -> Vec3 {
+        let yaw = self.sun_yaw.to_radians();
+        let pitch = self.sun_pitch.to_radians();
+        Vec3::new(
+            yaw.sin() * pitch.cos(),
+            pitch.sin(),
+            yaw.cos() * pitch.cos(),
+        )
+    }
+}
+
+fn default_roughness() -> f32 {
+    0.55
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Entity {
     pub name: String,
@@ -82,6 +125,10 @@ pub struct Entity {
     #[serde(default)]
     pub mesh: MeshSource,
     pub color: [f32; 3],
+    #[serde(default)]
+    pub metallic: f32,
+    #[serde(default = "default_roughness")]
+    pub roughness: f32,
     pub visible: bool,
 }
 
@@ -95,6 +142,8 @@ impl Entity {
             },
             mesh: MeshSource::Primitive(primitive),
             color: [0.62, 0.66, 0.74],
+            metallic: 0.0,
+            roughness: 0.55,
             visible: true,
         }
     }
@@ -108,6 +157,8 @@ impl Entity {
             },
             mesh: MeshSource::Asset(asset),
             color: [1.0, 1.0, 1.0],
+            metallic: 0.0,
+            roughness: 0.55,
             visible: true,
         }
     }
@@ -128,9 +179,11 @@ pub struct ProjectFile {
     pub entities: Vec<Entity>,
     #[serde(default)]
     pub assets: Vec<AssetRef>,
+    #[serde(default)]
+    pub world: World,
 }
 
-pub const PROJECT_FORMAT: u32 = 2;
+pub const PROJECT_FORMAT: u32 = 3;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Scene {
@@ -138,6 +191,8 @@ pub struct Scene {
     pub entities: Vec<Entity>,
     #[serde(default)]
     pub assets: Vec<AssetRef>,
+    #[serde(default)]
+    pub world: World,
     #[serde(skip)]
     pub selected: Option<usize>,
 }
@@ -148,6 +203,7 @@ impl Scene {
             name: "Untitled".to_string(),
             entities: Vec::new(),
             assets: Vec::new(),
+            world: World::default(),
             selected: Some(0),
         };
         scene
@@ -169,7 +225,10 @@ impl Scene {
 
     /// Compare only persisted content, ignoring transient selection state.
     pub fn content_eq(&self, other: &Self) -> bool {
-        self.name == other.name && self.entities == other.entities && self.assets == other.assets
+        self.name == other.name
+            && self.entities == other.entities
+            && self.assets == other.assets
+            && self.world == other.world
     }
 
     pub fn selected_entity(&self) -> Option<&Entity> {
@@ -226,6 +285,7 @@ impl Scene {
             name: self.name.clone(),
             entities: self.entities.clone(),
             assets: self.assets.clone(),
+            world: self.world.clone(),
         }
     }
 
@@ -239,6 +299,7 @@ impl Scene {
             },
             entities: project.entities,
             assets: project.assets,
+            world: project.world,
         }
     }
 
@@ -268,6 +329,7 @@ mod tests {
         assert_eq!(loaded.assets.len(), 1);
         assert_eq!(loaded.entities[3].mesh, MeshSource::Asset(0));
         assert_eq!(loaded.selected, Some(0));
+        assert_eq!(loaded.world, scene.world);
     }
 
     #[test]

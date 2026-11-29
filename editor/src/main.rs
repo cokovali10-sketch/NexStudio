@@ -14,7 +14,7 @@ use egui::{Color32, Context, FontId, Pos2, Rect, RichText, Sense, Stroke};
 use egui_wgpu::Renderer as EguiRenderer;
 use egui_winit::State as EguiState;
 use nex_engine::math::Vec3;
-use nex_engine::{Camera, Entity, MeshSource, Primitive, Renderer, Scene, ViewportRect};
+use nex_engine::{Camera, Entity, MeshSource, Primitive, Renderer, Scene, ViewportRect, World};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoop};
@@ -52,6 +52,7 @@ struct App {
     show_assets: bool,
     show_console: bool,
     show_ai: bool,
+    show_world: bool,
 
     console: Vec<ConsoleLine>,
     project_path: PathBuf,
@@ -91,6 +92,7 @@ impl App {
             show_assets: true,
             show_console: true,
             show_ai: false,
+            show_world: true,
             console: Vec::new(),
             project_path: PathBuf::from(PROJECT_FILE),
             dirty: false,
@@ -187,6 +189,7 @@ impl App {
             name: "Untitled".to_string(),
             entities: Vec::new(),
             assets: Vec::new(),
+            world: World::default(),
             selected: None,
         };
         self.scene
@@ -365,6 +368,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 ui.checkbox(&mut self.show_inspector, "Inspector");
                 ui.checkbox(&mut self.show_assets, "Asset browser");
                 ui.checkbox(&mut self.show_console, "Console");
+                ui.checkbox(&mut self.show_world, "World / lighting");
                 ui.checkbox(&mut self.show_ai, "AI diagnostics");
             });
             ui.menu_button("Gizmo", |ui| {
@@ -535,6 +539,20 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                     ui.label("Color");
                     changed |= ui.color_edit_button_rgb(&mut entity.color).changed();
                 });
+                changed |= ui
+                    .add(
+                        egui::Slider::new(&mut entity.metallic, 0.0..=1.0)
+                            .text("Metallic")
+                            .fixed_decimals(2),
+                    )
+                    .changed();
+                changed |= ui
+                    .add(
+                        egui::Slider::new(&mut entity.roughness, 0.02..=1.0)
+                            .text("Roughness")
+                            .fixed_decimals(2),
+                    )
+                    .changed();
 
                 ui.separator();
                 ui.label(RichText::new("Transform").strong());
@@ -612,6 +630,72 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
             Action::Delete => {
                 self.scene.remove_selected();
             }
+        }
+    }
+
+    fn ui_world(&mut self, ctx: &Context) {
+        if !self.show_world {
+            return;
+        }
+        let mut world = self.scene.world.clone();
+        let mut changed = false;
+        egui::SidePanel::right("world")
+            .default_width(240.0)
+            .show(ctx, |ui| {
+                ui.add_space(4.0);
+                ui.heading("World");
+                ui.separator();
+                ui.label(RichText::new("Sun").strong());
+                changed |= ui
+                    .add(egui::Slider::new(&mut world.sun_yaw, 0.0..=360.0).text("Yaw°"))
+                    .changed();
+                changed |= ui
+                    .add(egui::Slider::new(&mut world.sun_pitch, -5.0..=90.0).text("Pitch°"))
+                    .changed();
+                changed |= ui
+                    .add(egui::Slider::new(&mut world.sun_intensity, 0.0..=5.0).text("Power"))
+                    .changed();
+                ui.horizontal(|ui| {
+                    ui.label("Colour");
+                    changed |= ui.color_edit_button_rgb(&mut world.sun_color).changed();
+                });
+
+                ui.separator();
+                ui.label(RichText::new("Ambient").strong());
+                ui.horizontal(|ui| {
+                    ui.label("Sky");
+                    changed |= ui.color_edit_button_rgb(&mut world.ambient_sky).changed();
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Ground");
+                    changed |= ui.color_edit_button_rgb(&mut world.ambient_ground).changed();
+                });
+
+                ui.separator();
+                if ui.button("Reset lighting").clicked() {
+                    world = World::default();
+                    changed = true;
+                }
+
+                ui.separator();
+                let dir = world.sun_dir();
+                ui.label(
+                    RichText::new(format!(
+                        "sun dir  {:.2}  {:.2}  {:.2}",
+                        dir.x, dir.y, dir.z
+                    ))
+                    .monospace()
+                    .size(11.0)
+                    .color(Color32::from_gray(150)),
+                );
+                ui.label(
+                    RichText::new("Physically based shading: GGX specular, hemispheric ambient.")
+                        .size(11.0)
+                        .color(Color32::from_gray(140)),
+                );
+            });
+        if changed {
+            self.scene.world = world;
         }
     }
 
@@ -1010,6 +1094,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
             if self.show_inspector {
                 self.ui_inspector(ctx);
             }
+            self.ui_world(ctx);
             self.ui_bottom(ctx);
             viewport = self.ui_viewport(ctx);
             self.ui_ai_window(ctx);

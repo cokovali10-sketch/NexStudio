@@ -27,12 +27,14 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
 
 ## What works today (Phase 1)
 
-- **3D viewport** — lit primitives (cube, sphere, plane), ground grid, depth
-  buffer, per-object uniforms, HUD with FPS/draw calls/triangles.
+- **3D viewport** — GGX specular + hemispheric ambient PBR shading, primitives
+  (cube, sphere, plane), imported glTF meshes, ground grid, depth buffer,
+  per-object uniforms, HUD with FPS/draw calls/triangles.
 - **Camera** — orbit (RMB), pan (MMB), zoom (wheel), focus (`F`).
 - **Scene graph** — hierarchy panel with filter, add/duplicate/delete, visibility.
-- **Inspector** — name, primitive, colour, position/rotation/scale drag fields,
-  reset, focus.
+- **Inspector** — name, primitive/asset, colour, metallic/roughness, position/
+  rotation/scale drag fields, reset, focus.
+- **World panel** — sun yaw/pitch/power/colour, sky and ground ambient, reset.
 - **Transform gizmo** — move/rotate/scale (`W`/`E`/`R`), axis picking and
   screen-space dragging, selection outline box.
 - **Undo/redo** — frame-accurate scene diffing (`Ctrl+Z` / `Ctrl+Y`).
@@ -43,8 +45,8 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
   console output, AI context panel (copy diagnostics for the AI layer).
 - **Smoke mode** — `nex-editor --smoke 60 --asset assets/test_cube.gltf` renders
   a fixed number of frames, prints render stats and exits (CI-friendly).
-- **Tests** — 21 unit tests over math, meshes, glTF import, scene serialization
-  and gizmo picking.
+- **Tests** — 21 unit tests over math, meshes, glTF import, scene serialization,
+  PBR world state and gizmo picking.
 
 ## Controls
 

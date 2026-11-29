@@ -10,4 +10,4 @@ pub mod scene;
 pub use camera::Camera;
 pub use math::{Mat4, Vec3};
 pub use renderer::{MeshKey, RenderStats, Renderer, ViewportRect};
-pub use scene::{AssetRef, Entity, MeshSource, Primitive, Scene, Transform};
+pub use scene::{AssetRef, Entity, MeshSource, Primitive, Scene, Transform, World};
