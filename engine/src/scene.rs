@@ -1,4 +1,4 @@
-//! Scene graph: entities, transforms, primitives and project persistence.
+//! Scene graph: entities, transforms, mesh sources, assets and project files.
 
 use crate::math::{mat_trs, Mat4, Vec3};
 use serde::{Deserialize, Serialize};
@@ -31,6 +31,27 @@ impl Primitive {
     }
 }
 
+/// Where an entity's geometry comes from.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum MeshSource {
+    Primitive(Primitive),
+    /// Index into [`Scene::assets`].
+    Asset(u32),
+}
+
+impl Default for MeshSource {
+    fn default() -> Self {
+        MeshSource::Primitive(Primitive::Cube)
+    }
+}
+
+/// A mesh file referenced by the scene (path kept relative to the project).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AssetRef {
+    pub name: String,
+    pub path: String,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Transform {
     pub position: Vec3,
@@ -58,7 +79,8 @@ impl Transform {
 pub struct Entity {
     pub name: String,
     pub transform: Transform,
-    pub primitive: Primitive,
+    #[serde(default)]
+    pub mesh: MeshSource,
     pub color: [f32; 3],
     pub visible: bool,
 }
@@ -71,9 +93,29 @@ impl Entity {
                 position,
                 ..Default::default()
             },
-            primitive,
+            mesh: MeshSource::Primitive(primitive),
             color: [0.62, 0.66, 0.74],
             visible: true,
+        }
+    }
+
+    pub fn from_asset(name: impl Into<String>, asset: u32, position: Vec3) -> Self {
+        Self {
+            name: name.into(),
+            transform: Transform {
+                position,
+                ..Default::default()
+            },
+            mesh: MeshSource::Asset(asset),
+            color: [1.0, 1.0, 1.0],
+            visible: true,
+        }
+    }
+
+    pub fn primitive(&self) -> Option<Primitive> {
+        match self.mesh {
+            MeshSource::Primitive(p) => Some(p),
+            MeshSource::Asset(_) => None,
         }
     }
 }
@@ -84,14 +126,18 @@ pub struct ProjectFile {
     pub format: u32,
     pub name: String,
     pub entities: Vec<Entity>,
+    #[serde(default)]
+    pub assets: Vec<AssetRef>,
 }
 
-pub const PROJECT_FORMAT: u32 = 1;
+pub const PROJECT_FORMAT: u32 = 2;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Scene {
     pub name: String,
     pub entities: Vec<Entity>,
+    #[serde(default)]
+    pub assets: Vec<AssetRef>,
     #[serde(skip)]
     pub selected: Option<usize>,
 }
@@ -101,9 +147,12 @@ impl Scene {
         let mut scene = Self {
             name: "Untitled".to_string(),
             entities: Vec::new(),
+            assets: Vec::new(),
             selected: Some(0),
         };
-        scene.entities.push(Entity::new("Ground", Primitive::Plane, Vec3::ZERO));
+        scene
+            .entities
+            .push(Entity::new("Ground", Primitive::Plane, Vec3::ZERO));
         scene.entities[0].transform.scale = Vec3::new(4.0, 1.0, 4.0);
         scene.entities[0].color = [0.30, 0.32, 0.36];
 
@@ -120,7 +169,7 @@ impl Scene {
 
     /// Compare only persisted content, ignoring transient selection state.
     pub fn content_eq(&self, other: &Self) -> bool {
-        self.name == other.name && self.entities == other.entities
+        self.name == other.name && self.entities == other.entities && self.assets == other.assets
     }
 
     pub fn selected_entity(&self) -> Option<&Entity> {
@@ -134,6 +183,19 @@ impl Scene {
     pub fn add(&mut self, entity: Entity) -> usize {
         self.entities.push(entity);
         self.entities.len() - 1
+    }
+
+    /// Register a mesh asset and return its index (deduplicating by path).
+    pub fn add_asset(&mut self, name: impl Into<String>, path: impl Into<String>) -> u32 {
+        let path = path.into();
+        if let Some(i) = self.assets.iter().position(|a| a.path == path) {
+            return i as u32;
+        }
+        self.assets.push(AssetRef {
+            name: name.into(),
+            path,
+        });
+        (self.assets.len() - 1) as u32
     }
 
     pub fn duplicate_selected(&mut self) -> Option<usize> {
@@ -163,14 +225,20 @@ impl Scene {
             format: PROJECT_FORMAT,
             name: self.name.clone(),
             entities: self.entities.clone(),
+            assets: self.assets.clone(),
         }
     }
 
     pub fn from_project(project: ProjectFile) -> Self {
         Self {
             name: project.name,
-            selected: if project.entities.is_empty() { None } else { Some(0) },
+            selected: if project.entities.is_empty() {
+                None
+            } else {
+                Some(0)
+            },
             entities: project.entities,
+            assets: project.assets,
         }
     }
 
@@ -190,12 +258,25 @@ mod tests {
 
     #[test]
     fn roundtrip_project_json() {
-        let scene = Scene::demo();
+        let mut scene = Scene::demo();
+        let idx = scene.add_asset("crate", "assets/crate.glb");
+        scene.entities.push(Entity::from_asset("Crate", idx, Vec3::ZERO));
         let json = scene.save_json();
         let loaded = Scene::load_json(&json).unwrap();
         assert_eq!(loaded.entities.len(), scene.entities.len());
         assert_eq!(loaded.entities[1].name, "Cube");
+        assert_eq!(loaded.assets.len(), 1);
+        assert_eq!(loaded.entities[3].mesh, MeshSource::Asset(0));
         assert_eq!(loaded.selected, Some(0));
+    }
+
+    #[test]
+    fn asset_registration_dedupes() {
+        let mut scene = Scene::default();
+        let a = scene.add_asset("a", "assets/a.glb");
+        let b = scene.add_asset("a again", "assets/a.glb");
+        assert_eq!(a, b);
+        assert_eq!(scene.assets.len(), 1);
     }
 
     #[test]
@@ -207,5 +288,13 @@ mod tests {
         scene.selected = Some(dup);
         scene.remove_selected().unwrap();
         assert!(scene.selected.unwrap() < scene.entities.len());
+    }
+
+    #[test]
+    fn selection_does_not_change_content() {
+        let scene = Scene::demo();
+        let mut other = scene.clone();
+        other.selected = Some(2);
+        assert!(scene.content_eq(&other));
     }
 }

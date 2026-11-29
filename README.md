@@ -37,9 +37,14 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
   screen-space dragging, selection outline box.
 - **Undo/redo** — frame-accurate scene diffing (`Ctrl+Z` / `Ctrl+Y`).
 - **Projects** — `project.nexproj` JSON save/load (`Ctrl+S`), dirty indicator.
+- **glTF import** — `.gltf`/`.glb` files flatten into engine meshes with baked
+  node transforms and material colours; assets are cached per file and reusable.
 - **NEX diagnostics** — `nex lint` on `scripts/main.nex` with hot-reload polling,
   console output, AI context panel (copy diagnostics for the AI layer).
-- **Tests** — 16 unit tests over math, meshes, scene serialization, gizmo picking.
+- **Smoke mode** — `nex-editor --smoke 60 --asset assets/test_cube.gltf` renders
+  a fixed number of frames, prints render stats and exits (CI-friendly).
+- **Tests** — 21 unit tests over math, meshes, glTF import, scene serialization
+  and gizmo picking.
 
 ## Controls
 
@@ -59,7 +64,7 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
 
 ```
 NexStudio/
-  engine/        Core engine (renderer, camera, math, meshes, scene graph)
+  engine/        Core engine (renderer, camera, math, meshes, glTF, scene graph)
   editor/        Editor binary (winit + egui + viewport + gizmo)
   nex-scripting/ NEX toolchain bridge (lint, check, hot-reload watcher)
 ```
@@ -67,8 +72,8 @@ NexStudio/
 ## Roadmap
 
 - Phase 0: Foundation (rendering, math, scene graph) — done
-- Phase 1: Editor v0.1 (viewport, panels, gizmo, projects, NEX lint) — in progress
-  - next: glTF import, mesh assets, material editor, play mode
+- Phase 1: Editor v0.1 (viewport, panels, gizmo, projects, glTF, NEX lint) — in progress
+  - next: material editor, world lighting panel, play mode
 - Phase 2: Modeling tools (mesh editing, UV, rigging, animation)
 - Phase 3: AI integration (MCP tools, auto-error detection, patching)
 - Phase 4: AAA realism (PBR, GI, physics, audio, optimization)

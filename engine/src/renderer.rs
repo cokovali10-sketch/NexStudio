@@ -12,7 +12,7 @@ use winit::window::Window;
 use crate::camera::Camera;
 use crate::math::Vec3;
 use crate::mesh::{self, MeshData, Vertex};
-use crate::scene::{Primitive, Scene};
+use crate::scene::{MeshSource, Primitive, Scene};
 
 /// Pixel rectangle inside the swapchain (origin top-left).
 #[derive(Clone, Copy, Debug)]
@@ -145,6 +145,13 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 }
 "#;
 
+/// Identifies a GPU mesh: an analytic primitive or a scene asset index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum MeshKey {
+    Primitive(Primitive),
+    Asset(u32),
+}
+
 struct GpuMesh {
     vertex_buffer: wgpu::Buffer,
     index_buffer: wgpu::Buffer,
@@ -169,7 +176,7 @@ pub struct Renderer {
     scene_pipeline: wgpu::RenderPipeline,
     line_pipeline: wgpu::RenderPipeline,
 
-    meshes: HashMap<Primitive, GpuMesh>,
+    meshes: HashMap<MeshKey, GpuMesh>,
     grid_buffer: wgpu::Buffer,
     grid_vertices: u32,
 
@@ -403,15 +410,15 @@ impl Renderer {
 
         let mut meshes = HashMap::new();
         meshes.insert(
-            Primitive::Cube,
+            MeshKey::Primitive(Primitive::Cube),
             upload_mesh(&device, &mesh::cube(0.5, [1.0, 1.0, 1.0])),
         );
         meshes.insert(
-            Primitive::Sphere,
+            MeshKey::Primitive(Primitive::Sphere),
             upload_mesh(&device, &mesh::sphere(0.5, 48, 32, [1.0, 1.0, 1.0])),
         );
         meshes.insert(
-            Primitive::Plane,
+            MeshKey::Primitive(Primitive::Plane),
             upload_mesh(&device, &mesh::plane(1.0, [1.0, 1.0, 1.0])),
         );
 
@@ -594,7 +601,12 @@ impl Renderer {
             let Some(entity) = scene.entities.get(*entity_index) else {
                 continue;
             };
-            let Some(gpu) = self.meshes.get(&entity.primitive) else {
+            let key = match entity.mesh {
+                MeshSource::Primitive(p) => MeshKey::Primitive(p),
+                MeshSource::Asset(i) => MeshKey::Asset(i),
+            };
+            self.ensure_mesh(scene, key);
+            let Some(gpu) = self.meshes.get(&key) else {
                 continue;
             };
             let offset = slot as u32 * self.object_stride as u32;
@@ -627,6 +639,45 @@ fn upload_mesh(device: &wgpu::Device, data: &MeshData) -> GpuMesh {
 }
 
 impl Renderer {
+    /// Upload mesh data for a scene asset ahead of the first draw.
+    pub fn preload_asset(&mut self, index: u32, data: &MeshData) {
+        let gpu = upload_mesh(&self.device, data);
+        self.meshes.insert(MeshKey::Asset(index), gpu);
+    }
+
+    /// Drop cached asset meshes (after re-importing a file).
+    pub fn invalidate_asset(&mut self, index: u32) {
+        self.meshes.remove(&MeshKey::Asset(index));
+    }
+
+    fn ensure_mesh(&mut self, scene: &Scene, key: MeshKey) -> bool {
+        if self.meshes.contains_key(&key) {
+            return true;
+        }
+        let data = match key {
+            MeshKey::Primitive(p) => match p {
+                Primitive::Cube => mesh::cube(0.5, [1.0, 1.0, 1.0]),
+                Primitive::Sphere => mesh::sphere(0.5, 48, 32, [1.0, 1.0, 1.0]),
+                Primitive::Plane => mesh::plane(1.0, [1.0, 1.0, 1.0]),
+            },
+            MeshKey::Asset(i) => {
+                let Some(asset) = scene.assets.get(i as usize) else {
+                    return false;
+                };
+                match crate::gltf_import::load(std::path::Path::new(&asset.path)) {
+                    Ok(data) => data,
+                    Err(e) => {
+                        log::error!("failed to load asset '{}': {e}", asset.path);
+                        return false;
+                    }
+                }
+            }
+        };
+        let gpu = upload_mesh(&self.device, &data);
+        self.meshes.insert(key, gpu);
+        true
+    }
+
     pub fn camera_ray(&self, camera: &Camera, rect: ViewportRect, u: f32, v: f32) -> Vec3 {
         // `u`/`v` are `0..1` inside the viewport rect.
         let ndc_x = u * 2.0 - 1.0;

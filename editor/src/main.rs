@@ -14,7 +14,7 @@ use egui::{Color32, Context, FontId, Pos2, Rect, RichText, Sense, Stroke};
 use egui_wgpu::Renderer as EguiRenderer;
 use egui_winit::State as EguiState;
 use nex_engine::math::Vec3;
-use nex_engine::{Camera, Primitive, Renderer, Scene, ViewportRect};
+use nex_engine::{Camera, Entity, MeshSource, Primitive, Renderer, Scene, ViewportRect};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, EventLoop};
@@ -69,6 +69,9 @@ struct App {
     pending_snapshot: Option<Scene>,
     hierarchy_filter: String,
     ai_context: String,
+    smoke_frames: Option<u32>,
+    smoke_asset: Option<PathBuf>,
+    frames: u32,
 }
 
 impl App {
@@ -101,6 +104,9 @@ impl App {
             pending_snapshot: None,
             hierarchy_filter: String::new(),
             ai_context: String::new(),
+            smoke_frames: arg_value("--smoke").and_then(|v| v.parse().ok()),
+            smoke_asset: arg_value("--asset").map(PathBuf::from),
+            frames: 0,
         };
         app.log(Level::Info, "Nex Studio 0.1.0 — Phase 1 (editor shell)");
         app.nex_version = nex_scripting::nex_version();
@@ -180,6 +186,7 @@ impl App {
         self.scene = Scene {
             name: "Untitled".to_string(),
             entities: Vec::new(),
+            assets: Vec::new(),
             selected: None,
         };
         self.scene
@@ -207,6 +214,55 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 self.poll_script(true);
             }
             Err(e) => self.log(Level::Error, format!("Cannot write script: {e}")),
+        }
+    }
+
+    fn import_gltf(&mut self, path: PathBuf) {
+        let display = path.display().to_string();
+        match nex_engine::gltf_import::load(&path) {
+            Ok(data) => {
+                let name = path
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "mesh".to_string());
+                let (min, max) = nex_engine::gltf_import::bounds(&data);
+                let size = [
+                    (max[0] - min[0]).abs(),
+                    (max[1] - min[1]).abs(),
+                    (max[2] - min[2]).abs(),
+                ];
+                let asset = self.scene.add_asset(name.clone(), display.clone());
+                if let Some(renderer) = self.renderer.as_mut() {
+                    renderer.preload_asset(asset, &data);
+                }
+                let entity = Entity::from_asset(
+                    name.clone(),
+                    asset,
+                    Vec3::new(0.0, -min[1], 0.0),
+                );
+                let idx = self.scene.add(entity);
+                self.scene.selected = Some(idx);
+                self.camera.focus(
+                    Vec3::new(
+                        (min[0] + max[0]) * 0.5,
+                        (min[1] + max[1]) * 0.5,
+                        (min[2] + max[2]) * 0.5,
+                    ),
+                    size.iter().fold(0.0f32, |a, b| a.max(*b)) * 0.5,
+                );
+                self.log(
+                    Level::Info,
+                    format!(
+                        "Imported {name}: {} vertices, {} triangles ({} × {} × {})",
+                        data.vertex_count(),
+                        data.index_count() / 3,
+                        size[0],
+                        size[1],
+                        size[2]
+                    ),
+                );
+            }
+            Err(e) => self.log(Level::Error, format!("Import failed for {display}: {e}")),
         }
     }
 
@@ -443,7 +499,15 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 };
 
                 let mut changed = false;
-                let mesh_label = entity.primitive.label();
+                let mesh_label = match entity.mesh {
+                    MeshSource::Primitive(p) => p.label().to_string(),
+                    MeshSource::Asset(i) => self
+                        .scene
+                        .assets
+                        .get(i as usize)
+                        .map(|a| a.name.clone())
+                        .unwrap_or_else(|| format!("asset {i}")),
+                };
 
                 ui.horizontal(|ui| {
                     ui.label("Name");
@@ -451,13 +515,20 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 });
                 ui.horizontal(|ui| {
                     changed |= ui.checkbox(&mut entity.visible, "Visible").changed();
-                    if ui
-                        .button(format!("{} \u{25b8}", entity.primitive.label()))
-                        .on_hover_text("Cycle primitive")
-                        .clicked()
-                    {
-                        entity.primitive = entity.primitive.cycle();
-                        changed = true;
+                    if let MeshSource::Primitive(p) = entity.mesh {
+                        if ui
+                            .button(format!("{} \u{25b8}", p.label()))
+                            .on_hover_text("Cycle primitive")
+                            .clicked()
+                        {
+                            entity.mesh = MeshSource::Primitive(p.cycle());
+                            changed = true;
+                        }
+                    } else {
+                        ui.label(
+                            RichText::new(format!("\u{25c6} {mesh_label}"))
+                                .color(Color32::from_rgb(140, 200, 255)),
+                        );
                     }
                 });
                 ui.horizontal(|ui| {
@@ -553,6 +624,15 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                     ui.horizontal(|ui| {
                         ui.heading("Asset Browser");
                         ui.separator();
+                        if ui.button("Import glTF…").clicked() {
+                            if let Some(path) = rfd::FileDialog::new()
+                                .add_filter("glTF / GLB", &["gltf", "glb"])
+                                .set_title("Import mesh")
+                                .pick_file()
+                            {
+                                self.import_gltf(path);
+                            }
+                        }
                         if ui.button("Create sample script").clicked() {
                             self.create_sample_script();
                         }
@@ -594,6 +674,31 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                                 .color(Color32::from_gray(140)),
                         );
                     });
+                    if !self.scene.assets.is_empty() {
+                        ui.separator();
+                        ui.horizontal_wrapped(|ui| {
+                            let assets = self.scene.assets.clone();
+                            for (i, asset) in assets.iter().enumerate() {
+                                if ui
+                                    .button(format!("▦ {}", asset.name))
+                                    .on_hover_text(&asset.path)
+                                    .clicked()
+                                {
+                                    let entity = Entity::from_asset(
+                                        asset.name.clone(),
+                                        i as u32,
+                                        Vec3::new(0.0, 0.5, 0.0),
+                                    );
+                                    let idx = self.scene.add(entity);
+                                    self.scene.selected = Some(idx);
+                                    self.log(
+                                        Level::Info,
+                                        format!("Placed asset '{}'", asset.name),
+                                    );
+                                }
+                            }
+                        });
+                    }
                 });
         }
 
@@ -1001,11 +1106,36 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
         renderer.queue.submit(std::iter::once(encoder.finish()));
         output.present();
 
+        if let Some(limit) = self.smoke_frames {
+            self.frames += 1;
+            if self.frames >= limit {
+                let stats = renderer.stats;
+                println!(
+                    "smoke: {} frames, {} draws, {} triangles, {} entities, {} assets",
+                    self.frames,
+                    stats.draw_calls,
+                    stats.triangles,
+                    self.scene.entities.len(),
+                    self.scene.assets.len()
+                );
+                std::process::exit(0);
+            }
+        }
+
         self.egui_state
             .as_mut()
             .unwrap()
             .handle_platform_output(&window, full_output.platform_output);
     }
+}
+
+/// Read `--flag value` from the process arguments.
+fn arg_value(flag: &str) -> Option<String> {
+    let args: Vec<String> = std::env::args().collect();
+    args.iter()
+        .position(|a| a == flag)
+        .and_then(|i| args.get(i + 1))
+        .cloned()
 }
 
 fn drag_f32(ui: &mut egui::Ui, value: &mut f32) -> bool {
@@ -1070,6 +1200,9 @@ impl ApplicationHandler for App {
             style.visuals.window_rounding = 4.0.into();
             style.spacing.item_spacing = egui::vec2(6.0, 4.0);
         });
+        if let Some(path) = self.smoke_asset.clone() {
+            self.import_gltf(path);
+        }
         self.last_frame = Instant::now();
     }
 
