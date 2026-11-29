@@ -1,0 +1,266 @@
+//! Rigging: bones, skeleton, and CPU skinning.
+//!
+//! A skeleton is a tree of bones, each with a local transform and an inverse
+//! bind matrix. A skinned vertex stores up to 4 joint indices + weights. CPU
+//! skinning computes the world-space position of each vertex from the current
+//! bone transforms — the foundation for the GPU skinning path later.
+
+use crate::math::{mat_mul, mat_trs, Mat4, Vec3};
+use crate::mesh::MeshData;
+use serde::{Deserialize, Serialize};
+
+/// A bone in a skeleton hierarchy.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Bone {
+    pub name: String,
+    /// Index of the parent bone, or `None` for a root bone.
+    pub parent: Option<usize>,
+    /// Local transform relative to the parent (bind pose).
+    pub local: Transform,
+    /// Inverse of the bone's world bind matrix (mesh -> bone space).
+    pub inverse_bind: Mat4,
+}
+
+/// A transform with position/rotation/scale (mirrors scene::Transform but
+/// lives here to keep rig independent of scene serialization).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Transform {
+    pub position: Vec3,
+    pub rotation: Vec3,
+    pub scale: Vec3,
+}
+
+impl Default for Transform {
+    fn default() -> Self {
+        Self {
+            position: Vec3::ZERO,
+            rotation: Vec3::ZERO,
+            scale: Vec3::splat(1.0),
+        }
+    }
+}
+
+impl Transform {
+    pub fn matrix(&self) -> Mat4 {
+        mat_trs(self.position, self.rotation, self.scale)
+    }
+}
+
+/// A skeleton: an ordered list of bones (parents before children).
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct Skeleton {
+    pub bones: Vec<Bone>,
+}
+
+impl Skeleton {
+    /// Compute each bone's world matrix from its local transform.
+    pub fn world_matrices(&self) -> Vec<Mat4> {
+        let ident = [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ];
+        let mut out = vec![ident; self.bones.len()];
+        for i in 0..self.bones.len() {
+            let local = self.bones[i].local.matrix();
+            out[i] = match self.bones[i].parent {
+                Some(p) if p < i => mat_mul(out[p], local),
+                _ => local,
+            };
+        }
+        out
+    }
+
+    /// Compute the skinning matrix for each bone: world * inverse_bind.
+    pub fn skinning_matrices(&self) -> Vec<Mat4> {
+        let world = self.world_matrices();
+        self.bones
+            .iter()
+            .enumerate()
+            .map(|(i, b)| mat_mul(world[i], b.inverse_bind))
+            .collect()
+    }
+}
+
+/// A skinned vertex: up to 4 joint influences.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct SkinVertex {
+    pub joints: [u16; 4],
+    pub weights: [f32; 4],
+}
+
+/// CPU skinning: transform a mesh's vertices by the skeleton's skinning matrices.
+///
+/// Returns a new `MeshData` with skinned positions (normals are left as-is for
+/// the MVP; a proper normal-matrix transform lands with the GPU path).
+pub fn skin_mesh(mesh: &MeshData, skin: &[SkinVertex], skeleton: &Skeleton) -> MeshData {
+    let mats = skeleton.skinning_matrices();
+    let mut out = mesh.clone();
+    for (i, v) in out.vertices.iter_mut().enumerate() {
+        let Some(s) = skin.get(i) else { continue };
+        let mut pos = Vec3::ZERO;
+        let mut total = 0.0;
+        for k in 0..4 {
+            let w = s.weights[k];
+            if w <= 0.0 {
+                continue;
+            }
+            let j = s.joints[k] as usize;
+            if j >= mats.len() {
+                continue;
+            }
+            let m = mats[j];
+            let p = Vec3::from_array(v.position);
+            let x = m[0][0] * p.x + m[1][0] * p.y + m[2][0] * p.z + m[3][0];
+            let y = m[0][1] * p.x + m[1][1] * p.y + m[2][1] * p.z + m[3][1];
+            let z = m[0][2] * p.x + m[1][2] * p.y + m[2][2] * p.z + m[3][2];
+            pos = pos + Vec3::new(x, y, z) * w;
+            total += w;
+        }
+        if total > 1e-6 {
+            v.position = (pos / total).to_array();
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ident() -> Mat4 {
+        [
+            [1.0, 0.0, 0.0, 0.0],
+            [0.0, 1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ]
+    }
+
+    #[test]
+    fn single_bone_world_is_local() {
+        let sk = Skeleton {
+            bones: vec![Bone {
+                name: "root".into(),
+                parent: None,
+                local: Transform {
+                    position: Vec3::new(1.0, 2.0, 3.0),
+                    ..Default::default()
+                },
+                inverse_bind: ident(),
+            }],
+        };
+        let w = sk.world_matrices();
+        assert_eq!(w[0][3][0], 1.0);
+        assert_eq!(w[0][3][1], 2.0);
+        assert_eq!(w[0][3][2], 3.0);
+    }
+
+    #[test]
+    fn child_world_combines_parent() {
+        let sk = Skeleton {
+            bones: vec![
+                Bone {
+                    name: "root".into(),
+                    parent: None,
+                    local: Transform {
+                        position: Vec3::new(10.0, 0.0, 0.0),
+                        ..Default::default()
+                    },
+                    inverse_bind: ident(),
+                },
+                Bone {
+                    name: "child".into(),
+                    parent: Some(0),
+                    local: Transform {
+                        position: Vec3::new(5.0, 0.0, 0.0),
+                        ..Default::default()
+                    },
+                    inverse_bind: ident(),
+                },
+            ],
+        };
+        let w = sk.world_matrices();
+        assert!((w[1][3][0] - 15.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn skinning_matrix_is_world_times_inverse_bind() {
+        let sk = Skeleton {
+            bones: vec![Bone {
+                name: "b".into(),
+                parent: None,
+                local: Transform {
+                    position: Vec3::new(5.0, 0.0, 0.0),
+                    ..Default::default()
+                },
+                inverse_bind: ident(),
+            }],
+        };
+        let m = sk.skinning_matrices();
+        assert!((m[0][3][0] - 5.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn skin_mesh_applies_bone_transform() {
+        // One bone translated +5 on X; a vertex at origin bound to it moves to +5.
+        let sk = Skeleton {
+            bones: vec![Bone {
+                name: "b".into(),
+                parent: None,
+                local: Transform {
+                    position: Vec3::new(5.0, 0.0, 0.0),
+                    ..Default::default()
+                },
+                inverse_bind: ident(),
+            }],
+        };
+        let mesh = MeshData {
+            vertices: vec![crate::mesh::Vertex::new([0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0; 3])],
+            indices: vec![],
+        };
+        let skin = vec![SkinVertex {
+            joints: [0, 0, 0, 0],
+            weights: [1.0, 0.0, 0.0, 0.0],
+        }];
+        let out = skin_mesh(&mesh, &skin, &sk);
+        assert!((out.vertices[0].position[0] - 5.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn skin_mesh_blends_two_joints() {
+        let sk = Skeleton {
+            bones: vec![
+                Bone {
+                    name: "a".into(),
+                    parent: None,
+                    local: Transform {
+                        position: Vec3::new(0.0, 0.0, 0.0),
+                        ..Default::default()
+                    },
+                    inverse_bind: ident(),
+                },
+                Bone {
+                    name: "b".into(),
+                    parent: None,
+                    local: Transform {
+                        position: Vec3::new(10.0, 0.0, 0.0),
+                        ..Default::default()
+                    },
+                    inverse_bind: ident(),
+                },
+            ],
+        };
+        let mesh = MeshData {
+            vertices: vec![crate::mesh::Vertex::new([0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0; 3])],
+            indices: vec![],
+        };
+        let skin = vec![SkinVertex {
+            joints: [0, 1, 0, 0],
+            weights: [0.5, 0.5, 0.0, 0.0],
+        }];
+        let out = skin_mesh(&mesh, &skin, &sk);
+        assert!((out.vertices[0].position[0] - 5.0).abs() < 1e-4);
+    }
+}

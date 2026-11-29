@@ -7,6 +7,7 @@ pub mod gltf_import;
 pub mod math;
 pub mod mesh;
 pub mod renderer;
+pub mod rig;
 pub mod scene;
 
 pub use animation::{AnimationClip, AnimationState, Keyframe};
@@ -14,4 +15,5 @@ pub use camera::Camera;
 pub use editable::EditableMesh;
 pub use math::{Mat4, Vec3};
 pub use renderer::{MeshKey, RenderStats, Renderer, ViewportRect};
+pub use rig::{skin_mesh, Bone, Skeleton, SkinVertex};
 pub use scene::{AssetRef, Entity, MeshSource, Primitive, Scene, Transform, World};
