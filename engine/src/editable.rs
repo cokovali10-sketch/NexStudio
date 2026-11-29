@@ -145,17 +145,19 @@ impl EditableMesh {
 
     /// Bevel a face: cut its corners by `width`, creating a chamfered face.
     ///
-    /// Replaces the face with a smaller copy and adds 3 corner triangles + 3
-    /// edge quads (as 6 triangles).
+    /// Bevel a face: chamfer its edges by insetting AND raising the inner face
+    /// along the normal, producing an angled (beveled) edge profile.
+    ///
+    /// Replaces the face with a smaller copy lifted by `width` along the normal;
+    /// 6 ring triangles connect the original edges to the raised inner face.
     pub fn bevel_face(&mut self, face_index: usize, width: f32) {
         let Some(face) = self.faces.get(face_index).cloned() else {
             return;
         };
         let width = width.clamp(0.0, 0.49);
         let center = self.face_center(&face);
+        let normal = self.face_normal(&face);
 
-        // For each vertex, create a bevel vertex pulled towards center by width
-        // relative to the face's edge length.
         let base = self.vertices.len() as u32;
         let edge_len = {
             let a = Vec3::from_array(self.vertices[face.v[0] as usize].position);
@@ -166,7 +168,8 @@ impl EditableMesh {
         for &vi in &face.v {
             let mut v = self.vertices[vi as usize];
             let p = Vec3::from_array(v.position);
-            let new_p = p.lerp(center, t);
+            // Inset towards center, then lift along the normal to chamfer.
+            let new_p = p.lerp(center, t) + normal * width;
             v.position = new_p.to_array();
             self.vertices.push(v);
         }
@@ -174,7 +177,6 @@ impl EditableMesh {
             v: [base, base + 1, base + 2],
         };
 
-        // Same topology as inset for the chamfer ring.
         let (a, b, c) = (face.v[0], face.v[1], face.v[2]);
         let (ia, ib, ic) = (base, base + 1, base + 2);
         let ring = [
@@ -229,6 +231,22 @@ mod tests {
         let before = m.faces.len();
         m.bevel_face(0, 0.05);
         assert_eq!(m.faces.len(), before + 6);
+    }
+
+    #[test]
+    fn bevel_lifts_inner_face_unlike_inset() {
+        // Bevel raises the inner face along the normal; inset keeps it flat.
+        let mut inset = EditableMesh::cube();
+        let mut bevel = EditableMesh::cube();
+        inset.inset_face(0, 0.2);
+        bevel.bevel_face(0, 0.05);
+        // The inner (last) face's center differs between inset and bevel.
+        let inset_center = inset.face_center(&inset.faces[0]);
+        let bevel_center = bevel.face_center(&bevel.faces[0]);
+        assert!(
+            inset_center.distance(bevel_center) > 1e-3,
+            "bevel should lift the inner face"
+        );
     }
 
     #[test]
