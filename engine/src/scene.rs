@@ -118,6 +118,14 @@ fn default_roughness() -> f32 {
     0.55
 }
 
+fn default_normal_scale() -> f32 {
+    1.0
+}
+
+fn default_ao() -> f32 {
+    1.0
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Entity {
     pub name: String,
@@ -129,6 +137,12 @@ pub struct Entity {
     pub metallic: f32,
     #[serde(default = "default_roughness")]
     pub roughness: f32,
+    #[serde(default)]
+    pub emission: [f32; 3],
+    #[serde(default = "default_normal_scale")]
+    pub normal_scale: f32,
+    #[serde(default = "default_ao")]
+    pub ao: f32,
     pub visible: bool,
 }
 
@@ -144,6 +158,9 @@ impl Entity {
             color: [0.62, 0.66, 0.74],
             metallic: 0.0,
             roughness: 0.55,
+            emission: [0.0, 0.0, 0.0],
+            normal_scale: 1.0,
+            ao: 1.0,
             visible: true,
         }
     }
@@ -159,6 +176,9 @@ impl Entity {
             color: [1.0, 1.0, 1.0],
             metallic: 0.0,
             roughness: 0.55,
+            emission: [0.0, 0.0, 0.0],
+            normal_scale: 1.0,
+            ao: 1.0,
             visible: true,
         }
     }

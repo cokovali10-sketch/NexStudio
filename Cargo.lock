@@ -1812,10 +1812,18 @@ dependencies = [
  "bytemuck",
  "gltf",
  "log",
+ "nex-native",
  "serde",
  "serde_json",
  "wgpu",
  "winit",
+]
+
+[[package]]
+name = "nex-native"
+version = "0.1.0"
+dependencies = [
+ "cc",
 ]
 
 [[package]]

@@ -27,13 +27,16 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
 
 ## What works today (Phase 1)
 
-- **3D viewport** — GGX specular + hemispheric ambient PBR shading, primitives
-  (cube, sphere, plane), imported glTF meshes, ground grid, depth buffer,
-  per-object uniforms, HUD with FPS/draw calls/triangles.
+- **3D viewport** — GGX specular + hemispheric ambient PBR shading with
+  emission and AO, primitives (cube, sphere, plane), imported glTF meshes, ground
+  grid, depth buffer, per-object uniforms, HUD with FPS/draw calls/triangles/
+  culling stats.
+- **Frustum culling** — C++ hot path (`native/`) with pure-Rust fallback; culled
+  entities are excluded from draw calls (visible/culled counts in the HUD).
 - **Camera** — orbit (RMB), pan (MMB), zoom (wheel), focus (`F`).
 - **Scene graph** — hierarchy panel with filter, add/duplicate/delete, visibility.
-- **Inspector** — name, primitive/asset, colour, metallic/roughness, position/
-  rotation/scale drag fields, reset, focus.
+- **Inspector** — name, primitive/asset, colour, metallic/roughness, normal scale,
+  AO, emission, position/rotation/scale drag fields, reset, focus.
 - **World panel** — sun yaw/pitch/power/colour, sky and ground ambient, reset.
 - **Transform gizmo** — move/rotate/scale (`W`/`E`/`R`), axis picking and
   screen-space dragging, selection outline box.
@@ -43,10 +46,12 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
   node transforms and material colours; assets are cached per file and reusable.
 - **NEX diagnostics** — `nex lint` on `scripts/main.nex` with hot-reload polling,
   console output, AI context panel (copy diagnostics for the AI layer).
+- **Play mode** — `Ctrl+P` runs `scripts/main.nex` via `nex run`, streams output
+  into the console (in-process `on_update(dt)` hot-reload lands with the NEX FFI).
 - **Smoke mode** — `nex-editor --smoke 60 --asset assets/test_cube.gltf` renders
   a fixed number of frames, prints render stats and exits (CI-friendly).
-- **Tests** — 21 unit tests over math, meshes, glTF import, scene serialization,
-  PBR world state and gizmo picking.
+- **Tests** — 24 unit tests over math, meshes, glTF import, scene serialization,
+  PBR world state, gizmo picking, frustum planes and native culling/transform.
 
 ## Controls
 
@@ -61,6 +66,7 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
 | `F` | Focus selection |
 | `Del` | Delete selection |
 | `Ctrl+S` / `Ctrl+Z` / `Ctrl+Y` | Save / undo / redo |
+| `Ctrl+P` | Play / stop NEX script |
 
 ## Layout
 
@@ -68,14 +74,16 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
 NexStudio/
   engine/        Core engine (renderer, camera, math, meshes, glTF, scene graph)
   editor/        Editor binary (winit + egui + viewport + gizmo)
-  nex-scripting/ NEX toolchain bridge (lint, check, hot-reload watcher)
+  nex-scripting/ NEX toolchain bridge (lint, check, run, hot-reload watcher)
+  native/        C++ hot paths (frustum culling, point transform) with Rust fallback
 ```
 
 ## Roadmap
 
 - Phase 0: Foundation (rendering, math, scene graph) — done
-- Phase 1: Editor v0.1 (viewport, panels, gizmo, projects, glTF, NEX lint) — in progress
-  - next: material editor, world lighting panel, play mode
+- Phase 1: Editor v0.1 (viewport, panels, gizmo, projects, glTF, NEX lint,
+  frustum culling, material editor, play mode) — done
+  - next: in-process NEX scripting (FFI), material node graph, mesh editing
 - Phase 2: Modeling tools (mesh editing, UV, rigging, animation)
 - Phase 3: AI integration (MCP tools, auto-error detection, patching)
 - Phase 4: AAA realism (PBR, GI, physics, audio, optimization)

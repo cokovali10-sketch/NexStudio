@@ -309,6 +309,83 @@ pub struct Projected {
     pub depth: f32,
 }
 
+/// Extract 6 frustum planes from a column-major view-projection matrix.
+///
+/// Each plane is `(nx, ny, nz, d)` with the convention that a point `p` is
+/// inside the frustum when `dot(n, p) + d >= 0`. The planes are normalized.
+/// Order: left, right, bottom, top, near, far.
+pub fn frustum_planes(view_proj: Mat4) -> [[f32; 4]; 6] {
+    // Rows of the matrix (column-major storage: m[col][row]).
+    let row = |r: usize| -> [f32; 4] {
+        [
+            view_proj[0][r],
+            view_proj[1][r],
+            view_proj[2][r],
+            view_proj[3][r],
+        ]
+    };
+    let r0 = row(0);
+    let r1 = row(1);
+    let r2 = row(2);
+    let r3 = row(3);
+
+    let raw: [[f32; 4]; 6] = [
+        // left   = r3 + r0
+        [
+            r3[0] + r0[0],
+            r3[1] + r0[1],
+            r3[2] + r0[2],
+            r3[3] + r0[3],
+        ],
+        // right  = r3 - r0
+        [
+            r3[0] - r0[0],
+            r3[1] - r0[1],
+            r3[2] - r0[2],
+            r3[3] - r0[3],
+        ],
+        // bottom = r3 + r1
+        [
+            r3[0] + r1[0],
+            r3[1] + r1[1],
+            r3[2] + r1[2],
+            r3[3] + r1[3],
+        ],
+        // top    = r3 - r1
+        [
+            r3[0] - r1[0],
+            r3[1] - r1[1],
+            r3[2] - r1[2],
+            r3[3] - r1[3],
+        ],
+        // near   = r3 + r2
+        [
+            r3[0] + r2[0],
+            r3[1] + r2[1],
+            r3[2] + r2[2],
+            r3[3] + r2[3],
+        ],
+        // far    = r3 - r2
+        [
+            r3[0] - r2[0],
+            r3[1] - r2[1],
+            r3[2] - r2[2],
+            r3[3] - r2[3],
+        ],
+    ];
+
+    let mut out = [[0.0f32; 4]; 6];
+    for (i, p) in raw.iter().enumerate() {
+        let len = (p[0] * p[0] + p[1] * p[1] + p[2] * p[2]).sqrt();
+        if len > 1e-8 {
+            out[i] = [p[0] / len, p[1] / len, p[2] / len, p[3] / len];
+        } else {
+            out[i] = *p;
+        }
+    }
+    out
+}
+
 /// Project a world point with `view_proj`. Returns `None` when behind the camera.
 pub fn project(view_proj: Mat4, p: Vec3) -> Option<Projected> {
     let clip = mat_transform_point(view_proj, p);
@@ -361,5 +438,24 @@ mod tests {
         let p = project(mat_mul(proj, view), Vec3::ZERO).unwrap();
         assert!(approx(p.x, 0.5) && approx(p.y, 0.5));
         assert!(p.depth > 0.0);
+    }
+
+    #[test]
+    fn frustum_planes_keep_origin_and_cull_behind() {
+        let proj = mat_perspective(60f32.to_radians(), 1.6, 0.1, 100.0);
+        let view = mat_look_at(Vec3::new(0.0, 0.0, 5.0), Vec3::ZERO, Vec3::Y);
+        let planes = frustum_planes(mat_mul(proj, view));
+        // Origin is inside the frustum.
+        for pl in &planes {
+            let d = pl[0] * 0.0 + pl[1] * 0.0 + pl[2] * 0.0 + pl[3];
+            assert!(d >= 0.0, "origin outside plane {pl:?}");
+        }
+        // A point far behind the camera is outside the frustum: it must fail
+        // at least one plane (i.e. NOT be inside all six).
+        let behind = Vec3::new(0.0, 0.0, 10.0);
+        let inside_all = planes.iter().all(|pl| {
+            pl[0] * behind.x + pl[1] * behind.y + pl[2] * behind.z + pl[3] >= 0.0
+        });
+        assert!(!inside_all, "behind-camera point should be culled");
     }
 }

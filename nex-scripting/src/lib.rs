@@ -102,6 +102,35 @@ pub fn check_project(dir: &Path) -> DiagnosticReport {
     }
 }
 
+/// Run a NEX script with `nex run` and capture its output.
+///
+/// This is the Phase 1 play-mode primitive: the editor launches the script as a
+/// child process and streams stdout/stderr into the console. Full in-process
+/// hot-reload (calling `on_update(dt)` every frame) needs a NEX runtime FFI and
+/// lands in a later phase.
+pub fn run_script(path: &Path) -> DiagnosticReport {
+    let Some(exe) = nex_executable() else {
+        return DiagnosticReport {
+            ok: false,
+            output: "NEX toolchain not found".to_string(),
+        };
+    };
+    match Command::new(exe).arg("run").arg(path).output() {
+        Ok(o) => {
+            let mut text = String::from_utf8_lossy(&o.stdout).to_string();
+            text.push_str(&String::from_utf8_lossy(&o.stderr));
+            DiagnosticReport {
+                ok: o.status.success(),
+                output: text.trim().to_string(),
+            }
+        }
+        Err(e) => DiagnosticReport {
+            ok: false,
+            output: format!("failed to run nex run: {e}"),
+        },
+    }
+}
+
 /// Watches one script for changes and re-lints it on demand (hot reload).
 #[derive(Debug, Default)]
 pub struct ScriptWatcher {

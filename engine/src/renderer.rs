@@ -10,7 +10,7 @@ use wgpu::util::DeviceExt;
 use winit::window::Window;
 
 use crate::camera::Camera;
-use crate::math::Vec3;
+use crate::math::{frustum_planes, Vec3};
 use crate::mesh::{self, MeshData, Vertex};
 use crate::scene::{MeshSource, Primitive, Scene};
 
@@ -49,8 +49,10 @@ struct Globals {
 struct ObjectUniform {
     model: [[f32; 4]; 4],
     color: [f32; 4],
-    /// x = metallic, y = roughness
+    /// x = metallic, y = roughness, z = normal scale, w = AO
     params: [f32; 4],
+    /// RGB emission, A unused
+    emission: [f32; 4],
 }
 
 #[repr(C)]
@@ -75,6 +77,7 @@ struct Object {
     model: mat4x4<f32>,
     color: vec4<f32>,
     params: vec4<f32>,
+    emission: vec4<f32>,
 };
 @group(1) @binding(0) var<uniform> object: Object;
 
@@ -131,6 +134,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 
     let metallic = clamp(object.params.x, 0.0, 1.0);
     let roughness = clamp(object.params.y, 0.045, 1.0);
+    let ao = clamp(object.params.w, 0.0, 1.0);
     let albedo = in.color;
 
     let f0 = mix(vec3<f32>(0.04), albedo, metallic);
@@ -144,10 +148,11 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 
     let kd = (vec3<f32>(1.0) - fresnel) * (1.0 - metallic);
     let direct = (kd * albedo / 3.14159265 + specular) * light * n_dot_l;
-    let ambient = albedo * hemi * (1.0 - metallic * 0.6);
+    let ambient = albedo * hemi * (1.0 - metallic * 0.6) * ao;
     let rim = pow(1.0 - n_dot_v, 3.0) * 0.10 * hemi;
+    let emit = object.emission.rgb;
 
-    return vec4<f32>(direct + ambient + rim, 1.0);
+    return vec4<f32>(direct + ambient + rim + emit, 1.0);
 }
 "#;
 
@@ -228,6 +233,10 @@ pub struct Renderer {
 pub struct RenderStats {
     pub draw_calls: u32,
     pub triangles: u32,
+    /// Entities submitted to the GPU after frustum culling.
+    pub visible_entities: u32,
+    /// Entities culled by the frustum.
+    pub culled_entities: u32,
 }
 
 impl Renderer {
@@ -602,20 +611,52 @@ impl Renderer {
         self.queue
             .write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
 
-        let visible: Vec<(usize, ObjectUniform)> = scene
+        // --- Frustum culling -------------------------------------------------
+        // Build an AABB per visible entity from its transform and a unit half
+        // extent, then cull against the 6 frustum planes (C++ hot path when
+        // available, pure-Rust fallback otherwise).
+        let planes = frustum_planes(camera.view_projection(aspect));
+        let candidates: Vec<(usize, nex_native::Aabb)> = scene
             .entities
             .iter()
             .enumerate()
             .filter(|(_, e)| e.visible)
             .take(self.max_objects as usize)
             .map(|(i, e)| {
+                let c = e.transform.position;
+                let s = e.transform.scale;
+                let half = [
+                    s.x.abs() * 0.5,
+                    s.y.abs() * 0.5,
+                    s.z.abs() * 0.5,
+                ];
+                let aabb = nex_native::Aabb::new(
+                    [c.x - half[0], c.y - half[1], c.z - half[2]],
+                    [c.x + half[0], c.y + half[1], c.z + half[2]],
+                );
+                (i, aabb)
+            })
+            .collect();
+
+        let mut cull_flags = vec![false; candidates.len()];
+        let visible_count = nex_native::cull_aabbs(&planes, &candidates.iter().map(|(_, b)| *b).collect::<Vec<_>>(), &mut cull_flags);
+        self.stats.culled_entities = candidates.len() as u32 - visible_count as u32;
+        self.stats.visible_entities = visible_count as u32;
+
+        let visible: Vec<(usize, ObjectUniform)> = candidates
+            .iter()
+            .zip(cull_flags.iter())
+            .filter(|(_, ok)| **ok)
+            .map(|((i, _), _)| {
+                let e = &scene.entities[*i];
                 let model = e.transform.matrix();
                 (
-                    i,
+                    *i,
                     ObjectUniform {
                         model,
                         color: [e.color[0], e.color[1], e.color[2], 1.0],
-                        params: [e.metallic, e.roughness, 0.0, 0.0],
+                        params: [e.metallic, e.roughness, e.normal_scale, e.ao],
+                        emission: [e.emission[0], e.emission[1], e.emission[2], 1.0],
                     },
                 )
             })

@@ -4,6 +4,7 @@ members = [
     "engine",
     "editor",
     "nex-scripting",
+    "native",
 ]
 default-members = ["editor"]
 

@@ -73,6 +73,7 @@ struct App {
     smoke_frames: Option<u32>,
     smoke_asset: Option<PathBuf>,
     frames: u32,
+    playing: bool,
 }
 
 impl App {
@@ -109,6 +110,7 @@ impl App {
             smoke_frames: arg_value("--smoke").and_then(|v| v.parse().ok()),
             smoke_asset: arg_value("--asset").map(PathBuf::from),
             frames: 0,
+            playing: false,
         };
         app.log(Level::Info, "Nex Studio 0.1.0 — Phase 1 (editor shell)");
         app.nex_version = nex_scripting::nex_version();
@@ -298,6 +300,28 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
         }
     }
 
+    fn toggle_play(&mut self) {
+        let path = PathBuf::from(SCRIPT_FILE);
+        if !path.exists() {
+            self.log(
+                Level::Warn,
+                "No script to run — create scripts/main.nex first",
+            );
+            return;
+        }
+        if self.playing {
+            self.playing = false;
+            self.log(Level::Info, "Play mode stopped");
+        } else {
+            self.playing = true;
+            self.log(Level::Info, "Play mode: running scripts/main.nex");
+            let report = nex_scripting::run_script(&path);
+            let level = if report.ok { Level::Info } else { Level::Error };
+            self.log(level, format!("nex run\n{}", report.output));
+            self.ai_context = report.output;
+        }
+    }
+
     fn pick_entity(&mut self, viewport: ViewportRect, screen: Rect, pointer: Pos2) {
         let aspect = viewport.aspect();
         let mut best: Option<(usize, f32)> = None;
@@ -335,6 +359,16 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 }
                 if ui.button("Save  (Ctrl+S)").clicked() {
                     self.save_project();
+                    ui.close_menu();
+                }
+                ui.separator();
+                let play_label = if self.playing {
+                    "■ Stop  (Ctrl+P)"
+                } else {
+                    "▶ Play  (Ctrl+P)"
+                };
+                if ui.button(play_label).clicked() {
+                    self.toggle_play();
                     ui.close_menu();
                 }
                 ui.separator();
@@ -553,6 +587,24 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                             .fixed_decimals(2),
                     )
                     .changed();
+                changed |= ui
+                    .add(
+                        egui::Slider::new(&mut entity.normal_scale, 0.0..=4.0)
+                            .text("Normal scale")
+                            .fixed_decimals(2),
+                    )
+                    .changed();
+                changed |= ui
+                    .add(
+                        egui::Slider::new(&mut entity.ao, 0.0..=1.0)
+                            .text("AO")
+                            .fixed_decimals(2),
+                    )
+                    .changed();
+                ui.horizontal(|ui| {
+                    ui.label("Emission");
+                    changed |= ui.color_edit_button_rgb(&mut entity.emission).changed();
+                });
 
                 ui.separator();
                 ui.label(RichText::new("Transform").strong());
@@ -973,10 +1025,13 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 let fps = self.fps();
                 let cam = self.camera.position();
                 let hud = format!(
-                    "{fps:.0} fps · {} draws · {} tris · {} entities\ncamera ({:.2}, {:.2}, {:.2}) · gizmo: {}",
+                    "{fps:.0} fps · {} draws · {} tris · {} vis / {} culled · {} entities{}\ncamera ({:.2}, {:.2}, {:.2}) · gizmo: {}",
                     stats.draw_calls,
                     stats.triangles,
+                    stats.visible_entities,
+                    stats.culled_entities,
                     self.scene.entities.len(),
+                    if self.playing { " · ▶ PLAY" } else { "" },
                     cam.x,
                     cam.y,
                     cam.z,
@@ -1019,7 +1074,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
     }
 
     fn handle_shortcuts(&mut self, ctx: &Context) {
-        let (save, undo, redo, delete, focus, translate, rotate, scale) = ctx.input(|i| {
+        let (save, undo, redo, delete, focus, translate, rotate, scale, play) = ctx.input(|i| {
             (
                 i.modifiers.command && i.key_pressed(egui::Key::S),
                 i.modifiers.command && i.key_pressed(egui::Key::Z),
@@ -1029,6 +1084,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 i.key_pressed(egui::Key::W),
                 i.key_pressed(egui::Key::E),
                 i.key_pressed(egui::Key::R),
+                i.modifiers.command && i.key_pressed(egui::Key::P),
             )
         });
         if ctx.wants_keyboard_input() {
@@ -1057,6 +1113,9 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
         }
         if scale {
             self.gizmo_mode = gizmo::GizmoMode::Scale;
+        }
+        if play {
+            self.toggle_play();
         }
     }
 
