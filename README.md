@@ -60,6 +60,8 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
   normal scale, texture). Texture node loads PNG/JPEG with thumbnail preview.
 - **UV editor** — `View > UV editor` draws the selected entity's UV layout on a
   checker grid with triangle overlay and vertex dots (primitives, glTF, edited).
+- **Profiler** — `View > Profiler` shows an FPS line graph plus draw/triangle/
+  culled history over the last 120 frames.
 - **Smoke mode** — `nex-editor --smoke 60 --asset assets/test_cube.gltf` renders
   a fixed number of frames, prints render stats and exits (CI-friendly).
 - **Tests** — 39 unit tests over math, meshes, editable mesh ops, glTF import,
@@ -81,6 +83,7 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
 | `Ctrl+S` / `Ctrl+Z` / `Ctrl+Y` | Save / undo / redo |
 | `Ctrl+P` | Play / stop NEX script |
 | `Z` | Toggle wireframe overlay |
+| `Home` | Frame all (camera frames whole scene) |
 
 ## Layout
 
