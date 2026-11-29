@@ -199,6 +199,8 @@ struct GpuMesh {
     vertex_buffer: wgpu::Buffer,
     index_buffer: wgpu::Buffer,
     index_count: u32,
+    edge_buffer: wgpu::Buffer,
+    edge_count: u32,
 }
 
 pub struct Renderer {
@@ -218,6 +220,7 @@ pub struct Renderer {
 
     scene_pipeline: wgpu::RenderPipeline,
     line_pipeline: wgpu::RenderPipeline,
+    wireframe_pipeline: wgpu::RenderPipeline,
 
     meshes: HashMap<MeshKey, GpuMesh>,
     grid_buffer: wgpu::Buffer,
@@ -226,6 +229,7 @@ pub struct Renderer {
     depth_view: Option<wgpu::TextureView>,
     depth_size: (u32, u32),
 
+    pub wireframe: bool,
     pub stats: RenderStats,
 }
 
@@ -475,6 +479,52 @@ impl Renderer {
             cache: None,
         });
 
+        // Wireframe overlay pipeline: draws mesh edges on top of the scene with
+        // depth test LessEqual and no depth write.
+        let wireframe_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("wireframe pipeline"),
+            layout: Some(&line_layout),
+            vertex: wgpu::VertexState {
+                module: &line_shader,
+                entry_point: "vs_main",
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: std::mem::size_of::<LineVertex>() as u64,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &line_attrs,
+                }],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &line_shader,
+                entry_point: "fs_main",
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::LineList,
+                strip_index_format: None,
+                front_face: wgpu::FrontFace::Ccw,
+                cull_mode: None,
+                unclipped_depth: false,
+                polygon_mode: wgpu::PolygonMode::Fill,
+                conservative: false,
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: depth_format,
+                depth_write_enabled: false,
+                depth_compare: wgpu::CompareFunction::LessEqual,
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+
         let mut meshes = HashMap::new();
         meshes.insert(
             MeshKey::Primitive(Primitive::Cube),
@@ -517,11 +567,13 @@ impl Renderer {
             max_objects,
             scene_pipeline,
             line_pipeline,
+            wireframe_pipeline,
             meshes,
             grid_buffer,
             grid_vertices: grid.len() as u32,
             depth_view: None,
             depth_size: (0, 0),
+            wireframe: false,
             stats: RenderStats::default(),
         })
     }
@@ -737,6 +789,32 @@ impl Renderer {
             self.stats.draw_calls += 1;
             self.stats.triangles += gpu.index_count / 3;
         }
+
+        // --- Wireframe overlay ------------------------------------------------
+        if self.wireframe {
+            pass.set_pipeline(&self.wireframe_pipeline);
+            pass.set_bind_group(0, &self.globals_bind_group, &[]);
+            for (slot, (entity_index, _)) in visible.iter().enumerate() {
+                let Some(entity) = scene.entities.get(*entity_index) else {
+                    continue;
+                };
+                let key = match entity.mesh {
+                    MeshSource::Primitive(p) => MeshKey::Primitive(p),
+                    MeshSource::Asset(i) => MeshKey::Asset(i),
+                };
+                let Some(gpu) = self.meshes.get(&key) else {
+                    continue;
+                };
+                if gpu.edge_count == 0 {
+                    continue;
+                }
+                let offset = slot as u32 * self.object_stride as u32;
+                pass.set_bind_group(1, &self.object_bind_group, &[offset]);
+                pass.set_vertex_buffer(0, gpu.edge_buffer.slice(..));
+                pass.draw(0..gpu.edge_count, 0..1);
+                self.stats.draw_calls += 1;
+            }
+        }
     }
 }
 
@@ -751,14 +829,41 @@ fn upload_mesh(device: &wgpu::Device, data: &MeshData) -> GpuMesh {
         contents: bytemuck::cast_slice(&data.indices),
         usage: wgpu::BufferUsages::INDEX,
     });
+
+    // Build a unique edge list from the triangle indices for wireframe overlay.
+    let edge_indices = mesh::edge_indices(&data.indices);
+    let edge_vertices: Vec<LineVertex> = edge_indices
+        .iter()
+        .map(|&i| {
+            let v = data.vertices[i as usize];
+            LineVertex {
+                position: v.position,
+                color: [0.85, 0.85, 0.95],
+            }
+        })
+        .collect();
+    let edge_count = edge_vertices.len() as u32;
+    let edge_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+        label: Some("mesh edges"),
+        contents: bytemuck::cast_slice(&edge_vertices),
+        usage: wgpu::BufferUsages::VERTEX,
+    });
+
     GpuMesh {
         vertex_buffer,
         index_buffer,
         index_count: data.index_count(),
+        edge_buffer,
+        edge_count,
     }
 }
 
 impl Renderer {
+    /// Toggle wireframe overlay.
+    pub fn set_wireframe(&mut self, enabled: bool) {
+        self.wireframe = enabled;
+    }
+
     /// Upload mesh data for a scene asset ahead of the first draw.
     pub fn preload_asset(&mut self, index: u32, data: &MeshData) {
         let gpu = upload_mesh(&self.device, data);

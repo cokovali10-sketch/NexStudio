@@ -145,6 +145,26 @@ pub fn grid_lines(half_extent: i32, step: f32) -> Vec<[f32; 6]> {
     out
 }
 
+/// Build a unique edge list from triangle indices (for wireframe rendering).
+///
+/// Each undirected edge `{a, b}` appears once, as the pair `(a, b)`.
+pub fn edge_indices(indices: &[u32]) -> Vec<u32> {
+    use std::collections::HashSet;
+    let mut seen = HashSet::new();
+    let mut out = Vec::with_capacity(indices.len() * 2);
+    for tri in indices.chunks_exact(3) {
+        let (a, b, c) = (tri[0], tri[1], tri[2]);
+        for (u, v) in [(a, b), (b, c), (c, a)] {
+            let key = if u < v { (u, v) } else { (v, u) };
+            if seen.insert(key) {
+                out.push(u);
+                out.push(v);
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -175,5 +195,22 @@ mod tests {
         let lines = grid_lines(2, 1.0);
         assert_eq!(lines.len() % 2, 0);
         assert_eq!(lines.len(), 5 * 4);
+    }
+
+    #[test]
+    fn edge_indices_dedupes_shared_edges() {
+        // Two triangles sharing an edge: (0,1,2) and (1,2,3).
+        let indices = [0, 1, 2, 1, 2, 3];
+        let edges = edge_indices(&indices);
+        // 5 unique edges: 0-1, 1-2, 2-0, 2-3, 3-1.
+        assert_eq!(edges.len(), 10);
+        // Each edge appears exactly once.
+        let mut pairs: Vec<(u32, u32)> = edges
+            .chunks_exact(2)
+            .map(|c| if c[0] < c[1] { (c[0], c[1]) } else { (c[1], c[0]) })
+            .collect();
+        pairs.sort();
+        pairs.dedup();
+        assert_eq!(pairs.len(), 5);
     }
 }

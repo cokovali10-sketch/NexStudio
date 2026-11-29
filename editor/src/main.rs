@@ -53,6 +53,7 @@ struct App {
     show_console: bool,
     show_ai: bool,
     show_world: bool,
+    wireframe: bool,
 
     console: Vec<ConsoleLine>,
     project_path: PathBuf,
@@ -94,6 +95,7 @@ impl App {
             show_console: true,
             show_ai: false,
             show_world: true,
+            wireframe: false,
             console: Vec::new(),
             project_path: PathBuf::from(PROJECT_FILE),
             dirty: false,
@@ -404,6 +406,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 ui.checkbox(&mut self.show_console, "Console");
                 ui.checkbox(&mut self.show_world, "World / lighting");
                 ui.checkbox(&mut self.show_ai, "AI diagnostics");
+                ui.checkbox(&mut self.wireframe, "Wireframe (Z)");
             });
             ui.menu_button("Gizmo", |ui| {
                 for mode in [
@@ -1025,13 +1028,14 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 let fps = self.fps();
                 let cam = self.camera.position();
                 let hud = format!(
-                    "{fps:.0} fps · {} draws · {} tris · {} vis / {} culled · {} entities{}\ncamera ({:.2}, {:.2}, {:.2}) · gizmo: {}",
+                    "{fps:.0} fps · {} draws · {} tris · {} vis / {} culled · {} entities{}{}\ncamera ({:.2}, {:.2}, {:.2}) · gizmo: {}",
                     stats.draw_calls,
                     stats.triangles,
                     stats.visible_entities,
                     stats.culled_entities,
                     self.scene.entities.len(),
                     if self.playing { " · ▶ PLAY" } else { "" },
+                    if self.wireframe { " · wireframe" } else { "" },
                     cam.x,
                     cam.y,
                     cam.z,
@@ -1074,7 +1078,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
     }
 
     fn handle_shortcuts(&mut self, ctx: &Context) {
-        let (save, undo, redo, delete, focus, translate, rotate, scale, play) = ctx.input(|i| {
+        let (save, undo, redo, delete, focus, translate, rotate, scale, play, wireframe) = ctx.input(|i| {
             (
                 i.modifiers.command && i.key_pressed(egui::Key::S),
                 i.modifiers.command && i.key_pressed(egui::Key::Z),
@@ -1085,6 +1089,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 i.key_pressed(egui::Key::E),
                 i.key_pressed(egui::Key::R),
                 i.modifiers.command && i.key_pressed(egui::Key::P),
+                i.key_pressed(egui::Key::Z) && !i.modifiers.command,
             )
         });
         if ctx.wants_keyboard_input() {
@@ -1116,6 +1121,12 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
         }
         if play {
             self.toggle_play();
+        }
+        if wireframe {
+            self.wireframe = !self.wireframe;
+            if let Some(r) = self.renderer.as_mut() {
+                r.set_wireframe(self.wireframe);
+            }
         }
     }
 
