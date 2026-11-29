@@ -85,6 +85,7 @@ struct VsIn {
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) color: vec3<f32>,
+    @location(3) uv: vec2<f32>,
 };
 
 struct VsOut {
@@ -92,6 +93,7 @@ struct VsOut {
     @location(0) world_pos: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) color: vec3<f32>,
+    @location(3) uv: vec2<f32>,
 };
 
 @vertex
@@ -103,6 +105,7 @@ fn vs_main(in: VsIn) -> VsOut {
     // Non-uniform scale: use the cofactor-ish approximation via the model's upper 3x3.
     out.normal = normalize((object.model * vec4<f32>(in.normal, 0.0)).xyz);
     out.color = in.color * object.color.rgb;
+    out.uv = in.uv;
     return out;
 }
 
@@ -401,7 +404,7 @@ impl Renderer {
             bias: wgpu::DepthBiasState::default(),
         });
 
-        let vertex_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3];
+        let vertex_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32x2];
         let scene_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("scene pipeline"),
             layout: Some(&scene_layout),

@@ -11,6 +11,7 @@ pub struct Vertex {
     pub position: [f32; 3],
     pub normal: [f32; 3],
     pub color: [f32; 3],
+    pub uv: [f32; 2],
 }
 
 impl Vertex {
@@ -19,6 +20,21 @@ impl Vertex {
             position,
             normal,
             color,
+            uv: [0.0, 0.0],
+        }
+    }
+
+    pub const fn with_uv(
+        position: [f32; 3],
+        normal: [f32; 3],
+        color: [f32; 3],
+        uv: [f32; 2],
+    ) -> Self {
+        Self {
+            position,
+            normal,
+            color,
+            uv,
         }
     }
 }
@@ -61,9 +77,17 @@ pub fn cube(half_extent: f32, color: [f32; 3]) -> MeshData {
         let vv = Vec3::from_array(v);
         let center = n * h;
         let base = vertices.len() as u32;
+        // UV corners: (0,0), (1,0), (1,1), (0,1).
+        let uvs: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
         for (su, sv) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
             let p = center + uu * (su * h) + vv * (sv * h);
-            vertices.push(Vertex::new(p.to_array(), normal, color));
+            let idx = vertices.len() as u32 - base as u32;
+            vertices.push(Vertex::with_uv(
+                p.to_array(),
+                normal,
+                color,
+                uvs[idx as usize],
+            ));
         }
         indices.extend_from_slice(&[base, base + 1, base + 2, base, base + 2, base + 3]);
     }
@@ -87,10 +111,11 @@ pub fn sphere(radius: f32, segments: u32, rings: u32, color: [f32; 3]) -> MeshDa
             let phi = u * std::f32::consts::TAU;
             let (sin_p, cos_p) = phi.sin_cos();
             let n = Vec3::new(sin_t * cos_p, cos_t, sin_t * sin_p);
-            vertices.push(Vertex::new(
+            vertices.push(Vertex::with_uv(
                 (n * radius).to_array(),
                 n.to_array(),
                 color,
+                [u, v],
             ));
         }
     }
@@ -112,10 +137,10 @@ pub fn plane(size: f32, color: [f32; 3]) -> MeshData {
     let h = size * 0.5;
     let n = [0.0, 1.0, 0.0];
     let vertices = vec![
-        Vertex::new([-h, 0.0, -h], n, color),
-        Vertex::new([h, 0.0, -h], n, color),
-        Vertex::new([h, 0.0, h], n, color),
-        Vertex::new([-h, 0.0, h], n, color),
+        Vertex::with_uv([-h, 0.0, -h], n, color, [0.0, 0.0]),
+        Vertex::with_uv([h, 0.0, -h], n, color, [1.0, 0.0]),
+        Vertex::with_uv([h, 0.0, h], n, color, [1.0, 1.0]),
+        Vertex::with_uv([-h, 0.0, h], n, color, [0.0, 1.0]),
     ];
     MeshData {
         vertices,

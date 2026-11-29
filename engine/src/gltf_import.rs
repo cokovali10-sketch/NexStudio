@@ -88,6 +88,10 @@ fn append_mesh(
             .read_normals()
             .map(|n| n.collect())
             .unwrap_or_default();
+        let uvs: Vec<[f32; 2]> = reader
+            .read_tex_coords(0)
+            .map(|uv| uv.into_f32().collect())
+            .unwrap_or_default();
         let indices: Vec<u32> = reader
             .read_indices()
             .map(|i| i.into_u32().collect())
@@ -106,7 +110,9 @@ fn append_mesh(
                 .get(i)
                 .map(|n| transform_direction(world, *n))
                 .unwrap_or([0.0, 1.0, 0.0]);
-            out.vertices.push(Vertex::new(world_pos, normal, color));
+            let uv = uvs.get(i).copied().unwrap_or([0.0, 0.0]);
+            out.vertices
+                .push(Vertex::with_uv(world_pos, normal, color, uv));
         }
         out.indices.extend(indices.iter().map(|i| base + *i));
     }
