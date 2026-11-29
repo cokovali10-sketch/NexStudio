@@ -44,6 +44,8 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
 - **Projects** — `project.nexproj` JSON save/load (`Ctrl+S`), dirty indicator.
 - **glTF import** — `.gltf`/`.glb` files flatten into engine meshes with baked
   node transforms and material colours; assets are cached per file and reusable.
+- **glTF export** — `File > Export glTF` writes the scene to a self-contained
+  `.gltf` (embedded base64 buffer); round-trip export→import is unit-tested.
 - **NEX diagnostics** — `nex lint` on `scripts/main.nex` with hot-reload polling,
   console output, AI context panel (copy diagnostics for the AI layer).
 - **Play mode** — `Ctrl+P` runs the NEX project (`scripts/`, `nex run`), streams
