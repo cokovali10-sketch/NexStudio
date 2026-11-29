@@ -290,7 +290,12 @@ impl Scene {
         let mut copy = self.entities.get(idx)?.clone();
         copy.name = format!("{} Copy", copy.name);
         copy.transform.position.x += 1.0;
-        Some(self.add(copy))
+        let new_idx = self.add(copy);
+        // Carry over the edited mesh, if any, to the duplicate.
+        if let Some(mesh) = self.edit_meshes.get(&idx).cloned() {
+            self.edit_meshes.insert(new_idx, mesh);
+        }
+        Some(new_idx)
     }
 
     pub fn remove_selected(&mut self) -> Option<Entity> {
@@ -391,6 +396,29 @@ mod tests {
         scene.selected = Some(dup);
         scene.remove_selected().unwrap();
         assert!(scene.selected.unwrap() < scene.entities.len());
+    }
+
+    #[test]
+    fn duplicate_carries_edit_mesh() {
+        let mut scene = Scene::demo();
+        scene.selected = Some(0);
+        scene
+            .edit_meshes
+            .insert(0, crate::editable::EditableMesh::cube());
+        let dup = scene.duplicate_selected().unwrap();
+        assert!(scene.edit_meshes.contains_key(&dup));
+    }
+
+    #[test]
+    fn remove_reindexes_edit_meshes() {
+        let mut scene = Scene::demo();
+        scene.edit_meshes.insert(1, crate::editable::EditableMesh::cube());
+        scene.edit_meshes.insert(2, crate::editable::EditableMesh::cube());
+        scene.selected = Some(0);
+        scene.remove_selected().unwrap();
+        // Keys shift down by one; the edited mesh at old index 1 -> 0, 2 -> 1.
+        assert!(scene.edit_meshes.contains_key(&0));
+        assert!(scene.edit_meshes.contains_key(&1));
     }
 
     #[test]
