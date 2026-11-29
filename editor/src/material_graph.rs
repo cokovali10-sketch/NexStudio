@@ -78,6 +78,8 @@ pub struct MaterialGraph {
     /// the viewer; the flag tracks whether the user has "applied" the link.
     pub connections: Vec<(usize, usize)>,
     pub selected: Option<usize>,
+    /// Pointer offset from node origin at drag start (avoids the node jumping).
+    drag_offset: Option<Vec2>,
 }
 
 impl Default for MaterialGraph {
@@ -96,6 +98,7 @@ impl Default for MaterialGraph {
             nodes,
             connections: Vec::new(),
             selected: None,
+            drag_offset: None,
         }
     }
 }
@@ -122,6 +125,10 @@ impl MaterialGraph {
 const NODE_W: f32 = 150.0;
 const NODE_H: f32 = 80.0;
 const PORT_R: f32 = 5.0;
+
+fn pointer_pos(response: &egui::Response) -> Pos2 {
+    response.interact_pointer_pos().unwrap_or(Pos2::ZERO)
+}
 
 /// Load an image file and upload it as an egui texture.
 fn load_texture_file(
@@ -278,14 +285,22 @@ pub fn draw(
                 }
             }
         }
+        // Capture the grab offset on drag start so the node doesn't jump.
+        if response.drag_started() && rect.contains(pointer_pos(&response)) {
+            if graph.selected == Some(i) {
+                graph.drag_offset = Some(pointer_pos(&response) - node.pos);
+            }
+        }
     }
 
     if let Some(i) = drag_node {
         if let Some(pointer) = response.interact_pointer_pos() {
-            let new_pos = pointer - Vec2::new(NODE_W * 0.5, NODE_H * 0.5);
-            graph.nodes[i].pos = new_pos;
+            let offset = graph.drag_offset.unwrap_or(Vec2::new(NODE_W * 0.5, NODE_H * 0.5));
+            graph.nodes[i].pos = pointer - offset;
             changed = true;
         }
+    } else {
+        graph.drag_offset = None;
     }
 
     // Texture loading: open file dialog, decode, upload to egui.
