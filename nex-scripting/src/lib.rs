@@ -131,6 +131,38 @@ pub fn run_script(path: &Path) -> DiagnosticReport {
     }
 }
 
+/// A parsed entity from a NEX scene generator's `NEXSCENE` output line.
+#[derive(Clone, Debug, PartialEq)]
+pub struct NexSceneEntity {
+    pub name: String,
+    pub kind: String,
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+}
+
+/// Parse `NEXSCENE <name> <kind> <x> <y> <z>` lines from script output.
+pub fn parse_scene_output(output: &str) -> Vec<NexSceneEntity> {
+    let mut out = Vec::new();
+    for line in output.lines() {
+        let line = line.trim();
+        if !line.starts_with("NEXSCENE ") {
+            continue;
+        }
+        let parts: Vec<&str> = line.split_whitespace().collect();
+        if parts.len() < 6 {
+            continue;
+        }
+        let name = parts[1].to_string();
+        let kind = parts[2].to_string();
+        let x: f32 = parts[3].parse().unwrap_or(0.0);
+        let y: f32 = parts[4].parse().unwrap_or(0.0);
+        let z: f32 = parts[5].parse().unwrap_or(0.0);
+        out.push(NexSceneEntity { name, kind, x, y, z });
+    }
+    out
+}
+
 /// Watches one script for changes and re-lints it on demand (hot reload).
 #[derive(Debug, Default)]
 pub struct ScriptWatcher {
@@ -183,5 +215,20 @@ mod tests {
     fn watcher_reports_missing_file_as_none() {
         let mut w = ScriptWatcher::new("definitely-not-here.nex");
         assert!(w.poll().is_none());
+    }
+
+    #[test]
+    fn parses_nexscene_lines() {
+        let out = "NEXSCENE Hero cube 0 0 0\nNEXSCENE Ball sphere 2 1 0\nnoise\nentities: 2";
+        let entities = parse_scene_output(out);
+        assert_eq!(entities.len(), 2);
+        assert_eq!(entities[0].name, "Hero");
+        assert_eq!(entities[0].kind, "cube");
+        assert_eq!(entities[1].x, 2.0);
+    }
+
+    #[test]
+    fn ignores_non_nexscene() {
+        assert!(parse_scene_output("hello\nworld").is_empty());
     }
 }

@@ -318,6 +318,39 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
         }
     }
 
+    fn import_nex_scene(&mut self) {
+        let project = PathBuf::from("scripts");
+        let report = nex_scripting::run_script(&project);
+        if !report.ok {
+            self.log(Level::Error, format!("NEX run failed:\n{}", report.output));
+            return;
+        }
+        let entities = nex_scripting::parse_scene_output(&report.output);
+        if entities.is_empty() {
+            self.log(Level::Warn, "No NEXSCENE lines in script output");
+            return;
+        }
+        let mut added = 0;
+        for e in entities {
+            let primitive = match e.kind.as_str() {
+                "sphere" => nex_engine::scene::Primitive::Sphere,
+                "plane" => nex_engine::scene::Primitive::Plane,
+                _ => nex_engine::scene::Primitive::Cube,
+            };
+            let mut entity = nex_engine::scene::Entity::new(
+                e.name.clone(),
+                primitive,
+                nex_engine::math::Vec3::new(e.x, e.y, e.z),
+            );
+            entity.name = e.name;
+            self.scene.entities.push(entity);
+            added += 1;
+        }
+        self.scene.selected = Some(self.scene.entities.len() - added);
+        self.log(Level::Info, format!("Imported {added} entities from NEX scene"));
+        self.ai_context = report.output;
+    }
+
     fn toggle_play(&mut self) {
         let project = PathBuf::from("scripts");
         let script = PathBuf::from(SCRIPT_FILE);
@@ -388,6 +421,10 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 };
                 if ui.button(play_label).clicked() {
                     self.toggle_play();
+                    ui.close_menu();
+                }
+                if ui.button("Import NEX scene").clicked() {
+                    self.import_nex_scene();
                     ui.close_menu();
                 }
                 ui.separator();
