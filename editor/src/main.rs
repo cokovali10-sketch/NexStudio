@@ -5,6 +5,7 @@
 
 mod gizmo;
 mod material_graph;
+mod uv_editor;
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -56,6 +57,7 @@ struct App {
     show_world: bool,
     wireframe: bool,
     show_materials: bool,
+    show_uv: bool,
     material_graph: material_graph::MaterialGraph,
 
     console: Vec<ConsoleLine>,
@@ -100,6 +102,7 @@ impl App {
             show_world: true,
             wireframe: false,
             show_materials: false,
+            show_uv: false,
             material_graph: material_graph::MaterialGraph::default(),
             console: Vec::new(),
             project_path: PathBuf::from(PROJECT_FILE),
@@ -414,6 +417,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 ui.checkbox(&mut self.show_ai, "AI diagnostics");
                 ui.checkbox(&mut self.wireframe, "Wireframe (Z)");
                 ui.checkbox(&mut self.show_materials, "Material graph");
+                ui.checkbox(&mut self.show_uv, "UV editor");
             });
             ui.menu_button("Gizmo", |ui| {
                 for mode in [
@@ -949,6 +953,25 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
         }
     }
 
+    fn ui_uv_editor(&mut self, ctx: &Context) {
+        if !self.show_uv {
+            return;
+        }
+        let mut open = self.show_uv;
+        egui::Window::new("UV Editor")
+            .open(&mut open)
+            .default_width(480.0)
+            .default_height(480.0)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label("UV layout · checker background · yellow dots = vertices");
+                });
+                ui.separator();
+                uv_editor::draw(ui, &self.scene);
+            });
+        self.show_uv = open;
+    }
+
     fn ui_material_graph(&mut self, ctx: &Context) {
         if !self.show_materials {
             return;
@@ -1269,6 +1292,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
             viewport = self.ui_viewport(ctx);
             self.ui_ai_window(ctx);
             self.ui_material_graph(ctx);
+            self.ui_uv_editor(ctx);
         });
 
         let changed = self
