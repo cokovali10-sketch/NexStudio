@@ -93,7 +93,6 @@ fn add_mesh(
         "primitives": [{
             "attributes": { "POSITION": pos_acc, "NORMAL": nrm_acc },
             "indices": idx_acc,
-            "material": 0,
         }]
     })
 }
@@ -108,11 +107,18 @@ fn add_buffer_view(bin: &mut Vec<u8>, views: &mut Vec<Value>, bytes: &[u8]) -> u
 
 fn add_accessor(accessors: &mut Vec<Value>, view: u32, comp: u32, ty: u32, count: u32, minmax: bool) -> u32 {
     let index = accessors.len() as u32;
+    let ty_str = if comp == 1 { "SCALAR" } else { "VEC" };
+    let type_value = if comp == 1 {
+        "SCALAR".to_string()
+    } else {
+        format!("VEC{}", comp)
+    };
+    let _ = ty_str;
     let mut acc = json!({
         "bufferView": view,
         "componentType": ty,
         "count": count,
-        "type": format!("VEC{}", comp),
+        "type": type_value,
     });
     if minmax && comp == 3 {
         // min/max are filled by caller data; leave default [0,0,0]/[0,0,0].
@@ -187,5 +193,22 @@ mod tests {
     #[test]
     fn base64_of_hello() {
         assert_eq!(base64_encode(b"hello"), "aGVsbG8=");
+    }
+
+    #[test]
+    fn roundtrip_export_then_import() {
+        let mut scene = Scene::default();
+        scene.add(Entity::new("A", Primitive::Cube, Vec3::new(1.0, 0.0, 0.0)));
+        scene.add(Entity::new("B", Primitive::Sphere, Vec3::new(0.0, 2.0, 0.0)));
+        let json = export_scene(&scene).unwrap();
+
+        let dir = std::env::temp_dir();
+        let path = dir.join("nex_roundtrip_test.gltf");
+        std::fs::write(&path, &json).unwrap();
+        let imported = crate::gltf_import::load(&path).expect("import");
+        let _ = std::fs::remove_file(&path);
+        // Two primitives, each with vertices.
+        assert!(imported.vertex_count() > 0);
+        assert!(imported.index_count() > 0);
     }
 }
