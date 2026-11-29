@@ -24,7 +24,7 @@ use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::window::{Window, WindowId};
 
 const PROJECT_FILE: &str = "project.nexproj";
-const SCRIPT_FILE: &str = "scripts/main.nex";
+const SCRIPT_FILE: &str = "scripts/src/main.nex";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Level {
@@ -319,11 +319,12 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
     }
 
     fn toggle_play(&mut self) {
-        let path = PathBuf::from(SCRIPT_FILE);
-        if !path.exists() {
+        let project = PathBuf::from("scripts");
+        let script = PathBuf::from(SCRIPT_FILE);
+        if !script.exists() {
             self.log(
                 Level::Warn,
-                "No script to run — create scripts/main.nex first",
+                "No script to run — create scripts/src/main.nex first",
             );
             return;
         }
@@ -332,8 +333,8 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
             self.log(Level::Info, "Play mode stopped");
         } else {
             self.playing = true;
-            self.log(Level::Info, "Play mode: running scripts/main.nex");
-            let report = nex_scripting::run_script(&path);
+            self.log(Level::Info, "Play mode: running NEX project (scripts)");
+            let report = nex_scripting::run_script(&project);
             let level = if report.ok { Level::Info } else { Level::Error };
             self.log(level, format!("nex run\n{}", report.output));
             self.ai_context = report.output;
