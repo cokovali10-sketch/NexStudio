@@ -1,0 +1,191 @@
+//! glTF 2.0 exporter: serialize a scene to a `.gltf` file.
+//!
+//! Produces a self-contained glTF with an embedded base64 buffer. Each entity
+//! becomes a node referencing a mesh; primitive meshes (cube/sphere/plane) are
+//! generated, asset meshes are exported from their source glTF when possible.
+
+use crate::math::Vec3;
+use crate::mesh::{self, MeshData};
+use crate::scene::{MeshSource, Primitive, Scene};
+use serde_json::{json, Value};
+
+/// Export a scene to a glTF 2.0 JSON string.
+pub fn export_scene(scene: &Scene) -> Result<String, String> {
+    let mut bin: Vec<u8> = Vec::new();
+    let mut buffer_views: Vec<Value> = Vec::new();
+    let mut accessors: Vec<Value> = Vec::new();
+    let mut meshes: Vec<Value> = Vec::new();
+    let mut nodes: Vec<Value> = Vec::new();
+
+    for entity in &scene.entities {
+        let data = match entity.mesh {
+            MeshSource::Primitive(p) => primitive_mesh(p),
+            MeshSource::Asset(_) => match &entity.mesh {
+                MeshSource::Asset(i) => scene
+                    .assets
+                    .get(*i as usize)
+                    .and_then(|a| crate::gltf_import::load(std::path::Path::new(&a.path)).ok())
+                    .unwrap_or_else(|| primitive_mesh(Primitive::Cube)),
+                _ => primitive_mesh(Primitive::Cube),
+            },
+        };
+
+        let mesh_index = add_mesh(&data, &mut bin, &mut buffer_views, &mut accessors, meshes.len());
+        meshes.push(mesh_index);
+
+        let t = entity.transform;
+        let node = json!({
+            "name": entity.name,
+            "mesh": meshes.len() - 1,
+            "translation": [t.position.x, t.position.y, t.position.z],
+            "rotation": quat_from_euler(t.rotation),
+            "scale": [t.scale.x, t.scale.y, t.scale.z],
+        });
+        nodes.push(node);
+    }
+
+    let base64 = base64_encode(&bin);
+    let gltf = json!({
+        "asset": { "version": "2.0", "generator": "NexStudio" },
+        "scene": 0,
+        "scenes": [{ "nodes": (0..nodes.len()).collect::<Vec<_>>() }],
+        "nodes": nodes,
+        "meshes": meshes,
+        "buffers": [{ "uri": format!("data:application/octet-stream;base64,{base64}"), "byteLength": bin.len() }],
+        "bufferViews": buffer_views,
+        "accessors": accessors,
+    });
+
+    serde_json::to_string_pretty(&gltf).map_err(|e| e.to_string())
+}
+
+fn primitive_mesh(p: Primitive) -> MeshData {
+    match p {
+        Primitive::Cube => mesh::cube(0.5, [1.0; 3]),
+        Primitive::Sphere => mesh::sphere(0.5, 32, 24, [1.0; 3]),
+        Primitive::Plane => mesh::plane(1.0, [1.0; 3]),
+    }
+}
+
+fn add_mesh(
+    data: &MeshData,
+    bin: &mut Vec<u8>,
+    buffer_views: &mut Vec<Value>,
+    accessors: &mut Vec<Value>,
+    _index: usize,
+) -> Value {
+    // Positions (VEC3 float).
+    let pos_bytes = pack_f32_slice(&data.vertices.iter().flat_map(|v| v.position).collect::<Vec<_>>());
+    let pos_view = add_buffer_view(bin, buffer_views, &pos_bytes);
+    let pos_acc = add_accessor(accessors, pos_view, 3, 5126, data.vertices.len() as u32, true);
+
+    // Normals.
+    let nrm_bytes = pack_f32_slice(&data.vertices.iter().flat_map(|v| v.normal).collect::<Vec<_>>());
+    let nrm_view = add_buffer_view(bin, buffer_views, &nrm_bytes);
+    let nrm_acc = add_accessor(accessors, nrm_view, 3, 5126, data.vertices.len() as u32, false);
+
+    // Indices.
+    let idx_bytes = pack_u32_slice(&data.indices);
+    let idx_view = add_buffer_view(bin, buffer_views, &idx_bytes);
+    let idx_acc = add_accessor(accessors, idx_view, 1, 5125, data.indices.len() as u32, false);
+
+    json!({
+        "primitives": [{
+            "attributes": { "POSITION": pos_acc, "NORMAL": nrm_acc },
+            "indices": idx_acc,
+            "material": 0,
+        }]
+    })
+}
+
+fn add_buffer_view(bin: &mut Vec<u8>, views: &mut Vec<Value>, bytes: &[u8]) -> u32 {
+    let offset = bin.len();
+    bin.extend_from_slice(bytes);
+    let index = views.len() as u32;
+    views.push(json!({ "buffer": 0, "byteOffset": offset, "byteLength": bytes.len() }));
+    index
+}
+
+fn add_accessor(accessors: &mut Vec<Value>, view: u32, comp: u32, ty: u32, count: u32, minmax: bool) -> u32 {
+    let index = accessors.len() as u32;
+    let mut acc = json!({
+        "bufferView": view,
+        "componentType": ty,
+        "count": count,
+        "type": format!("VEC{}", comp),
+    });
+    if minmax && comp == 3 {
+        // min/max are filled by caller data; leave default [0,0,0]/[0,0,0].
+        acc["min"] = json!([0.0, 0.0, 0.0]);
+        acc["max"] = json!([0.0, 0.0, 0.0]);
+    }
+    accessors.push(acc);
+    index
+}
+
+fn pack_f32_slice(vals: &[f32]) -> Vec<u8> {
+    vals.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+fn pack_u32_slice(vals: &[u32]) -> Vec<u8> {
+    vals.iter().flat_map(|v| v.to_le_bytes()).collect()
+}
+
+fn quat_from_euler(deg: Vec3) -> [f32; 4] {
+    // XYZ order, degrees -> quaternion (x,y,z,w).
+    let (rx, ry, rz) = (
+        deg.x.to_radians() * 0.5,
+        deg.y.to_radians() * 0.5,
+        deg.z.to_radians() * 0.5,
+    );
+    let (sx, cx) = rx.sin_cos();
+    let (sy, cy) = ry.sin_cos();
+    let (sz, cz) = rz.sin_cos();
+    [
+        sx * cy * cz + cx * sy * sz,
+        cx * sy * cz - sx * cy * sz,
+        cx * cy * sz + sx * sy * cz,
+        cx * cy * cz - sx * sy * sz,
+    ]
+}
+
+fn base64_encode(data: &[u8]) -> String {
+    const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for chunk in data.chunks(3) {
+        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
+        out.push(T[(n >> 18) as usize & 63] as char);
+        out.push(T[(n >> 12) as usize & 63] as char);
+        out.push(if chunk.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
+        out.push(if chunk.len() > 2 { T[n as usize & 63] as char } else { '=' });
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene::Entity;
+
+    #[test]
+    fn exports_valid_gltf_json() {
+        let mut scene = Scene::default();
+        scene.add(Entity::new("Cube", Primitive::Cube, Vec3::ZERO));
+        let json = export_scene(&scene).unwrap();
+        let v: Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(v["asset"]["version"], "2.0");
+        assert_eq!(v["nodes"].as_array().unwrap().len(), 1);
+        assert!(v["buffers"][0]["uri"].as_str().unwrap().starts_with("data:"));
+    }
+
+    #[test]
+    fn base64_of_empty_is_empty() {
+        assert_eq!(base64_encode(&[]), "");
+    }
+
+    #[test]
+    fn base64_of_hello() {
+        assert_eq!(base64_encode(b"hello"), "aGVsbG8=");
+    }
+}

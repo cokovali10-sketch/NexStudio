@@ -3,6 +3,7 @@
 pub mod animation;
 pub mod camera;
 pub mod editable;
+pub mod gltf_export;
 pub mod gltf_import;
 pub mod math;
 pub mod mesh;
