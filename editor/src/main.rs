@@ -5,6 +5,7 @@
 
 mod gizmo;
 mod material_graph;
+mod timeline;
 mod uv_editor;
 
 use std::collections::VecDeque;
@@ -58,6 +59,9 @@ struct App {
     wireframe: bool,
     show_materials: bool,
     show_uv: bool,
+    show_timeline: bool,
+    anim_clip: nex_engine::AnimationClip,
+    anim_state: nex_engine::AnimationState,
     material_graph: material_graph::MaterialGraph,
 
     console: Vec<ConsoleLine>,
@@ -103,6 +107,9 @@ impl App {
             wireframe: false,
             show_materials: false,
             show_uv: false,
+            show_timeline: false,
+            anim_clip: nex_engine::AnimationClip::new("New Clip"),
+            anim_state: nex_engine::AnimationState::default(),
             material_graph: material_graph::MaterialGraph::default(),
             console: Vec::new(),
             project_path: PathBuf::from(PROJECT_FILE),
@@ -418,6 +425,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 ui.checkbox(&mut self.wireframe, "Wireframe (Z)");
                 ui.checkbox(&mut self.show_materials, "Material graph");
                 ui.checkbox(&mut self.show_uv, "UV editor");
+                ui.checkbox(&mut self.show_timeline, "Timeline");
             });
             ui.menu_button("Gizmo", |ui| {
                 for mode in [
@@ -953,6 +961,48 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
         }
     }
 
+    fn ui_timeline(&mut self, ctx: &Context) {
+        if !self.show_timeline {
+            return;
+        }
+        let mut open = self.show_timeline;
+        egui::Window::new("Timeline")
+            .open(&mut open)
+            .default_width(640.0)
+            .default_height(120.0)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    let play_label = if self.anim_state.playing { "⏸" } else { "▶" };
+                    if ui.button(play_label).clicked() {
+                        self.anim_state.playing = !self.anim_state.playing;
+                    }
+                    if ui.button("⏮").clicked() {
+                        self.anim_state.time = 0.0;
+                    }
+                    ui.separator();
+                    ui.label(format!("{:.2}s / {:.2}s", self.anim_state.time, self.anim_clip.duration));
+                    ui.separator();
+                    if ui.button("Clear").clicked() {
+                        self.anim_clip = nex_engine::AnimationClip::new("New Clip");
+                        self.anim_state = nex_engine::AnimationState::default();
+                    }
+                });
+                ui.separator();
+                let transform = self.scene.selected_entity().map(|e| e.transform);
+                let changed = timeline::draw(
+                    ui,
+                    &mut self.anim_clip,
+                    &mut self.anim_state,
+                    transform,
+                );
+                if changed {
+                    // Keep state.clip in sync with the edited clip.
+                    self.anim_state.clip = Some(self.anim_clip.clone());
+                }
+            });
+        self.show_timeline = open;
+    }
+
     fn ui_uv_editor(&mut self, ctx: &Context) {
         if !self.show_uv {
             return;
@@ -1266,6 +1316,17 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
         self.script_poll += dt;
         self.poll_script(false);
 
+        // --- Animation playback -------------------------------------------
+        if self.anim_state.playing {
+            if self.anim_state.advance(dt) {
+                if let Some(t) = self.anim_state.sample() {
+                    if let Some(entity) = self.scene.selected_entity_mut() {
+                        entity.transform = t;
+                    }
+                }
+            }
+        }
+
         let mut viewport = None;
         // Snapshot before the UI runs so a frame of edits is a single undo step.
         self.pending_snapshot = Some(self.scene.clone());
@@ -1293,6 +1354,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
             self.ui_ai_window(ctx);
             self.ui_material_graph(ctx);
             self.ui_uv_editor(ctx);
+            self.ui_timeline(ctx);
         });
 
         let changed = self
