@@ -14,19 +14,26 @@ fn tick(e: Entity, dt: f64) -> Entity:
     moved.x = e.x + e.speed * dt
     return moved
 
-fn report(e: Entity, dt: f64) -> string:
-    var t = tick(e, dt)
-    return t.name + " [" + t.kind + "] x=" + to_string(t.x)
+fn report(e: Entity) -> string:
+    return e.name + " [" + e.kind + "] x=" + to_string(e.x) + " y=" + to_string(e.y)
+
+module scene_gen:
+    pub fn build() -> i64:
+        var hero = Entity("Hero", "cube", 0.0, 0.0, 0.0, 1.0)
+        var ball = Entity("Ball", "sphere", 2.0, 1.0, 0.0, 1.5)
+        var ground = Entity("Ground", "plane", 0.0, -0.5, 0.0, 0.0)
+
+        print("Nex Studio scene generated")
+        println("")
+        print("  ")
+        println(report(hero))
+        print("  ")
+        println(report(ball))
+        print("  ")
+        println(report(ground))
+        return 3
 
 fn main():
-    var hero = spawn("Hero", "cube", 0.0, 0.0, 0.0)
-    var ball = spawn("Ball", "sphere", 2.0, 1.0, 0.0)
-
-    print("Nex Studio demo scene")
-    println("")
-    print("  ")
-    println(report(hero, 0.5))
-    print("  ")
-    println(report(ball, 0.5))
+    var count = scene_gen.build()
     print("entities: ")
-    println(2)
+    println(count)
