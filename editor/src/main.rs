@@ -195,6 +195,7 @@ impl App {
             assets: Vec::new(),
             world: World::default(),
             selected: None,
+            edit_meshes: std::collections::HashMap::new(),
         };
         self.scene
             .add(nex_engine::Entity::new("Cube", Primitive::Cube, Vec3::ZERO));
@@ -651,6 +652,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                     }
                 });
 
+                let prim = entity.primitive();
                 if changed {
                     if let Some(slot) = self.scene.entities.get_mut(index) {
                         *slot = entity;
@@ -662,6 +664,71 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 ui.label(format!("Mesh: {}", mesh_label));
                 ui.label("Material: default PBR");
                 ui.label("Script: scripts/main.nex");
+
+                // --- Mesh editing (primitives only) -----------------------------
+                if let Some(_prim) = prim {
+                    ui.separator();
+                    ui.label(RichText::new("Mesh Edit").strong());
+                    let has_edit = self.scene.edit_meshes.contains_key(&index);
+                    ui.horizontal(|ui| {
+                        if ui
+                            .button(if has_edit { "Reset mesh" } else { "Edit mesh" })
+                            .clicked()
+                        {
+                            if has_edit {
+                                self.scene.edit_meshes.remove(&index);
+                                self.renderer.as_mut().map(|r| {
+                                    r.invalidate_asset(u32::MAX - index as u32)
+                                });
+                            } else {
+                                let em = nex_engine::EditableMesh::from_mesh_data(
+                                    &nex_engine::mesh::cube(0.5, [1.0; 3]),
+                                );
+                                self.scene.edit_meshes.insert(index, em);
+                            }
+                        }
+                    });
+                    if has_edit {
+                        ui.horizontal(|ui| {
+                            if ui.button("Extrude").clicked() {
+                                if let Some(em) = self.scene.edit_meshes.get_mut(&index) {
+                                    em.extrude_face(0, 0.3);
+                                    self.renderer.as_mut().map(|r| {
+                                        r.invalidate_asset(u32::MAX - index as u32)
+                                    });
+                                }
+                            }
+                            if ui.button("Inset").clicked() {
+                                if let Some(em) = self.scene.edit_meshes.get_mut(&index) {
+                                    em.inset_face(0, 0.25);
+                                    self.renderer.as_mut().map(|r| {
+                                        r.invalidate_asset(u32::MAX - index as u32)
+                                    });
+                                }
+                            }
+                            if ui.button("Bevel").clicked() {
+                                if let Some(em) = self.scene.edit_meshes.get_mut(&index) {
+                                    em.bevel_face(0, 0.04);
+                                    self.renderer.as_mut().map(|r| {
+                                        r.invalidate_asset(u32::MAX - index as u32)
+                                    });
+                                }
+                            }
+                        });
+                        if let Some(em) = self.scene.edit_meshes.get(&index) {
+                            ui.label(
+                                RichText::new(format!(
+                                    "{} verts · {} faces",
+                                    em.vertices.len(),
+                                    em.faces.len()
+                                ))
+                                .size(11.0)
+                                .color(Color32::from_gray(150)),
+                            );
+                        }
+                    }
+                    let _ = _prim;
+                }
 
                 ui.separator();
                 ui.horizontal(|ui| {

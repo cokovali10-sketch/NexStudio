@@ -1,7 +1,9 @@
 //! Scene graph: entities, transforms, mesh sources, assets and project files.
 
+use crate::editable::EditableMesh;
 use crate::math::{mat_trs, Mat4, Vec3};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 
 /// Which analytic primitive an entity renders.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -215,6 +217,10 @@ pub struct Scene {
     pub world: World,
     #[serde(skip)]
     pub selected: Option<usize>,
+    /// Per-entity editable mesh overrides (entity index -> mesh).
+    /// Not serialized; rebuilt from primitives on load.
+    #[serde(skip)]
+    pub edit_meshes: HashMap<usize, EditableMesh>,
 }
 
 impl Scene {
@@ -225,6 +231,7 @@ impl Scene {
             assets: Vec::new(),
             world: World::default(),
             selected: Some(0),
+            edit_meshes: HashMap::new(),
         };
         scene
             .entities
@@ -320,6 +327,7 @@ impl Scene {
             entities: project.entities,
             assets: project.assets,
             world: project.world,
+            edit_meshes: HashMap::new(),
         }
     }
 

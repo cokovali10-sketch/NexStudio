@@ -777,6 +777,30 @@ impl Renderer {
                 MeshSource::Primitive(p) => MeshKey::Primitive(p),
                 MeshSource::Asset(i) => MeshKey::Asset(i),
             };
+            // Use edited mesh if present, else the cached primitive/asset mesh.
+            let edited = scene.edit_meshes.get(entity_index);
+            if edited.is_some() {
+                // Upload edited mesh on the fly (cached by entity index).
+                let edit_key = MeshKey::Asset(u32::MAX - *entity_index as u32);
+                if !self.meshes.contains_key(&edit_key) {
+                    if let Some(em) = edited {
+                        let data = em.to_mesh_data();
+                        let gpu = upload_mesh(&self.device, &data);
+                        self.meshes.insert(edit_key, gpu);
+                    }
+                }
+                let Some(gpu) = self.meshes.get(&edit_key) else {
+                    continue;
+                };
+                let offset = slot as u32 * self.object_stride as u32;
+                pass.set_bind_group(1, &self.object_bind_group, &[offset]);
+                pass.set_vertex_buffer(0, gpu.vertex_buffer.slice(..));
+                pass.set_index_buffer(gpu.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+                pass.draw_indexed(0..gpu.index_count, 0, 0..1);
+                self.stats.draw_calls += 1;
+                self.stats.triangles += gpu.index_count / 3;
+                continue;
+            }
             self.ensure_mesh(scene, key);
             let Some(gpu) = self.meshes.get(&key) else {
                 continue;
