@@ -23,6 +23,9 @@ pub struct AnimationClip {
     pub keyframes: Vec<Keyframe>,
     /// Total duration in seconds (max keyframe time).
     pub duration: f32,
+    /// Interpolation mode: false = linear, true = smoothstep.
+    #[serde(default)]
+    pub smooth: bool,
 }
 
 impl AnimationClip {
@@ -31,6 +34,7 @@ impl AnimationClip {
             name: name.into(),
             keyframes: Vec::new(),
             duration: 0.0,
+            smooth: false,
         }
     }
 
@@ -99,7 +103,11 @@ impl AnimationClip {
         }
 
         let span = next.t - prev.t;
-        let f = if span > 1e-6 { (t - prev.t) / span } else { 0.0 };
+        let mut f = if span > 1e-6 { (t - prev.t) / span } else { 0.0 };
+        if self.smooth {
+            // Smoothstep: ease in/out.
+            f = f * f * (3.0 - 2.0 * f);
+        }
         lerp_transform(prev.transform, next.transform, f)
     }
 }
@@ -238,5 +246,17 @@ mod tests {
         let c = AnimationClip::new("empty");
         let t = c.sample(0.5);
         assert_eq!(t.position, Vec3::ZERO);
+    }
+
+    #[test]
+    fn smoothstep_eases_midpoint_below_linear() {
+        let mut c = AnimationClip::new("move");
+        c.add_keyframe(0.0, trs(0.0, 0.0, 0.0));
+        c.add_keyframe(1.0, trs(10.0, 0.0, 0.0));
+        c.smooth = true;
+        // Smoothstep at f=0.5 is 0.5 (same as linear at midpoint), but at
+        // f=0.25 smoothstep = 0.15625 < 0.25 linear.
+        let quarter = c.sample(0.25);
+        assert!(quarter.position.x < 2.0, "smoothstep eases in: {}", quarter.position.x);
     }
 }

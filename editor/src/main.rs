@@ -1090,6 +1090,8 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                         self.anim_clip = nex_engine::AnimationClip::new("New Clip");
                         self.anim_state = nex_engine::AnimationState::default();
                     }
+                    ui.separator();
+                    ui.checkbox(&mut self.anim_clip.smooth, "Smooth");
                 });
                 ui.separator();
                 let transform = self.scene.selected_entity().map(|e| e.transform);
