@@ -1106,6 +1106,9 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 ui.horizontal(|ui| {
                     let play_label = if self.anim_state.playing { "⏸" } else { "▶" };
                     if ui.button(play_label).clicked() {
+                        if !self.anim_state.playing {
+                            self.anim_state.target = self.scene.selected;
+                        }
                         self.anim_state.playing = !self.anim_state.playing;
                     }
                     if ui.button("⏮").clicked() {
@@ -1417,6 +1420,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
         }
         if delete && self.scene.selected.is_some() {
             self.scene.remove_selected();
+            self.invalidate_edit_meshes();
         }
         if focus {
             self.focus_selected();
@@ -1461,8 +1465,10 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
         if self.anim_state.playing {
             if self.anim_state.advance(dt) {
                 if let Some(t) = self.anim_state.sample() {
-                    if let Some(entity) = self.scene.selected_entity_mut() {
-                        entity.transform = t;
+                    if let Some(idx) = self.anim_state.target {
+                        if let Some(entity) = self.scene.entities.get_mut(idx) {
+                            entity.transform = t;
+                        }
                     }
                 }
             }

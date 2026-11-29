@@ -186,10 +186,9 @@ impl DragState {
             }
             GizmoMode::Rotate => {
                 let mut degrees = world * 45.0;
-                if let Some(step) = snap {
-                    if step > 0.0 {
-                        degrees = (degrees / step).round() * step;
-                    }
+                if let Some(_step) = snap {
+                    // Rotation snaps to 15° increments, not the translate grid.
+                    degrees = (degrees / 15.0).round() * 15.0;
                 }
                 let mut r = self.start_transform.rotation;
                 match self.axis {

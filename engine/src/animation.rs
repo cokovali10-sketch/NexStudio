@@ -127,6 +127,8 @@ pub struct AnimationState {
     pub time: f32,
     pub playing: bool,
     pub r#loop: bool,
+    /// Entity index the clip animates (set by the editor when playback starts).
+    pub target: Option<usize>,
 }
 
 impl AnimationState {
@@ -136,6 +138,7 @@ impl AnimationState {
             time: 0.0,
             playing: false,
             r#loop: true,
+            target: None,
         }
     }
 
