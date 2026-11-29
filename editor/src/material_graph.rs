@@ -20,16 +20,18 @@ pub enum NodeKind {
     Emission,
     Occlusion,
     NormalScale,
+    Texture,
 }
 
 impl NodeKind {
-    pub const ALL: [NodeKind; 6] = [
+    pub const ALL: [NodeKind; 7] = [
         NodeKind::BaseColor,
         NodeKind::Metallic,
         NodeKind::Roughness,
         NodeKind::Emission,
         NodeKind::Occlusion,
         NodeKind::NormalScale,
+        NodeKind::Texture,
     ];
 
     pub fn label(self) -> &'static str {
@@ -40,6 +42,7 @@ impl NodeKind {
             NodeKind::Emission => "Emission",
             NodeKind::Occlusion => "AO",
             NodeKind::NormalScale => "Normal Scale",
+            NodeKind::Texture => "Texture",
         }
     }
 
@@ -51,19 +54,24 @@ impl NodeKind {
             NodeKind::Emission => Color32::from_rgb(220, 180, 80),
             NodeKind::Occlusion => Color32::from_rgb(100, 100, 110),
             NodeKind::NormalScale => Color32::from_rgb(110, 140, 220),
+            NodeKind::Texture => Color32::from_rgb(180, 120, 200),
         }
     }
 }
 
 /// A positioned node in the graph canvas.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct GraphNode {
     pub kind: NodeKind,
     pub pos: Pos2,
+    /// Loaded texture image (for Texture nodes).
+    pub texture: Option<egui::TextureHandle>,
+    /// Texture file path.
+    pub texture_path: Option<String>,
 }
 
 /// The material graph state.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct MaterialGraph {
     pub nodes: Vec<GraphNode>,
     /// Connections: (from_node, to_node). For the MVP every node connects to
@@ -80,6 +88,8 @@ impl Default for MaterialGraph {
             .map(|(i, &kind)| GraphNode {
                 kind,
                 pos: Pos2::new(40.0 + (i as f32 % 3.0) * 180.0, 40.0 + (i as f32 / 3.0) * 120.0),
+                texture: None,
+                texture_path: None,
             })
             .collect();
         Self {
@@ -101,6 +111,7 @@ impl MaterialGraph {
                 NodeKind::Emission => {}
                 NodeKind::Occlusion => {}
                 NodeKind::NormalScale => {}
+                NodeKind::Texture => {}
             }
         }
         // The graph is a visual overlay; actual values are edited inline in the
@@ -111,6 +122,25 @@ impl MaterialGraph {
 const NODE_W: f32 = 150.0;
 const NODE_H: f32 = 80.0;
 const PORT_R: f32 = 5.0;
+
+/// Load an image file and upload it as an egui texture.
+fn load_texture_file(
+    path: &std::path::Path,
+    ctx: &egui::Context,
+) -> Result<egui::TextureHandle, String> {
+    let img = image::open(path).map_err(|e| format!("decode: {e}"))?;
+    let rgba = img.to_rgba8();
+    let (w, h) = rgba.dimensions();
+    let pixels: Vec<u8> = rgba.into_raw();
+    let color_image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &pixels);
+    Ok(ctx.load_texture(
+        path.file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_else(|| "texture".to_string()),
+        color_image,
+        egui::TextureOptions::default(),
+    ))
+}
 
 /// Draw the material graph panel. Returns true if the graph changed.
 pub fn draw(
@@ -156,6 +186,7 @@ pub fn draw(
 
     // Draw nodes.
     let mut drag_node: Option<usize> = None;
+    let mut load_texture: Option<usize> = None;
     for (i, node) in graph.nodes.iter_mut().enumerate() {
         let rect = Rect::from_min_size(node.pos, Vec2::new(NODE_W, NODE_H));
         let selected = graph.selected == Some(i);
@@ -203,6 +234,11 @@ pub fn draw(
                 ),
                 NodeKind::Occlusion => format!("{:.2}", entity.ao),
                 NodeKind::NormalScale => format!("{:.2}", entity.normal_scale),
+                NodeKind::Texture => node
+                    .texture_path
+                    .as_deref()
+                    .unwrap_or("click to load")
+                    .to_string(),
             };
             painter.text(
                 node.pos + Vec2::new(8.0, 32.0),
@@ -213,11 +249,26 @@ pub fn draw(
             );
         }
 
+        // Texture preview thumbnail.
+        if node.kind == NodeKind::Texture {
+            if let Some(tex) = &node.texture {
+                let thumb_rect = Rect::from_min_size(
+                    node.pos + Vec2::new(8.0, 52.0),
+                    Vec2::new(64.0, 24.0),
+                );
+                let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+                painter.image(tex.id(), thumb_rect, uv, Color32::WHITE);
+            }
+        }
+
         // Hit test for dragging.
         if response.clicked() && canvas_rect.contains(response.interact_pointer_pos().unwrap_or(Pos2::ZERO)) {
             let click = response.interact_pointer_pos().unwrap();
             if rect.contains(click) {
                 graph.selected = Some(i);
+                if node.kind == NodeKind::Texture {
+                    load_texture = Some(i);
+                }
             }
         }
         if response.dragged() {
@@ -234,6 +285,26 @@ pub fn draw(
             let new_pos = pointer - Vec2::new(NODE_W * 0.5, NODE_H * 0.5);
             graph.nodes[i].pos = new_pos;
             changed = true;
+        }
+    }
+
+    // Texture loading: open file dialog, decode, upload to egui.
+    if let Some(i) = load_texture {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("Image", &["png", "jpg", "jpeg", "bmp"])
+            .set_title("Load texture")
+            .pick_file()
+        {
+            match load_texture_file(&path, ui.ctx()) {
+                Ok(tex) => {
+                    graph.nodes[i].texture = Some(tex);
+                    graph.nodes[i].texture_path = Some(path.display().to_string());
+                    changed = true;
+                }
+                Err(e) => {
+                    graph.nodes[i].texture_path = Some(format!("error: {e}"));
+                }
+            }
         }
     }
 

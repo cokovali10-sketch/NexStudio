@@ -1793,6 +1793,7 @@ dependencies = [
  "egui-wgpu",
  "egui-winit",
  "env_logger",
+ "image",
  "log",
  "nex-engine",
  "nex-scripting",
