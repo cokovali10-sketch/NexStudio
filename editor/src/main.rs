@@ -1171,6 +1171,85 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
         }
     }
 
+    fn ui_toolbar(&mut self, ctx: &Context) {
+        egui::TopBottomPanel::top("toolbar").show(ctx, |ui| {
+            ui.horizontal_wrapped(|ui| {
+                ui.add_space(4.0);
+                if ui.button("New").clicked() {
+                    self.new_project();
+                }
+                if ui.button("Open").clicked() {
+                    self.open_project();
+                }
+                if ui.button("Save").clicked() {
+                    self.save_project();
+                }
+                ui.separator();
+                if ui.button("▶ Play").clicked() {
+                    self.toggle_play();
+                }
+                if ui
+                    .add(egui::Button::new(if self.wireframe { "Wireframe ✓" } else { "Wireframe" }))
+                    .clicked()
+                {
+                    self.execute_command("wireframe");
+                }
+                ui.separator();
+                if ui.button("Add Cube").clicked() {
+                    self.execute_command("add_cube");
+                }
+                if ui.button("Add Sphere").clicked() {
+                    self.execute_command("add_sphere");
+                }
+                if ui.button("Skinned").clicked() {
+                    self.execute_command("add_skinned");
+                }
+                ui.separator();
+                if ui.button("Export glTF").clicked() {
+                    self.export_gltf();
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if ui.button("⌘K Commands").clicked() {
+                        self.palette.toggle();
+                    }
+                });
+            });
+        });
+    }
+
+    fn ui_statusbar(&mut self, ctx: &Context) {
+        egui::TopBottomPanel::bottom("statusbar").show(ctx, |ui| {
+            ui.horizontal(|ui| {
+                let stats = self.renderer.as_ref().map(|r| r.stats).unwrap_or_default();
+                let fps = self.fps();
+                ui.label(
+                    egui::RichText::new(format!(
+                        "{fps:.0} fps · {} draws · {} tris · {} particles · {} bodies",
+                        stats.draw_calls,
+                        stats.triangles,
+                        self.particles.particles.len(),
+                        self.physics.bodies.len()
+                    ))
+                    .monospace()
+                    .size(11.0)
+                    .color(style::TEXT_DIM),
+                );
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let dirty = if self.dirty { "● unsaved" } else { "saved" };
+                    ui.label(
+                        egui::RichText::new(dirty)
+                            .size(11.0)
+                            .color(if self.dirty {
+                                egui::Color32::from_rgb(230, 180, 80)
+                            } else {
+                                egui::Color32::from_rgb(110, 210, 130)
+                            }),
+                    );
+                });
+            });
+        });
+    }
+
     fn ui_palette(&mut self, ctx: &Context) {
         if !self.palette.open {
             return;
@@ -1652,6 +1731,8 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
             }
             self.ui_world(ctx);
             self.ui_bottom(ctx);
+            self.ui_toolbar(ctx);
+            self.ui_statusbar(ctx);
             viewport = self.ui_viewport(ctx);
             self.ui_ai_window(ctx);
             self.ui_material_graph(ctx);
