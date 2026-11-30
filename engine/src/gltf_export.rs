@@ -7,7 +7,7 @@
 use crate::math::Vec3;
 use crate::mesh::{self, MeshData};
 use crate::scene::{MeshSource, Primitive, Scene};
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 
 /// Export a scene to a glTF 2.0 JSON string.
 pub fn export_scene(scene: &Scene) -> Result<String, String> {
@@ -30,7 +30,13 @@ pub fn export_scene(scene: &Scene) -> Result<String, String> {
             },
         };
 
-        add_mesh(&data, &mut bin, &mut buffer_views, &mut accessors, &mut meshes);
+        add_mesh(
+            &data,
+            &mut bin,
+            &mut buffer_views,
+            &mut accessors,
+            &mut meshes,
+        );
 
         let t = entity.transform;
         let node = json!({
@@ -85,18 +91,39 @@ fn add_mesh(
     }
     let pos_bytes = pack_f32_slice(&positions);
     let pos_view = add_buffer_view(bin, buffer_views, &pos_bytes);
-    let pos_acc = add_accessor(accessors, pos_view, 3, 5126, data.vertices.len() as u32, Some((min, max)));
+    let pos_acc = add_accessor(
+        accessors,
+        pos_view,
+        3,
+        5126,
+        data.vertices.len() as u32,
+        Some((min, max)),
+    );
 
     // Normals.
     let normals: Vec<f32> = data.vertices.iter().flat_map(|v| v.normal).collect();
     let nrm_bytes = pack_f32_slice(&normals);
     let nrm_view = add_buffer_view(bin, buffer_views, &nrm_bytes);
-    let nrm_acc = add_accessor(accessors, nrm_view, 3, 5126, data.vertices.len() as u32, None);
+    let nrm_acc = add_accessor(
+        accessors,
+        nrm_view,
+        3,
+        5126,
+        data.vertices.len() as u32,
+        None,
+    );
 
     // Indices.
     let idx_bytes = pack_u32_slice(&data.indices);
     let idx_view = add_buffer_view(bin, buffer_views, &idx_bytes);
-    let idx_acc = add_accessor(accessors, idx_view, 1, 5125, data.indices.len() as u32, None);
+    let idx_acc = add_accessor(
+        accessors,
+        idx_view,
+        1,
+        5125,
+        data.indices.len() as u32,
+        None,
+    );
 
     meshes.push(json!({
         "primitives": [{
@@ -181,12 +208,24 @@ fn base64_encode(data: &[u8]) -> String {
     const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
     for chunk in data.chunks(3) {
-        let b = [chunk[0], *chunk.get(1).unwrap_or(&0), *chunk.get(2).unwrap_or(&0)];
+        let b = [
+            chunk[0],
+            *chunk.get(1).unwrap_or(&0),
+            *chunk.get(2).unwrap_or(&0),
+        ];
         let n = ((b[0] as u32) << 16) | ((b[1] as u32) << 8) | b[2] as u32;
         out.push(T[(n >> 18) as usize & 63] as char);
         out.push(T[(n >> 12) as usize & 63] as char);
-        out.push(if chunk.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
-        out.push(if chunk.len() > 2 { T[n as usize & 63] as char } else { '=' });
+        out.push(if chunk.len() > 1 {
+            T[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if chunk.len() > 2 {
+            T[n as usize & 63] as char
+        } else {
+            '='
+        });
     }
     out
 }
@@ -204,7 +243,12 @@ mod tests {
         let v: Value = serde_json::from_str(&json).unwrap();
         assert_eq!(v["asset"]["version"], "2.0");
         assert_eq!(v["nodes"].as_array().unwrap().len(), 1);
-        assert!(v["buffers"][0]["uri"].as_str().unwrap().starts_with("data:"));
+        assert!(
+            v["buffers"][0]["uri"]
+                .as_str()
+                .unwrap()
+                .starts_with("data:")
+        );
     }
 
     #[test]
@@ -221,7 +265,11 @@ mod tests {
     fn roundtrip_export_then_import() {
         let mut scene = Scene::default();
         scene.add(Entity::new("A", Primitive::Cube, Vec3::new(1.0, 0.0, 0.0)));
-        scene.add(Entity::new("B", Primitive::Sphere, Vec3::new(0.0, 2.0, 0.0)));
+        scene.add(Entity::new(
+            "B",
+            Primitive::Sphere,
+            Vec3::new(0.0, 2.0, 0.0),
+        ));
         let json = export_scene(&scene).unwrap();
 
         let dir = std::env::temp_dir();

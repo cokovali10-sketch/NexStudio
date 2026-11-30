@@ -175,7 +175,10 @@ impl App {
     fn log(&mut self, level: Level, text: impl Into<String>) {
         let text = text.into();
         eprintln!("[nex-studio] {text}");
-        self.console.push(ConsoleLine { level, text: text.clone() });
+        self.console.push(ConsoleLine {
+            level,
+            text: text.clone(),
+        });
         if self.console.len() > 500 {
             self.console.drain(0..100);
         }
@@ -310,11 +313,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 if let Some(renderer) = self.renderer.as_mut() {
                     renderer.preload_asset(asset, &data);
                 }
-                let entity = Entity::from_asset(
-                    name.clone(),
-                    asset,
-                    Vec3::new(0.0, -min[1], 0.0),
-                );
+                let entity = Entity::from_asset(name.clone(), asset, Vec3::new(0.0, -min[1], 0.0));
                 let idx = self.scene.add(entity);
                 self.scene.selected = Some(idx);
                 self.camera.focus(
@@ -366,7 +365,8 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 .to_array()
                 .iter()
                 .fold(0.0f32, |a, b| a.max(b.abs()));
-            self.camera.focus(entity.transform.position, radius.max(0.5));
+            self.camera
+                .focus(entity.transform.position, radius.max(0.5));
         }
     }
 
@@ -504,7 +504,10 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
             added += 1;
         }
         self.scene.selected = Some(self.scene.entities.len() - added);
-        self.log(Level::Info, format!("Imported {added} entities from NEX scene"));
+        self.log(
+            Level::Info,
+            format!("Imported {added} entities from NEX scene"),
+        );
         self.ai_context = report.output;
     }
 
@@ -726,7 +729,10 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 ui.separator();
                 ui.horizontal(|ui| {
                     for primitive in Primitive::ALL {
-                        if ui.small_button(format!("+ {}", primitive.label())).clicked() {
+                        if ui
+                            .small_button(format!("+ {}", primitive.label()))
+                            .clicked()
+                        {
                             let idx = self.scene.add(nex_engine::Entity::new(
                                 primitive.label(),
                                 primitive,
@@ -907,9 +913,9 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                         {
                             if has_edit {
                                 self.scene.edit_meshes.remove(&index);
-                                self.renderer.as_mut().map(|r| {
-                                    r.invalidate_asset(u32::MAX - index as u32)
-                                });
+                                self.renderer
+                                    .as_mut()
+                                    .map(|r| r.invalidate_asset(u32::MAX - index as u32));
                             } else {
                                 let data = match _prim {
                                     nex_engine::scene::Primitive::Sphere => {
@@ -930,25 +936,25 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                             if ui.button("Extrude").clicked() {
                                 if let Some(em) = self.scene.edit_meshes.get_mut(&index) {
                                     em.extrude_face(0, 0.3);
-                                    self.renderer.as_mut().map(|r| {
-                                        r.invalidate_asset(u32::MAX - index as u32)
-                                    });
+                                    self.renderer
+                                        .as_mut()
+                                        .map(|r| r.invalidate_asset(u32::MAX - index as u32));
                                 }
                             }
                             if ui.button("Inset").clicked() {
                                 if let Some(em) = self.scene.edit_meshes.get_mut(&index) {
                                     em.inset_face(0, 0.25);
-                                    self.renderer.as_mut().map(|r| {
-                                        r.invalidate_asset(u32::MAX - index as u32)
-                                    });
+                                    self.renderer
+                                        .as_mut()
+                                        .map(|r| r.invalidate_asset(u32::MAX - index as u32));
                                 }
                             }
                             if ui.button("Bevel").clicked() {
                                 if let Some(em) = self.scene.edit_meshes.get_mut(&index) {
                                     em.bevel_face(0, 0.04);
-                                    self.renderer.as_mut().map(|r| {
-                                        r.invalidate_asset(u32::MAX - index as u32)
-                                    });
+                                    self.renderer
+                                        .as_mut()
+                                        .map(|r| r.invalidate_asset(u32::MAX - index as u32));
                                 }
                             }
                         });
@@ -1027,7 +1033,9 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 });
                 ui.horizontal(|ui| {
                     ui.label("Ground");
-                    changed |= ui.color_edit_button_rgb(&mut world.ambient_ground).changed();
+                    changed |= ui
+                        .color_edit_button_rgb(&mut world.ambient_ground)
+                        .changed();
                 });
 
                 ui.separator();
@@ -1039,13 +1047,10 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 ui.separator();
                 let dir = world.sun_dir();
                 ui.label(
-                    RichText::new(format!(
-                        "sun dir  {:.2}  {:.2}  {:.2}",
-                        dir.x, dir.y, dir.z
-                    ))
-                    .monospace()
-                    .size(11.0)
-                    .color(Color32::from_gray(150)),
+                    RichText::new(format!("sun dir  {:.2}  {:.2}  {:.2}", dir.x, dir.y, dir.z))
+                        .monospace()
+                        .size(11.0)
+                        .color(Color32::from_gray(150)),
                 );
                 ui.label(
                     RichText::new("Physically based shading: GGX specular, hemispheric ambient.")
@@ -1105,13 +1110,11 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                         } else {
                             "▶ main.nex (missing)"
                         };
-                        ui.label(
-                            RichText::new(script_label).color(if script_exists {
-                                Color32::from_rgb(140, 200, 255)
-                            } else {
-                                Color32::from_gray(120)
-                            }),
-                        );
+                        ui.label(RichText::new(script_label).color(if script_exists {
+                            Color32::from_rgb(140, 200, 255)
+                        } else {
+                            Color32::from_gray(120)
+                        }));
                         ui.label(
                             RichText::new(format!("· project: {}", self.project_path.display()))
                                 .color(Color32::from_gray(140)),
@@ -1134,10 +1137,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                                     );
                                     let idx = self.scene.add(entity);
                                     self.scene.selected = Some(idx);
-                                    self.log(
-                                        Level::Info,
-                                        format!("Placed asset '{}'", asset.name),
-                                    );
+                                    self.log(Level::Info, format!("Placed asset '{}'", asset.name));
                                 }
                             }
                         });
@@ -1198,7 +1198,11 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                     self.toggle_play();
                 }
                 if ui
-                    .add(egui::Button::new(if self.wireframe { "Wireframe ✓" } else { "Wireframe" }))
+                    .add(egui::Button::new(if self.wireframe {
+                        "Wireframe ✓"
+                    } else {
+                        "Wireframe"
+                    }))
                     .clicked()
                 {
                     self.execute_command("wireframe");
@@ -1245,15 +1249,11 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let dirty = if self.dirty { "● unsaved" } else { "saved" };
-                    ui.label(
-                        egui::RichText::new(dirty)
-                            .size(11.0)
-                            .color(if self.dirty {
-                                egui::Color32::from_rgb(230, 180, 80)
-                            } else {
-                                egui::Color32::from_rgb(110, 210, 130)
-                            }),
-                    );
+                    ui.label(egui::RichText::new(dirty).size(11.0).color(if self.dirty {
+                        egui::Color32::from_rgb(230, 180, 80)
+                    } else {
+                        egui::Color32::from_rgb(110, 210, 130)
+                    }));
                 });
             });
         });
@@ -1336,7 +1336,11 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
             .default_height(120.0)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    let play_label = if self.anim_state.playing { "⏸" } else { "▶" };
+                    let play_label = if self.anim_state.playing {
+                        "⏸"
+                    } else {
+                        "▶"
+                    };
                     if ui.button(play_label).clicked() {
                         if !self.anim_state.playing {
                             self.anim_state.target = self.scene.selected;
@@ -1347,7 +1351,10 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                         self.anim_state.time = 0.0;
                     }
                     ui.separator();
-                    ui.label(format!("{:.2}s / {:.2}s", self.anim_state.time, self.anim_clip.duration));
+                    ui.label(format!(
+                        "{:.2}s / {:.2}s",
+                        self.anim_state.time, self.anim_clip.duration
+                    ));
                     ui.separator();
                     if ui.button("Clear").clicked() {
                         self.anim_clip = nex_engine::AnimationClip::new("New Clip");
@@ -1358,12 +1365,8 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 });
                 ui.separator();
                 let transform = self.scene.selected_entity().map(|e| e.transform);
-                let changed = timeline::draw(
-                    ui,
-                    &mut self.anim_clip,
-                    &mut self.anim_state,
-                    transform,
-                );
+                let changed =
+                    timeline::draw(ui, &mut self.anim_clip, &mut self.anim_state, transform);
                 if changed {
                     // Keep state.clip in sync with the edited clip.
                     self.anim_state.clip = Some(self.anim_clip.clone());
@@ -1623,21 +1626,22 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
     }
 
     fn handle_shortcuts(&mut self, ctx: &Context) {
-        let (save, undo, redo, delete, focus, translate, rotate, scale, play, wireframe, frame_all) = ctx.input(|i| {
-            (
-                i.modifiers.command && i.key_pressed(egui::Key::S),
-                i.modifiers.command && i.key_pressed(egui::Key::Z),
-                i.modifiers.command && i.key_pressed(egui::Key::Y),
-                i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace),
-                i.key_pressed(egui::Key::F),
-                i.key_pressed(egui::Key::W),
-                i.key_pressed(egui::Key::E),
-                i.key_pressed(egui::Key::R),
-                i.modifiers.command && i.key_pressed(egui::Key::P),
-                i.key_pressed(egui::Key::Z) && !i.modifiers.command,
-                i.key_pressed(egui::Key::Home),
-            )
-        });
+        let (save, undo, redo, delete, focus, translate, rotate, scale, play, wireframe, frame_all) =
+            ctx.input(|i| {
+                (
+                    i.modifiers.command && i.key_pressed(egui::Key::S),
+                    i.modifiers.command && i.key_pressed(egui::Key::Z),
+                    i.modifiers.command && i.key_pressed(egui::Key::Y),
+                    i.key_pressed(egui::Key::Delete) || i.key_pressed(egui::Key::Backspace),
+                    i.key_pressed(egui::Key::F),
+                    i.key_pressed(egui::Key::W),
+                    i.key_pressed(egui::Key::E),
+                    i.key_pressed(egui::Key::R),
+                    i.modifiers.command && i.key_pressed(egui::Key::P),
+                    i.key_pressed(egui::Key::Z) && !i.modifiers.command,
+                    i.key_pressed(egui::Key::Home),
+                )
+            });
         let palette_key = ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::K));
         if palette_key {
             self.palette.toggle();
@@ -1799,7 +1803,14 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
             width: renderer.config.width as f32,
             height: renderer.config.height as f32,
         });
-        renderer.draw_scene(&mut encoder, &view, &self.scene, &self.camera, vp_rect, &self.particles.particles);
+        renderer.draw_scene(
+            &mut encoder,
+            &view,
+            &self.scene,
+            &self.camera,
+            vp_rect,
+            &self.particles.particles,
+        );
         if self.show_skinned {
             if let Some((mesh, skel)) = &self.skinned_demo {
                 renderer.draw_skinned(&mut encoder, &view, &self.camera, vp_rect, mesh, skel);

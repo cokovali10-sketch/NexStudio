@@ -62,34 +62,48 @@ impl Toasts {
     }
 
     pub fn draw(&mut self, ctx: &egui::Context) {
-        self.items.retain(|t| t.created.elapsed().as_secs_f32() < 4.0);
+        self.items
+            .retain(|t| t.created.elapsed().as_secs_f32() < 4.0);
         for (i, t) in self.items.iter().enumerate() {
             let age = t.created.elapsed().as_secs_f32();
-            let alpha = if age > 3.0 { (4.0 - age).clamp(0.0, 1.0) } else { 1.0 };
+            let alpha = if age > 3.0 {
+                (4.0 - age).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
             let y = 100.0 + i as f32 * 40.0;
             egui::Area::new(egui::Id::new(("toast", i)))
                 .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-16.0, y))
                 .show(ctx, |ui| {
                     let color = Self::color(t.kind);
                     let frame = egui::Frame::none()
-                        .fill(Color32::from_rgba_unmultiplied(30, 33, 40, (alpha * 255.0) as u8))
+                        .fill(Color32::from_rgba_unmultiplied(
+                            30,
+                            33,
+                            40,
+                            (alpha * 255.0) as u8,
+                        ))
                         .inner_margin(egui::Margin::same(10.0))
                         .rounding(egui::Rounding::same(6.0))
                         .stroke(egui::Stroke::new(
                             1.5,
-                            Color32::from_rgba_unmultiplied(color.r(), color.g(), color.b(), (alpha * 255.0) as u8),
+                            Color32::from_rgba_unmultiplied(
+                                color.r(),
+                                color.g(),
+                                color.b(),
+                                (alpha * 255.0) as u8,
+                            ),
                         ));
                     frame.show(ui, |ui| {
                         ui.horizontal(|ui| {
-                            ui.label(
-                                egui::RichText::new("●")
-                                    .color(Color32::from_rgba_unmultiplied(
-                                        color.r(),
-                                        color.g(),
-                                        color.b(),
-                                        (alpha * 255.0) as u8,
-                                    )),
-                            );
+                            ui.label(egui::RichText::new("●").color(
+                                Color32::from_rgba_unmultiplied(
+                                    color.r(),
+                                    color.g(),
+                                    color.b(),
+                                    (alpha * 255.0) as u8,
+                                ),
+                            ));
                             ui.label(
                                 egui::RichText::new(&t.text)
                                     .font(FontId::proportional(12.0))

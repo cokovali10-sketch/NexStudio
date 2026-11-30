@@ -125,18 +125,30 @@ fn resolve_aabb(body: &mut RigidBody, c: &Collider) {
     let dz = (body.half.z + c.half.z) - (body.position.z - c.center.z).abs();
 
     if dx <= dy && dx <= dz {
-        let sign = if body.position.x > c.center.x { 1.0 } else { -1.0 };
+        let sign = if body.position.x > c.center.x {
+            1.0
+        } else {
+            -1.0
+        };
         body.position.x += sign * dx;
         body.velocity.x = -body.velocity.x * body.restitution;
     } else if dy <= dz {
-        let sign = if body.position.y > c.center.y { 1.0 } else { -1.0 };
+        let sign = if body.position.y > c.center.y {
+            1.0
+        } else {
+            -1.0
+        };
         body.position.y += sign * dy;
         if sign > 0.0 {
             body.grounded = true;
         }
         body.velocity.y = -body.velocity.y * body.restitution;
     } else {
-        let sign = if body.position.z > c.center.z { 1.0 } else { -1.0 };
+        let sign = if body.position.z > c.center.z {
+            1.0
+        } else {
+            -1.0
+        };
         body.position.z += sign * dz;
         body.velocity.z = -body.velocity.z * body.restitution;
     }

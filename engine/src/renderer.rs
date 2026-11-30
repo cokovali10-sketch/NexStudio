@@ -10,7 +10,7 @@ use wgpu::util::DeviceExt;
 use winit::window::Window;
 
 use crate::camera::Camera;
-use crate::math::{frustum_planes, Vec3};
+use crate::math::{Vec3, frustum_planes};
 use crate::mesh::{self, MeshData, Vertex};
 use crate::scene::{MeshSource, Primitive, Scene};
 
@@ -356,7 +356,7 @@ impl Renderer {
                     ty: wgpu::BufferBindingType::Uniform,
                     has_dynamic_offset: true,
                     min_binding_size: wgpu::BufferSize::new(
-                        std::mem::size_of::<ObjectUniform>() as u64,
+                        std::mem::size_of::<ObjectUniform>() as u64
                     ),
                 },
                 count: None,
@@ -858,7 +858,8 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) nrm: vec3<f32>, @
 
         let x = rect.x.max(0.0).floor() as u32;
         let y = rect.y.max(0.0).floor() as u32;
-        let width = (rect.width.floor() as u32).clamp(1, self.config.width.saturating_sub(x).max(1));
+        let width =
+            (rect.width.floor() as u32).clamp(1, self.config.width.saturating_sub(x).max(1));
         let height =
             (rect.height.floor() as u32).clamp(1, self.config.height.saturating_sub(y).max(1));
 
@@ -920,7 +921,11 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) nrm: vec3<f32>, @
             .collect();
 
         let mut cull_flags = vec![false; candidates.len()];
-        let visible_count = nex_native::cull_aabbs(&planes, &candidates.iter().map(|(_, b)| *b).collect::<Vec<_>>(), &mut cull_flags);
+        let visible_count = nex_native::cull_aabbs(
+            &planes,
+            &candidates.iter().map(|(_, b)| *b).collect::<Vec<_>>(),
+            &mut cull_flags,
+        );
         self.stats.culled_entities = candidates.len() as u32 - visible_count as u32;
         self.stats.visible_entities = visible_count as u32;
 
@@ -980,14 +985,7 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) nrm: vec3<f32>, @
             timestamp_writes: None,
         });
 
-        pass.set_viewport(
-            x as f32,
-            y as f32,
-            width as f32,
-            height as f32,
-            0.0,
-            1.0,
-        );
+        pass.set_viewport(x as f32, y as f32, width as f32, height as f32, 0.0, 1.0);
         pass.set_scissor_rect(x, y, width, height);
 
         pass.set_pipeline(&self.line_pipeline);
@@ -1092,17 +1090,12 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) nrm: vec3<f32>, @
                     p0 - right * s + up * s,
                 ];
                 for corner in corners {
-                    verts.push([
-                        corner.x, corner.y, corner.z, c[0], c[1], c[2], c[3],
-                    ]);
+                    verts.push([corner.x, corner.y, corner.z, c[0], c[1], c[2], c[3]]);
                 }
             }
             if !verts.is_empty() {
-                self.queue.write_buffer(
-                    &self.particle_buffer,
-                    0,
-                    bytemuck::cast_slice(&verts),
-                );
+                self.queue
+                    .write_buffer(&self.particle_buffer, 0, bytemuck::cast_slice(&verts));
                 pass.set_pipeline(&self.particle_pipeline);
                 pass.set_bind_group(0, &self.globals_bind_group, &[]);
                 pass.set_vertex_buffer(0, self.particle_buffer.slice(..));
@@ -1172,11 +1165,8 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) nrm: vec3<f32>, @
         if verts.is_empty() || skinned.mesh.indices.is_empty() {
             return;
         }
-        self.queue.write_buffer(
-            &self.skin_vertex_buffer,
-            0,
-            bytemuck::cast_slice(&verts),
-        );
+        self.queue
+            .write_buffer(&self.skin_vertex_buffer, 0, bytemuck::cast_slice(&verts));
         self.queue.write_buffer(
             &self.skin_index_buffer,
             0,

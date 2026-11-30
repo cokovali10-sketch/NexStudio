@@ -149,7 +149,10 @@ mod tests {
             [0.0, 0.0, 1.0, 1.0],
             [0.0, 0.0, -1.0, 1.0],
         ];
-        let boxes = [Aabb::new([-0.5; 3], [0.5; 3]), Aabb::new([2.0, 0.0, 0.0], [3.0, 1.0, 1.0])];
+        let boxes = [
+            Aabb::new([-0.5; 3], [0.5; 3]),
+            Aabb::new([2.0, 0.0, 0.0], [3.0, 1.0, 1.0]),
+        ];
         let mut vis = [false; 2];
         let n = cull_aabbs(&planes, &boxes, &mut vis);
         assert_eq!(n, 1);

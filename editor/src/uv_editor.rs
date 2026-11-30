@@ -43,8 +43,7 @@ pub fn draw(ui: &mut egui::Ui, scene: &Scene) -> bool {
         .map(|em: &EditableMesh| em.to_mesh_data())
         .unwrap_or(mesh_data);
 
-    let (canvas_rect, _response) =
-        ui.allocate_exact_size(ui.available_size(), Sense::hover());
+    let (canvas_rect, _response) = ui.allocate_exact_size(ui.available_size(), Sense::hover());
     let painter = ui.painter_at(canvas_rect);
 
     // Checkerboard background.

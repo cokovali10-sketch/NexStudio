@@ -1,7 +1,7 @@
 //! Scene graph: entities, transforms, mesh sources, assets and project files.
 
 use crate::editable::EditableMesh;
-use crate::math::{mat_trs, Mat4, Vec3};
+use crate::math::{Mat4, Vec3, mat_trs};
 use crate::rig::Skeleton;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -379,7 +379,9 @@ mod tests {
     fn roundtrip_project_json() {
         let mut scene = Scene::demo();
         let idx = scene.add_asset("crate", "assets/crate.glb");
-        scene.entities.push(Entity::from_asset("Crate", idx, Vec3::ZERO));
+        scene
+            .entities
+            .push(Entity::from_asset("Crate", idx, Vec3::ZERO));
         let json = scene.save_json();
         let loaded = Scene::load_json(&json).unwrap();
         assert_eq!(loaded.entities.len(), scene.entities.len());
@@ -424,8 +426,12 @@ mod tests {
     #[test]
     fn remove_reindexes_edit_meshes() {
         let mut scene = Scene::demo();
-        scene.edit_meshes.insert(1, crate::editable::EditableMesh::cube());
-        scene.edit_meshes.insert(2, crate::editable::EditableMesh::cube());
+        scene
+            .edit_meshes
+            .insert(1, crate::editable::EditableMesh::cube());
+        scene
+            .edit_meshes
+            .insert(2, crate::editable::EditableMesh::cube());
         scene.selected = Some(0);
         scene.remove_selected().unwrap();
         // Keys shift down by one; the edited mesh at old index 1 -> 0, 2 -> 1.

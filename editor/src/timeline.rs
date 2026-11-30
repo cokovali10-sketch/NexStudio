@@ -17,8 +17,10 @@ pub fn draw(
     let mut changed = false;
     let available = ui.available_size();
     let canvas_height = RULER_H + TRACK_H + 8.0;
-    let (canvas_rect, response) =
-        ui.allocate_exact_size(Vec2::new(available.x, canvas_height), Sense::click_and_drag());
+    let (canvas_rect, response) = ui.allocate_exact_size(
+        Vec2::new(available.x, canvas_height),
+        Sense::click_and_drag(),
+    );
     let painter = ui.painter_at(canvas_rect);
 
     let track_y = canvas_rect.min.y + RULER_H;
@@ -30,12 +32,14 @@ pub fn draw(
     // Background.
     painter.rect_filled(canvas_rect, 2.0, Color32::from_rgb(28, 31, 38));
     painter.rect_filled(track_rect, 2.0, Color32::from_rgb(36, 40, 48));
-    painter.rect_stroke(track_rect, 2.0, Stroke::new(1.0, Color32::from_rgb(60, 66, 78)));
+    painter.rect_stroke(
+        track_rect,
+        2.0,
+        Stroke::new(1.0, Color32::from_rgb(60, 66, 78)),
+    );
 
     let duration = clip.duration.max(1.0);
-    let time_to_x = |t: f32| -> f32 {
-        canvas_rect.min.x + (t / duration) * canvas_rect.width()
-    };
+    let time_to_x = |t: f32| -> f32 { canvas_rect.min.x + (t / duration) * canvas_rect.width() };
     let x_to_time = |x: f32| -> f32 {
         ((x - canvas_rect.min.x) / canvas_rect.width() * duration).clamp(0.0, duration)
     };
@@ -83,7 +87,9 @@ pub fn draw(
 
         // Right-click to remove.
         let key_rect = Rect::from_center_size(center, Vec2::new(KEY_R * 2.5, KEY_R * 2.5));
-        if response.clicked_by(egui::PointerButton::Secondary) && key_rect.contains(pointer_pos(&response)) {
+        if response.clicked_by(egui::PointerButton::Secondary)
+            && key_rect.contains(pointer_pos(&response))
+        {
             remove_key = Some(k.t);
         }
     }
@@ -95,7 +101,10 @@ pub fn draw(
     // Playhead.
     let px = time_to_x(state.time);
     painter.line_segment(
-        [Pos2::new(px, canvas_rect.min.y), Pos2::new(px, canvas_rect.max.y)],
+        [
+            Pos2::new(px, canvas_rect.min.y),
+            Pos2::new(px, canvas_rect.max.y),
+        ],
         Stroke::new(2.0, Color32::from_rgb(255, 120, 120)),
     );
     painter.circle_filled(
@@ -135,7 +144,5 @@ pub fn draw(
 }
 
 fn pointer_pos(response: &egui::Response) -> Pos2 {
-    response
-        .interact_pointer_pos()
-        .unwrap_or(Pos2::ZERO)
+    response.interact_pointer_pos().unwrap_or(Pos2::ZERO)
 }

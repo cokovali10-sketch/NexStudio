@@ -39,12 +39,19 @@ impl ProfilerHistory {
 /// Draw the profiler. Call once per frame with the current stats.
 pub fn draw(ui: &mut egui::Ui, hist: &ProfilerHistory) {
     let graph_h = 80.0;
-    let (graph_rect, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), graph_h), egui::Sense::hover());
+    let (graph_rect, _) = ui.allocate_exact_size(
+        Vec2::new(ui.available_width(), graph_h),
+        egui::Sense::hover(),
+    );
     let painter = ui.painter_at(graph_rect);
 
     // Background.
     painter.rect_filled(graph_rect, 2.0, Color32::from_rgb(24, 27, 33));
-    painter.rect_stroke(graph_rect, 2.0, Stroke::new(1.0, Color32::from_rgb(50, 55, 65)));
+    painter.rect_stroke(
+        graph_rect,
+        2.0,
+        Stroke::new(1.0, Color32::from_rgb(50, 55, 65)),
+    );
 
     if hist.fps.len() < 2 {
         painter.text(
@@ -68,7 +75,10 @@ pub fn draw(ui: &mut egui::Ui, hist: &ProfilerHistory) {
     let y60 = y_at(60.0);
     if y60 > graph_rect.min.y {
         painter.line_segment(
-            [Pos2::new(graph_rect.min.x, y60), Pos2::new(graph_rect.max.x, y60)],
+            [
+                Pos2::new(graph_rect.min.x, y60),
+                Pos2::new(graph_rect.max.x, y60),
+            ],
             Stroke::new(0.5, Color32::from_rgba_unmultiplied(80, 80, 90, 120)),
         );
     }

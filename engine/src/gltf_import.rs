@@ -5,9 +5,9 @@
 
 use std::path::Path;
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result, anyhow};
 
-use crate::math::{mat_mul, Mat4};
+use crate::math::{Mat4, mat_mul};
 use crate::mesh::{MeshData, Vertex};
 
 /// Load a glTF/GLB file into engine mesh data.
@@ -18,7 +18,10 @@ pub fn load(path: &Path) -> Result<MeshData> {
     let mut out = MeshData::default();
     let identity = crate::math::mat_identity();
 
-    match document.default_scene().or_else(|| document.scenes().next()) {
+    match document
+        .default_scene()
+        .or_else(|| document.scenes().next())
+    {
         Some(scene) => {
             for node in scene.nodes() {
                 visit_node(&node, identity, &buffers, &mut out);

@@ -48,7 +48,8 @@ impl AnimationClip {
             return false;
         }
         self.keyframes.push(Keyframe { t, transform });
-        self.keyframes.sort_by(|a, b| a.t.partial_cmp(&b.t).unwrap());
+        self.keyframes
+            .sort_by(|a, b| a.t.partial_cmp(&b.t).unwrap());
         self.recompute_duration();
         true
     }
@@ -65,11 +66,7 @@ impl AnimationClip {
     }
 
     fn recompute_duration(&mut self) {
-        self.duration = self
-            .keyframes
-            .iter()
-            .map(|k| k.t)
-            .fold(0.0f32, f32::max);
+        self.duration = self.keyframes.iter().map(|k| k.t).fold(0.0f32, f32::max);
     }
 
     /// Sample the clip at time `t`, returning the interpolated transform.
@@ -103,7 +100,11 @@ impl AnimationClip {
         }
 
         let span = next.t - prev.t;
-        let mut f = if span > 1e-6 { (t - prev.t) / span } else { 0.0 };
+        let mut f = if span > 1e-6 {
+            (t - prev.t) / span
+        } else {
+            0.0
+        };
         if self.smooth {
             // Smoothstep: ease in/out.
             f = f * f * (3.0 - 2.0 * f);
@@ -260,6 +261,10 @@ mod tests {
         // Smoothstep at f=0.5 is 0.5 (same as linear at midpoint), but at
         // f=0.25 smoothstep = 0.15625 < 0.25 linear.
         let quarter = c.sample(0.25);
-        assert!(quarter.position.x < 2.0, "smoothstep eases in: {}", quarter.position.x);
+        assert!(
+            quarter.position.x < 2.0,
+            "smoothstep eases in: {}",
+            quarter.position.x
+        );
     }
 }

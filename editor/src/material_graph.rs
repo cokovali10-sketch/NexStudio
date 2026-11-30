@@ -89,7 +89,10 @@ impl Default for MaterialGraph {
             .enumerate()
             .map(|(i, &kind)| GraphNode {
                 kind,
-                pos: Pos2::new(40.0 + (i as f32 % 3.0) * 180.0, 40.0 + (i as f32 / 3.0) * 120.0),
+                pos: Pos2::new(
+                    40.0 + (i as f32 % 3.0) * 180.0,
+                    40.0 + (i as f32 / 3.0) * 120.0,
+                ),
                 texture: None,
                 texture_path: None,
             })
@@ -150,11 +153,7 @@ fn load_texture_file(
 }
 
 /// Draw the material graph panel. Returns true if the graph changed.
-pub fn draw(
-    ui: &mut egui::Ui,
-    graph: &mut MaterialGraph,
-    entity: Option<&mut Entity>,
-) -> bool {
+pub fn draw(ui: &mut egui::Ui, graph: &mut MaterialGraph, entity: Option<&mut Entity>) -> bool {
     let mut changed = false;
     let (canvas_rect, response) =
         ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
@@ -259,17 +258,17 @@ pub fn draw(
         // Texture preview thumbnail.
         if node.kind == NodeKind::Texture {
             if let Some(tex) = &node.texture {
-                let thumb_rect = Rect::from_min_size(
-                    node.pos + Vec2::new(8.0, 52.0),
-                    Vec2::new(64.0, 24.0),
-                );
+                let thumb_rect =
+                    Rect::from_min_size(node.pos + Vec2::new(8.0, 52.0), Vec2::new(64.0, 24.0));
                 let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
                 painter.image(tex.id(), thumb_rect, uv, Color32::WHITE);
             }
         }
 
         // Hit test for dragging.
-        if response.clicked() && canvas_rect.contains(response.interact_pointer_pos().unwrap_or(Pos2::ZERO)) {
+        if response.clicked()
+            && canvas_rect.contains(response.interact_pointer_pos().unwrap_or(Pos2::ZERO))
+        {
             let click = response.interact_pointer_pos().unwrap();
             if rect.contains(click) {
                 graph.selected = Some(i);
@@ -295,7 +294,9 @@ pub fn draw(
 
     if let Some(i) = drag_node {
         if let Some(pointer) = response.interact_pointer_pos() {
-            let offset = graph.drag_offset.unwrap_or(Vec2::new(NODE_W * 0.5, NODE_H * 0.5));
+            let offset = graph
+                .drag_offset
+                .unwrap_or(Vec2::new(NODE_W * 0.5, NODE_H * 0.5));
             graph.nodes[i].pos = pointer - offset;
             changed = true;
         }
@@ -327,7 +328,11 @@ pub fn draw(
     let viewer_pos = canvas_rect.max - Vec2::new(NODE_W + 20.0, NODE_H + 20.0);
     let viewer_rect = Rect::from_min_size(viewer_pos, Vec2::new(NODE_W, NODE_H));
     painter.rect_filled(viewer_rect, 4.0, Color32::from_rgb(30, 34, 42));
-    painter.rect_stroke(viewer_rect, 4.0, Stroke::new(1.5, Color32::from_rgb(100, 200, 120)));
+    painter.rect_stroke(
+        viewer_rect,
+        4.0,
+        Stroke::new(1.5, Color32::from_rgb(100, 200, 120)),
+    );
     painter.text(
         viewer_pos + Vec2::new(8.0, 5.0),
         egui::Align2::LEFT_TOP,

@@ -1,8 +1,8 @@
 //! Rig panel: bone hierarchy of the selected entity's skeleton.
 
 use egui::{Color32, RichText};
-use nex_engine::scene::Entity;
 use nex_engine::Skeleton;
+use nex_engine::scene::Entity;
 
 /// Draw the rig panel for an entity. Returns true if the skeleton changed.
 pub fn draw(ui: &mut egui::Ui, entity: Option<&mut Entity>) -> bool {
@@ -67,8 +67,8 @@ fn depth_of(skeleton: &Skeleton, mut i: usize) -> usize {
 }
 
 fn default_skeleton() -> Skeleton {
-    use nex_engine::rig::{Bone, Transform};
     use nex_engine::Vec3;
+    use nex_engine::rig::{Bone, Transform};
     Skeleton {
         bones: vec![
             Bone {

@@ -58,10 +58,7 @@ pub fn lint_file(path: &Path) -> DiagnosticReport {
             output: "NEX toolchain not found (set NEX_BIN or add `nex` to PATH)".to_string(),
         };
     };
-    let out = Command::new(exe)
-        .arg("lint")
-        .arg(path)
-        .output();
+    let out = Command::new(exe).arg("lint").arg(path).output();
     match out {
         Ok(o) => {
             let mut text = String::from_utf8_lossy(&o.stdout).to_string();
@@ -167,12 +164,7 @@ impl NexLibrary {
 
     /// Resolve the `nex_main` symbol. Returns `None` if not exported.
     pub fn nex_main(&self) -> Option<NexMain> {
-        unsafe {
-            self.lib
-                .get::<NexMain>(b"nex_main\0")
-                .ok()
-                .map(|s| *s)
-        }
+        unsafe { self.lib.get::<NexMain>(b"nex_main\0").ok().map(|s| *s) }
     }
 }
 
@@ -193,7 +185,13 @@ pub fn parse_scene_output(output: &str) -> Vec<NexSceneEntity> {
         let x: f32 = parts[3].parse().unwrap_or(0.0);
         let y: f32 = parts[4].parse().unwrap_or(0.0);
         let z: f32 = parts[5].parse().unwrap_or(0.0);
-        out.push(NexSceneEntity { name, kind, x, y, z });
+        out.push(NexSceneEntity {
+            name,
+            kind,
+            x,
+            y,
+            z,
+        });
     }
     out
 }

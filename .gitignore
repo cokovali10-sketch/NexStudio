@@ -1,3 +1,15 @@
+# Rust build artifacts
 /target
-Cargo.lock
-EOF
+**/*.rs.bk
+
+# NEX build artifacts
+scripts/build/
+scripts/.nex/
+
+# Editor / OS
+*.log
+.DS_Store
+Thumbs.db
+
+# Local project files (user data)
+*.nexproj

@@ -4,7 +4,7 @@
 //! constant pixel size and makes hit-testing exact.
 
 use egui::{Color32, Pos2, Rect, Stroke};
-use nex_engine::math::{project, Projected, Vec3};
+use nex_engine::math::{Projected, Vec3, project};
 use nex_engine::{Camera, Transform, ViewportRect};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -165,7 +165,11 @@ impl DragState {
                 let mut p = self.start_transform.position;
                 let step = snap.unwrap_or(0.0);
                 let snap_axis = |v: f32| -> f32 {
-                    if step > 0.0 { (v / step).round() * step } else { v }
+                    if step > 0.0 {
+                        (v / step).round() * step
+                    } else {
+                        v
+                    }
                 };
                 match self.axis {
                     0 => p.x = snap_axis(p.x + world),
@@ -227,7 +231,11 @@ pub fn draw(
                 let side = egui::vec2(-dir.y, dir.x) * 5.0_f32;
                 let back = dir * 9.0_f32;
                 painter.add(egui::Shape::convex_polygon(
-                    vec![handle.tip, handle.tip - back + side, handle.tip - back - side],
+                    vec![
+                        handle.tip,
+                        handle.tip - back + side,
+                        handle.tip - back - side,
+                    ],
                     color,
                     Stroke::NONE,
                 ));

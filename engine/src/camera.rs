@@ -1,8 +1,8 @@
 //! Orbit camera used by the editor viewport.
 
 use crate::math::{
-    mat_inverse, mat_look_at, mat_mul, mat_perspective, mat_transform_point, project, Mat4,
-    Projected, Vec3,
+    Mat4, Projected, Vec3, mat_inverse, mat_look_at, mat_mul, mat_perspective, mat_transform_point,
+    project,
 };
 use serde::{Deserialize, Serialize};
 

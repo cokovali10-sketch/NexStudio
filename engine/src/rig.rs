@@ -5,7 +5,7 @@
 //! skinning computes the world-space position of each vertex from the current
 //! bone transforms — the foundation for the GPU skinning path later.
 
-use crate::math::{mat_mul, mat_trs, Mat4, Vec3};
+use crate::math::{Mat4, Vec3, mat_mul, mat_trs};
 use crate::mesh::MeshData;
 use serde::{Deserialize, Serialize};
 
@@ -266,7 +266,11 @@ mod tests {
             }],
         };
         let mesh = MeshData {
-            vertices: vec![crate::mesh::Vertex::new([0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0; 3])],
+            vertices: vec![crate::mesh::Vertex::new(
+                [0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [1.0; 3],
+            )],
             indices: vec![],
         };
         let skin = vec![SkinVertex {
@@ -302,7 +306,11 @@ mod tests {
             ],
         };
         let mesh = MeshData {
-            vertices: vec![crate::mesh::Vertex::new([0.0, 0.0, 0.0], [0.0, 1.0, 0.0], [1.0; 3])],
+            vertices: vec![crate::mesh::Vertex::new(
+                [0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [1.0; 3],
+            )],
             indices: vec![],
         };
         let skin = vec![SkinVertex {

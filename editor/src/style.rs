@@ -27,7 +27,13 @@ pub fn apply(ctx: &egui::Context) {
         widgets: egui::style::Widgets {
             noninteractive: widget(PANEL_ALT, TEXT, BORDER, 4.0, 0.0),
             inactive: widget(PANEL_ALT, TEXT, BORDER, 4.0, 0.0),
-            hovered: widget(Color32::from_rgb(48, 53, 64), TEXT, Color32::from_rgb(80, 88, 104), 4.0, 1.0),
+            hovered: widget(
+                Color32::from_rgb(48, 53, 64),
+                TEXT,
+                Color32::from_rgb(80, 88, 104),
+                4.0,
+                1.0,
+            ),
             active: widget(SELECTION, Color32::WHITE, ACCENT, 4.0, 1.0),
             open: widget(SELECTION, Color32::WHITE, ACCENT, 4.0, 1.0),
         },

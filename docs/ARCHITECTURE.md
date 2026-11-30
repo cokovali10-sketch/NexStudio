@@ -1,0 +1,71 @@
+# Nex Studio — Architecture
+
+Nex Studio is a Rust workspace implementing a game engine and editor. The NEX
+scripting language lives in a separate repository and is integrated as an
+external toolchain (lint, run, and — via `--emit sharedlib` — in-process FFI).
+
+## Workspace layout
+
+```
+NexStudio/
+  engine/        Core engine (no windowing deps beyond wgpu/winit)
+    math.rs        Mat4/Vec3, projections, frustum planes
+    mesh.rs        Vertex, MeshData, primitive generators, edge lists
+    editable.rs    EditableMesh: extrude / inset / bevel
+    gltf_import.rs glTF 2.0 loader (flatten to meshes)
+    gltf_export.rs glTF 2.0 writer (embedded base64 buffer)
+    scene.rs       Scene graph, entities, world, serialization
+    animation.rs   Keyframes, clips, player (linear / smoothstep)
+    rig.rs         Skeleton, skinning (CPU + SkinnedMesh)
+    particles.rs   CPU particle emitter
+    physics.rs     Rigid bodies, gravity, AABB collision
+    renderer.rs    wgpu renderer: PBR, culling, wireframe, particles, skinning
+    camera.rs      Orbit camera
+
+  editor/        egui + winit editor binary
+    main.rs        App state, panels, shortcuts, play mode
+    gizmo.rs       Translate/rotate/scale gizmo + snap
+    material_graph.rs  Node graph (PBR + texture)
+    uv_editor.rs   UV layout viewer
+    timeline.rs    Animation timeline
+    profiler.rs    FPS / draw-call graph
+    rig_panel.rs   Bone hierarchy
+    world_panels.rs    Particles + physics controls
+    palette.rs     Command palette (Ctrl+K)
+    style.rs       Dark studio theme
+    toasts.rs      Toast notifications
+
+  nex-scripting/ NEX toolchain bridge (lint, run, scene parse, FFI loader)
+  native/        C++ hot paths (frustum culling, point transform)
+  scripts/       NEX project (game logic, scene generator)
+```
+
+## Data flow (frame)
+
+1. `editor` polls input, updates camera, particles, physics, animation.
+2. `renderer.draw_scene` builds globals + per-object uniforms, frustum-culls,
+   draws opaque meshes, wireframe overlay, particles, and (optionally) skinned
+   meshes.
+3. egui tessellates panels and overlays the viewport.
+4. `editor` presents the swapchain.
+
+## Rendering features
+
+- Cook-Torrance PBR (GGX) + hemispheric ambient, emission, AO.
+- Frustum culling via C++ hot path (`native`) with Rust fallback.
+- Wireframe overlay (unique edge list, depth-tested).
+- Particle billboards (unlit, alpha-blended).
+- GPU skinning (4-joint, bone uniform buffer).
+
+## Scripting (NEX)
+
+- `nex lint` / `nex check` diagnostics with hot-reload polling.
+- `nex run` play mode (child process).
+- `nex build --emit sharedlib` → `nex_main` FFI entry point, loaded in-process
+  via `nex_scripting::NexLibrary`.
+
+## Testing
+
+- 65 unit tests across engine and scripting.
+- Headless smoke mode: `nex-editor --smoke N [--asset file.gltf]` renders N
+  frames and prints stats (CI-friendly, no window).

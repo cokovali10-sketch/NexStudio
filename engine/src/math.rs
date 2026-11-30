@@ -140,7 +140,8 @@ pub fn mat_mul(a: Mat4, b: Mat4) -> Mat4 {
     let mut out = [[0.0f32; 4]; 4];
     for (c, out_col) in out.iter_mut().enumerate() {
         for r in 0..4 {
-            out_col[r] = a[0][r] * b[c][0] + a[1][r] * b[c][1] + a[2][r] * b[c][2] + a[3][r] * b[c][3];
+            out_col[r] =
+                a[0][r] * b[c][0] + a[1][r] * b[c][1] + a[2][r] * b[c][2] + a[3][r] * b[c][3];
         }
     }
     out
@@ -331,47 +332,17 @@ pub fn frustum_planes(view_proj: Mat4) -> [[f32; 4]; 6] {
 
     let raw: [[f32; 4]; 6] = [
         // left   = r3 + r0
-        [
-            r3[0] + r0[0],
-            r3[1] + r0[1],
-            r3[2] + r0[2],
-            r3[3] + r0[3],
-        ],
+        [r3[0] + r0[0], r3[1] + r0[1], r3[2] + r0[2], r3[3] + r0[3]],
         // right  = r3 - r0
-        [
-            r3[0] - r0[0],
-            r3[1] - r0[1],
-            r3[2] - r0[2],
-            r3[3] - r0[3],
-        ],
+        [r3[0] - r0[0], r3[1] - r0[1], r3[2] - r0[2], r3[3] - r0[3]],
         // bottom = r3 + r1
-        [
-            r3[0] + r1[0],
-            r3[1] + r1[1],
-            r3[2] + r1[2],
-            r3[3] + r1[3],
-        ],
+        [r3[0] + r1[0], r3[1] + r1[1], r3[2] + r1[2], r3[3] + r1[3]],
         // top    = r3 - r1
-        [
-            r3[0] - r1[0],
-            r3[1] - r1[1],
-            r3[2] - r1[2],
-            r3[3] - r1[3],
-        ],
+        [r3[0] - r1[0], r3[1] - r1[1], r3[2] - r1[2], r3[3] - r1[3]],
         // near   = r3 + r2
-        [
-            r3[0] + r2[0],
-            r3[1] + r2[1],
-            r3[2] + r2[2],
-            r3[3] + r2[3],
-        ],
+        [r3[0] + r2[0], r3[1] + r2[1], r3[2] + r2[2], r3[3] + r2[3]],
         // far    = r3 - r2
-        [
-            r3[0] - r2[0],
-            r3[1] - r2[1],
-            r3[2] - r2[2],
-            r3[3] - r2[3],
-        ],
+        [r3[0] - r2[0], r3[1] - r2[1], r3[2] - r2[2], r3[3] - r2[3]],
     ];
 
     let mut out = [[0.0f32; 4]; 6];
@@ -453,9 +424,9 @@ mod tests {
         // A point far behind the camera is outside the frustum: it must fail
         // at least one plane (i.e. NOT be inside all six).
         let behind = Vec3::new(0.0, 0.0, 10.0);
-        let inside_all = planes.iter().all(|pl| {
-            pl[0] * behind.x + pl[1] * behind.y + pl[2] * behind.z + pl[3] >= 0.0
-        });
+        let inside_all = planes
+            .iter()
+            .all(|pl| pl[0] * behind.x + pl[1] * behind.y + pl[2] * behind.z + pl[3] >= 0.0);
         assert!(!inside_all, "behind-camera point should be culled");
     }
 }

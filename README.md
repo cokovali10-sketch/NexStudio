@@ -1,9 +1,16 @@
 # Nex Studio
 
+[![CI](https://github.com/cokovali10-sketch/NexStudio/actions/workflows/ci.yml/badge.svg)](https://github.com/cokovali10-sketch/NexStudio/actions)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
+[![Rust](https://img.shields.io/badge/rust-2024-orange.svg)](Cargo.toml)
+
 A game development studio written in Rust, with **NEX** as the scripting language,
 C++ for performance-critical paths, and a modern UI. Phase 1 ships a working
 editor: a real 3D viewport, scene graph, transform gizmo, project files and
 NEX-powered diagnostics.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the crate layout and data
+flow, and [CONTRIBUTING.md](CONTRIBUTING.md) for development workflow.
 
 ## Vision
 

@@ -5,8 +5,8 @@
 //! for the editor's "edit primitive" mode. A full half-edge structure lands
 //! when arbitrary mesh editing arrives.
 
-use crate::mesh::{MeshData, Vertex};
 use crate::math::Vec3;
+use crate::mesh::{MeshData, Vertex};
 
 /// A triangle face as three vertex indices (CCW when viewed from outside).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,7 +28,9 @@ impl EditableMesh {
             faces: data
                 .indices
                 .chunks_exact(3)
-                .map(|c| Face { v: [c[0], c[1], c[2]] })
+                .map(|c| Face {
+                    v: [c[0], c[1], c[2]],
+                })
                 .collect(),
         }
     }

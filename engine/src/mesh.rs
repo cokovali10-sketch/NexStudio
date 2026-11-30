@@ -232,7 +232,13 @@ mod tests {
         // Each edge appears exactly once.
         let mut pairs: Vec<(u32, u32)> = edges
             .chunks_exact(2)
-            .map(|c| if c[0] < c[1] { (c[0], c[1]) } else { (c[1], c[0]) })
+            .map(|c| {
+                if c[0] < c[1] {
+                    (c[0], c[1])
+                } else {
+                    (c[1], c[0])
+                }
+            })
             .collect();
         pairs.sort();
         pairs.dedup();
