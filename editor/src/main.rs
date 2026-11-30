@@ -64,6 +64,7 @@ struct App {
     show_timeline: bool,
     show_profiler: bool,
     profiler: profiler::ProfilerHistory,
+    particles: nex_engine::ParticleSystem,
     anim_clip: nex_engine::AnimationClip,
     anim_state: nex_engine::AnimationState,
     material_graph: material_graph::MaterialGraph,
@@ -114,6 +115,7 @@ impl App {
             show_timeline: false,
             show_profiler: false,
             profiler: profiler::ProfilerHistory::default(),
+            particles: nex_engine::ParticleSystem::new(nex_engine::Emitter::default()),
             anim_clip: nex_engine::AnimationClip::new("New Clip"),
             anim_state: nex_engine::AnimationState::default(),
             material_graph: material_graph::MaterialGraph::default(),
@@ -1461,7 +1463,8 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
         self.script_poll += dt;
         self.poll_script(false);
 
-        // --- Animation playback -------------------------------------------
+        // --- Particles + animation ----------------------------------------
+        self.particles.update(dt);
         if self.anim_state.playing {
             if self.anim_state.advance(dt) {
                 if let Some(t) = self.anim_state.sample() {
@@ -1555,7 +1558,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
             width: renderer.config.width as f32,
             height: renderer.config.height as f32,
         });
-        renderer.draw_scene(&mut encoder, &view, &self.scene, &self.camera, vp_rect);
+        renderer.draw_scene(&mut encoder, &view, &self.scene, &self.camera, vp_rect, &self.particles.particles);
 
         let clipped_primitives = self
             .egui_ctx

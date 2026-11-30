@@ -49,6 +49,17 @@ impl Camera {
         mat_look_at(self.position(), self.target, Vec3::Y)
     }
 
+    /// Camera right vector in world space.
+    pub fn right(&self) -> Vec3 {
+        let yaw = self.yaw.to_radians();
+        Vec3::new(yaw.cos(), 0.0, -yaw.sin())
+    }
+
+    /// Camera up vector in world space.
+    pub fn up(&self) -> Vec3 {
+        Vec3::Y
+    }
+
     pub fn projection(&self, aspect: f32) -> Mat4 {
         mat_perspective(
             self.fov_deg.to_radians(),

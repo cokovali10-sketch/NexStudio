@@ -224,6 +224,9 @@ pub struct Renderer {
     scene_pipeline: wgpu::RenderPipeline,
     line_pipeline: wgpu::RenderPipeline,
     wireframe_pipeline: wgpu::RenderPipeline,
+    particle_pipeline: wgpu::RenderPipeline,
+    particle_buffer: wgpu::Buffer,
+    particle_capacity: u32,
 
     meshes: HashMap<MeshKey, GpuMesh>,
     grid_buffer: wgpu::Buffer,
@@ -528,6 +531,76 @@ impl Renderer {
             cache: None,
         });
 
+        // --- Particle pipeline (unlit camera-facing quads) -------------------
+        let particle_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("particle shader"),
+            source: wgpu::ShaderSource::Wgsl(
+                r#"
+struct Globals { view_proj: mat4x4<f32>, camera: vec4<f32>, light: vec4<f32>, sky: vec4<f32>, ground: vec4<f32> };
+@group(0) @binding(0) var<uniform> g: Globals;
+struct VOut { @builtin(position) clip: vec4<f32>, @location(0) color: vec4<f32> };
+@vertex fn vs_main(@location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VOut {
+    var o: VOut;
+    o.clip = g.view_proj * vec4<f32>(pos, 1.0);
+    o.color = color;
+    return o;
+}
+@fragment fn fs_main(in: VOut) -> @location(0) vec4<f32> { return in.color; }
+"#
+                .into(),
+            ),
+        });
+        let particle_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("particle layout"),
+            bind_group_layouts: &[&globals_layout],
+            push_constant_ranges: &[],
+        });
+        let particle_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("particle pipeline"),
+            layout: Some(&particle_layout),
+            vertex: wgpu::VertexState {
+                module: &particle_shader,
+                entry_point: "vs_main",
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: 7 * 4,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x4],
+                }],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &particle_shader,
+                entry_point: "fs_main",
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: depth_format,
+                depth_write_enabled: false,
+                depth_compare: wgpu::CompareFunction::LessEqual,
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+        let particle_capacity = 4096;
+        let particle_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("particle buffer"),
+            size: (particle_capacity as u64) * 7 * 4 * 6,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
         let mut meshes = HashMap::new();
         meshes.insert(
             MeshKey::Primitive(Primitive::Cube),
@@ -571,6 +644,9 @@ impl Renderer {
             scene_pipeline,
             line_pipeline,
             wireframe_pipeline,
+            particle_pipeline,
+            particle_buffer,
+            particle_capacity,
             meshes,
             grid_buffer,
             grid_vertices: grid.len() as u32,
@@ -621,6 +697,7 @@ impl Renderer {
         scene: &Scene,
         camera: &Camera,
         rect: ViewportRect,
+        particles: &[crate::particles::Particle],
     ) {
         self.stats = RenderStats::default();
         if !rect.is_valid() {
@@ -841,6 +918,44 @@ impl Renderer {
                 pass.set_bind_group(1, &self.object_bind_group, &[offset]);
                 pass.set_vertex_buffer(0, gpu.edge_buffer.slice(..));
                 pass.draw(0..gpu.edge_count, 0..1);
+                self.stats.draw_calls += 1;
+            }
+        }
+
+        // --- Particles -------------------------------------------------------
+        if !particles.is_empty() {
+            let cam = camera.position();
+            let right = camera.right();
+            let up = camera.up();
+            let mut verts: Vec<[f32; 7]> = Vec::with_capacity(particles.len() * 6);
+            for p in particles.iter().take(self.particle_capacity as usize) {
+                let c = crate::particles::ParticleSystem::particle_color_alpha(p);
+                let s = p.size;
+                let p0 = p.position;
+                let corners = [
+                    p0 - right * s - up * s,
+                    p0 + right * s - up * s,
+                    p0 + right * s + up * s,
+                    p0 - right * s - up * s,
+                    p0 + right * s + up * s,
+                    p0 - right * s + up * s,
+                ];
+                for corner in corners {
+                    verts.push([
+                        corner.x, corner.y, corner.z, c[0], c[1], c[2], c[3],
+                    ]);
+                }
+            }
+            if !verts.is_empty() {
+                self.queue.write_buffer(
+                    &self.particle_buffer,
+                    0,
+                    bytemuck::cast_slice(&verts),
+                );
+                pass.set_pipeline(&self.particle_pipeline);
+                pass.set_bind_group(0, &self.globals_bind_group, &[]);
+                pass.set_vertex_buffer(0, self.particle_buffer.slice(..));
+                pass.draw(0..verts.len() as u32, 0..1);
                 self.stats.draw_calls += 1;
             }
         }
