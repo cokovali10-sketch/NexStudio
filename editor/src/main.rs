@@ -9,6 +9,7 @@ mod profiler;
 mod rig_panel;
 mod timeline;
 mod uv_editor;
+mod world_panels;
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -65,6 +66,9 @@ struct App {
     show_profiler: bool,
     profiler: profiler::ProfilerHistory,
     particles: nex_engine::ParticleSystem,
+    physics: nex_engine::PhysicsWorld,
+    show_particles: bool,
+    show_physics: bool,
     anim_clip: nex_engine::AnimationClip,
     anim_state: nex_engine::AnimationState,
     material_graph: material_graph::MaterialGraph,
@@ -116,6 +120,9 @@ impl App {
             show_profiler: false,
             profiler: profiler::ProfilerHistory::default(),
             particles: nex_engine::ParticleSystem::new(nex_engine::Emitter::default()),
+            physics: nex_engine::PhysicsWorld::new(),
+            show_particles: false,
+            show_physics: false,
             anim_clip: nex_engine::AnimationClip::new("New Clip"),
             anim_state: nex_engine::AnimationState::default(),
             material_graph: material_graph::MaterialGraph::default(),
@@ -532,6 +539,8 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 ui.checkbox(&mut self.show_uv, "UV editor");
                 ui.checkbox(&mut self.show_timeline, "Timeline");
                 ui.checkbox(&mut self.show_profiler, "Profiler");
+                ui.checkbox(&mut self.show_particles, "Particles");
+                ui.checkbox(&mut self.show_physics, "Physics");
             });
             ui.menu_button("Gizmo", |ui| {
                 for mode in [
@@ -1080,6 +1089,34 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
         }
     }
 
+    fn ui_particles(&mut self, ctx: &Context) {
+        if !self.show_particles {
+            return;
+        }
+        let mut open = self.show_particles;
+        egui::Window::new("Particles")
+            .open(&mut open)
+            .default_width(300.0)
+            .show(ctx, |ui| {
+                world_panels::draw_particles(ui, &mut self.particles);
+            });
+        self.show_particles = open;
+    }
+
+    fn ui_physics(&mut self, ctx: &Context) {
+        if !self.show_physics {
+            return;
+        }
+        let mut open = self.show_physics;
+        egui::Window::new("Physics")
+            .open(&mut open)
+            .default_width(320.0)
+            .show(ctx, |ui| {
+                world_panels::draw_physics(ui, &mut self.physics);
+            });
+        self.show_physics = open;
+    }
+
     fn ui_profiler(&mut self, ctx: &Context) {
         if !self.show_profiler {
             return;
@@ -1465,6 +1502,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
 
         // --- Particles + animation ----------------------------------------
         self.particles.update(dt);
+        self.physics.step(dt);
         if self.anim_state.playing {
             if self.anim_state.advance(dt) {
                 if let Some(t) = self.anim_state.sample() {
@@ -1511,6 +1549,8 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
             self.ui_uv_editor(ctx);
             self.ui_timeline(ctx);
             self.ui_profiler(ctx);
+            self.ui_particles(ctx);
+            self.ui_physics(ctx);
         });
 
         let changed = self
