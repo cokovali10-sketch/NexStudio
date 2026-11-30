@@ -64,12 +64,16 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
   checker grid with triangle overlay and vertex dots (primitives, glTF, edited).
 - **Profiler** — `View > Profiler` shows an FPS line graph plus draw/triangle/
   culled history over the last 120 frames.
+- **Particles** — `View > Particles`: a CPU emitter (rate/speed/spread/gravity/
+  life/size/color) rendered as unlit camera-facing billboards.
+- **Physics** — `View > Physics`: rigid bodies with gravity, ground + static
+  AABB collision, restitution; add falling bodies and ground boxes live.
 - **Smoke mode** — `nex-editor --smoke 60 --asset assets/test_cube.gltf` renders
   a fixed number of frames, prints render stats and exits (CI-friendly).
-- **Tests** — 56 unit tests over math, meshes, editable mesh ops, glTF
+- **Tests** — 64 unit tests over math, meshes, editable mesh ops, glTF
   import/export round-trip, scene serialization, PBR world state, gizmo picking,
-  frustum planes, native culling/transform, animation, rigging/skinning and NEX
-  scene parsing.
+  frustum planes, native culling/transform, animation, rigging/skinning,
+  particles, physics and NEX scene parsing.
 
 ## Controls
 
