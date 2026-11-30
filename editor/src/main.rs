@@ -7,6 +7,7 @@ mod gizmo;
 mod material_graph;
 mod profiler;
 mod rig_panel;
+mod style;
 mod timeline;
 mod uv_editor;
 mod world_panels;
@@ -148,6 +149,7 @@ impl App {
             frames: 0,
             playing: false,
         };
+        style::apply(&app.egui_ctx);
         app.log(Level::Info, "Nex Studio 0.1.0 — Phase 1 (editor shell)");
         app.nex_version = nex_scripting::nex_version();
         match &app.nex_version {
