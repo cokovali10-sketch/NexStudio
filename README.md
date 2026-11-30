@@ -48,8 +48,10 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
   `.gltf` (embedded base64 buffer); round-trip export→import is unit-tested.
 - **NEX diagnostics** — `nex lint` on `scripts/main.nex` with hot-reload polling,
   console output, AI context panel (copy diagnostics for the AI layer).
-- **Play mode** — `Ctrl+P` runs the NEX project (`scripts/`, `nex run`), streams
-  output into the console.
+- **Play mode** — `Ctrl+P` runs the NEX project (`nex run`), streams output.
+- **NEX FFI** — `nex build --emit sharedlib` produces a `.dll`/`.so`/`.dylib`
+  exporting `nex_main`; `nex_scripting::NexLibrary` loads it in-process and
+  resolves the entry point (tested against the NEX hello example).
 - **Import NEX scene** — `File > Import NEX scene` runs the script, parses
   `NEXSCENE <name> <kind> <x> <y> <z>` lines and adds them as entities. The
   bundled `scripts/src/main.nex` generates Hero/Ball/Ground.
@@ -70,10 +72,10 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
   AABB collision, restitution; add falling bodies and ground boxes live.
 - **Smoke mode** — `nex-editor --smoke 60 --asset assets/test_cube.gltf` renders
   a fixed number of frames, prints render stats and exits (CI-friendly).
-- **Tests** — 64 unit tests over math, meshes, editable mesh ops, glTF
+- **Tests** — 65 unit tests over math, meshes, editable mesh ops, glTF
   import/export round-trip, scene serialization, PBR world state, gizmo picking,
-  frustum planes, native culling/transform, animation, rigging/skinning,
-  particles, physics and NEX scene parsing.
+  frustum planes, native culling/transform, animation, rigging/skinning (CPU +
+  GPU), particles, physics, NEX scene parsing and NEX FFI loading.
 
 ## Controls
 
