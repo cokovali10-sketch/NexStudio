@@ -141,6 +141,41 @@ pub struct NexSceneEntity {
     pub z: f32,
 }
 
+/// A loaded NEX shared library exposing the `nex_main` FFI entry point.
+///
+/// This is the in-process FFI bridge: NEX is compiled with
+/// `nex build --emit sharedlib`, producing a `.dll`/`.so`/`.dylib` that exports
+/// `nex_main(argc, argv)`. The editor can load it and call into NEX-compiled
+/// code without spawning a child process.
+pub struct NexLibrary {
+    lib: libloading::Library,
+}
+
+type NexMain = unsafe extern "C" fn(i32, *const *const u8) -> i32;
+
+impl NexLibrary {
+    /// Load a NEX shared library from `path`.
+    ///
+    /// # Safety
+    /// The caller must ensure `path` points to a valid NEX shared library built
+    /// with `--emit sharedlib` (exporting `nex_main`).
+    pub unsafe fn load(path: &Path) -> Result<Self, String> {
+        let lib = libloading::Library::new(path)
+            .map_err(|e| format!("failed to load NEX library: {e}"))?;
+        Ok(Self { lib })
+    }
+
+    /// Resolve the `nex_main` symbol. Returns `None` if not exported.
+    pub fn nex_main(&self) -> Option<NexMain> {
+        unsafe {
+            self.lib
+                .get::<NexMain>(b"nex_main\0")
+                .ok()
+                .map(|s| *s)
+        }
+    }
+}
+
 /// Parse `NEXSCENE <name> <kind> <x> <y> <z>` lines from script output.
 pub fn parse_scene_output(output: &str) -> Vec<NexSceneEntity> {
     let mut out = Vec::new();
@@ -230,5 +265,26 @@ mod tests {
     #[test]
     fn ignores_non_nexscene() {
         assert!(parse_scene_output("hello\nworld").is_empty());
+    }
+
+    #[test]
+    fn loads_nex_shared_library_if_present() {
+        // The NEX hello example built with `--emit sharedlib`.
+        let dll = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("NEXproject")
+            .join("NEX")
+            .join("examples")
+            .join("hello")
+            .join("build")
+            .join("debug")
+            .join("main.dll");
+        if !dll.exists() {
+            // Not built yet — skip (the FFI path is exercised manually).
+            return;
+        }
+        let lib = unsafe { NexLibrary::load(&dll) }.expect("load dll");
+        assert!(lib.nex_main().is_some(), "nex_main symbol exported");
     }
 }
