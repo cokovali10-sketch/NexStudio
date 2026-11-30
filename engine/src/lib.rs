@@ -20,5 +20,5 @@ pub use math::{Mat4, Vec3};
 pub use particles::{Emitter, Particle, ParticleSystem};
 pub use physics::{Collider, PhysicsWorld, RigidBody};
 pub use renderer::{MeshKey, RenderStats, Renderer, ViewportRect};
-pub use rig::{skin_mesh, Bone, Skeleton, SkinVertex};
+pub use rig::{skin_mesh, Bone, Skeleton, SkinVertex, SkinnedMesh};
 pub use scene::{AssetRef, Entity, MeshSource, Primitive, Scene, Transform, World};

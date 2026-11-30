@@ -69,6 +69,8 @@ struct App {
     physics: nex_engine::PhysicsWorld,
     show_particles: bool,
     show_physics: bool,
+    skinned_demo: Option<(nex_engine::SkinnedMesh, nex_engine::Skeleton)>,
+    show_skinned: bool,
     anim_clip: nex_engine::AnimationClip,
     anim_state: nex_engine::AnimationState,
     material_graph: material_graph::MaterialGraph,
@@ -123,6 +125,8 @@ impl App {
             physics: nex_engine::PhysicsWorld::new(),
             show_particles: false,
             show_physics: false,
+            skinned_demo: None,
+            show_skinned: false,
             anim_clip: nex_engine::AnimationClip::new("New Clip"),
             anim_state: nex_engine::AnimationState::default(),
             material_graph: material_graph::MaterialGraph::default(),
@@ -541,6 +545,10 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 ui.checkbox(&mut self.show_profiler, "Profiler");
                 ui.checkbox(&mut self.show_particles, "Particles");
                 ui.checkbox(&mut self.show_physics, "Physics");
+                if ui.button("Add skinned demo").clicked() {
+                    self.skinned_demo = Some(nex_engine::SkinnedMesh::demo_cube());
+                    self.show_skinned = true;
+                }
             });
             ui.menu_button("Gizmo", |ui| {
                 for mode in [
@@ -1599,6 +1607,11 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
             height: renderer.config.height as f32,
         });
         renderer.draw_scene(&mut encoder, &view, &self.scene, &self.camera, vp_rect, &self.particles.particles);
+        if self.show_skinned {
+            if let Some((mesh, skel)) = &self.skinned_demo {
+                renderer.draw_skinned(&mut encoder, &view, &self.camera, vp_rect, mesh, skel);
+            }
+        }
 
         let clipped_primitives = self
             .egui_ctx

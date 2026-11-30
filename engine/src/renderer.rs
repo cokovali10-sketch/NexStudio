@@ -626,7 +626,7 @@ struct VIn {
 };
 struct VOut { @builtin(position) clip: vec4<f32>, @location(0) nrm: vec3<f32>, @location(1) color: vec3<f32> };
 @vertex fn vs_main(in: VIn) -> VOut {
-    var skin = mat4x4<f32>(0.0);
+    var skin = mat4x4<f32>(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0));
     var pos = vec4<f32>(in.pos, 1.0);
     var nrm = vec4<f32>(in.nrm, 0.0);
     for (var i = 0u; i < 4u; i++) {
