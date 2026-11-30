@@ -27,6 +27,10 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
 
 ## What works today (Phase 1)
 
+- **Studio UX** — custom dark theme, top toolbar (New/Open/Save/Play/Wireframe/
+  Add/Export), bottom status bar (live fps/draws/tris/particles/bodies + dirty
+  indicator), toast notifications, command palette (`Ctrl+K`, 30 commands with
+  fuzzy search + keyboard navigation).
 - **3D viewport** — GGX specular + hemispheric ambient PBR shading with
   emission and AO, primitives (cube, sphere, plane), imported glTF meshes, ground
   grid, depth buffer, per-object uniforms, HUD with FPS/draw calls/triangles/
@@ -91,6 +95,7 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
 | `Del` | Delete selection |
 | `Ctrl+S` / `Ctrl+Z` / `Ctrl+Y` | Save / undo / redo |
 | `Ctrl+P` | Play / stop NEX script |
+| `Ctrl+K` | Command palette |
 | `Z` | Toggle wireframe overlay |
 | `Home` | Frame all (camera frames whole scene) |
 | `Ctrl` (drag) | Snap gizmo drag to 0.25 grid |
