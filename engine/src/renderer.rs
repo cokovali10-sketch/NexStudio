@@ -227,6 +227,13 @@ pub struct Renderer {
     particle_pipeline: wgpu::RenderPipeline,
     particle_buffer: wgpu::Buffer,
     particle_capacity: u32,
+    skin_pipeline: wgpu::RenderPipeline,
+    bone_buffer: wgpu::Buffer,
+    skin_bind_group: wgpu::BindGroup,
+    skin_vertex_buffer: wgpu::Buffer,
+    skin_index_buffer: wgpu::Buffer,
+    skin_index_count: u32,
+    skin_capacity: u32,
 
     meshes: HashMap<MeshKey, GpuMesh>,
     grid_buffer: wgpu::Buffer,
@@ -536,7 +543,7 @@ impl Renderer {
             label: Some("particle shader"),
             source: wgpu::ShaderSource::Wgsl(
                 r#"
-struct Globals { view_proj: mat4x4<f32>, camera: vec4<f32>, light: vec4<f32>, sky: vec4<f32>, ground: vec4<f32> };
+struct Globals { view_proj: mat4x4<f32>, camera_pos: vec4<f32>, light_dir: vec4<f32>, light_color: vec4<f32>, ambient_sky: vec4<f32>, ambient_ground: vec4<f32> };
 @group(0) @binding(0) var<uniform> g: Globals;
 struct VOut { @builtin(position) clip: vec4<f32>, @location(0) color: vec4<f32> };
 @vertex fn vs_main(@location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VOut {
@@ -601,6 +608,143 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) color: vec4<f32> 
             mapped_at_creation: false,
         });
 
+        // --- GPU skinning pipeline -------------------------------------------
+        let skin_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("skin shader"),
+            source: wgpu::ShaderSource::Wgsl(
+                r#"
+struct Globals { view_proj: mat4x4<f32>, camera_pos: vec4<f32>, light_dir: vec4<f32>, light_color: vec4<f32>, ambient_sky: vec4<f32>, ambient_ground: vec4<f32> };
+@group(0) @binding(0) var<uniform> g: Globals;
+@group(1) @binding(0) var<uniform> bones: array<mat4x4<f32>, 64>;
+struct VIn {
+    @location(0) pos: vec3<f32>,
+    @location(1) nrm: vec3<f32>,
+    @location(2) color: vec3<f32>,
+    @location(3) uv: vec2<f32>,
+    @location(4) joints: vec4<u32>,
+    @location(5) weights: vec4<f32>,
+};
+struct VOut { @builtin(position) clip: vec4<f32>, @location(0) nrm: vec3<f32>, @location(1) color: vec3<f32> };
+@vertex fn vs_main(in: VIn) -> VOut {
+    var skin = mat4x4<f32>(0.0);
+    var pos = vec4<f32>(in.pos, 1.0);
+    var nrm = vec4<f32>(in.nrm, 0.0);
+    for (var i = 0u; i < 4u; i++) {
+        let w = in.weights[i];
+        if (w > 0.0) {
+            let m = bones[in.joints[i]];
+            skin = skin + m * w;
+        }
+    }
+    var o: VOut;
+    let sp = skin * pos;
+    o.clip = g.view_proj * sp;
+    o.nrm = normalize((skin * nrm).xyz);
+    o.color = in.color;
+    return o;
+}
+@fragment fn fs_main(in: VOut) -> @location(0) vec4<f32> {
+    let n = normalize(in.nrm);
+    let l = normalize(g.light_dir.xyz);
+    let d = max(dot(n, l), 0.0);
+    let amb = mix(g.ambient_ground.rgb, g.ambient_sky.rgb, n.y * 0.5 + 0.5);
+    return vec4<f32>(in.color * (amb + g.light_color.rgb * d * g.light_color.w), 1.0);
+}
+"#
+                .into(),
+            ),
+        });
+        let skin_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("skin layout"),
+            entries: &[wgpu::BindGroupLayoutEntry {
+                binding: 0,
+                visibility: wgpu::ShaderStages::VERTEX,
+                ty: wgpu::BindingType::Buffer {
+                    ty: wgpu::BufferBindingType::Uniform,
+                    has_dynamic_offset: false,
+                    min_binding_size: None,
+                },
+                count: None,
+            }],
+        });
+        let bone_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("bone buffer"),
+            size: 64 * 64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let skin_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("skin bind group"),
+            layout: &skin_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: bone_buffer.as_entire_binding(),
+            }],
+        });
+        let skin_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("skin pipeline layout"),
+            bind_group_layouts: &[&globals_layout, &skin_layout],
+            push_constant_ranges: &[],
+        });
+        let skin_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("skin pipeline"),
+            layout: Some(&skin_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &skin_shader,
+                entry_point: "vs_main",
+                buffers: &[wgpu::VertexBufferLayout {
+                    array_stride: 11 * 4 + 16 + 16,
+                    step_mode: wgpu::VertexStepMode::Vertex,
+                    attributes: &wgpu::vertex_attr_array![
+                        0 => Float32x3,
+                        1 => Float32x3,
+                        2 => Float32x3,
+                        3 => Float32x2,
+                        4 => Uint32x4,
+                        5 => Float32x4
+                    ],
+                }],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &skin_shader,
+                entry_point: "fs_main",
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: depth_format,
+                depth_write_enabled: true,
+                depth_compare: wgpu::CompareFunction::Less,
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+        let skin_capacity = 4096;
+        let skin_vertex_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("skin vertex buffer"),
+            size: (skin_capacity as u64) * (11 * 4 + 16 + 16),
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let skin_index_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("skin index buffer"),
+            size: (skin_capacity as u64) * 4,
+            usage: wgpu::BufferUsages::INDEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
         let mut meshes = HashMap::new();
         meshes.insert(
             MeshKey::Primitive(Primitive::Cube),
@@ -647,6 +791,13 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) color: vec4<f32> 
             particle_pipeline,
             particle_buffer,
             particle_capacity,
+            skin_pipeline,
+            bone_buffer,
+            skin_bind_group,
+            skin_vertex_buffer,
+            skin_index_buffer,
+            skin_index_count: 0,
+            skin_capacity,
             meshes,
             grid_buffer,
             grid_vertices: grid.len() as u32,
@@ -960,6 +1111,121 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) color: vec4<f32> 
             }
         }
     }
+
+    /// Upload and draw a skinned mesh with GPU skinning.
+    pub fn draw_skinned(
+        &mut self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        camera: &Camera,
+        rect: ViewportRect,
+        skinned: &crate::rig::SkinnedMesh,
+        skeleton: &crate::rig::Skeleton,
+    ) {
+        if !rect.is_valid() {
+            return;
+        }
+        self.ensure_depth();
+
+        let aspect = rect.aspect();
+        let view_proj = crate::math::mat_mul(camera.projection(aspect), camera.view());
+        let cp = camera.position();
+        let globals = Globals {
+            view_proj,
+            camera_pos: [cp.x, cp.y, cp.z, 1.0],
+            light_dir: [-0.4, -0.5, -0.6, 0.0],
+            light_color: [1.0, 0.95, 0.85, 1.0],
+            ambient_sky: [0.5, 0.6, 0.8, 1.0],
+            ambient_ground: [0.2, 0.2, 0.25, 1.0],
+        };
+        self.queue
+            .write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
+
+        // Bone matrices.
+        let mats = skeleton.skinning_matrices();
+        let mut bone_data = [[0.0f32; 4]; 64 * 4];
+        for (i, m) in mats.iter().take(64).enumerate() {
+            for c in 0..4 {
+                for r in 0..4 {
+                    bone_data[i * 4 + c][r] = m[c][r];
+                }
+            }
+        }
+        self.queue
+            .write_buffer(&self.bone_buffer, 0, bytemuck::cast_slice(&bone_data));
+
+        // Interleave vertices.
+        let verts: Vec<SkinnedVertex> = skinned
+            .mesh
+            .vertices
+            .iter()
+            .zip(skinned.skin.iter())
+            .map(|(v, s)| SkinnedVertex {
+                pos: v.position,
+                nrm: v.normal,
+                color: v.color,
+                uv: v.uv,
+                joints: s.joints.map(|j| j as u32),
+                weights: s.weights,
+            })
+            .collect();
+        if verts.is_empty() || skinned.mesh.indices.is_empty() {
+            return;
+        }
+        self.queue.write_buffer(
+            &self.skin_vertex_buffer,
+            0,
+            bytemuck::cast_slice(&verts),
+        );
+        self.queue.write_buffer(
+            &self.skin_index_buffer,
+            0,
+            bytemuck::cast_slice(&skinned.mesh.indices),
+        );
+        self.skin_index_count = skinned.mesh.indices.len() as u32;
+
+        let depth = self.depth_view.as_ref().unwrap();
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("skin pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+        pass.set_pipeline(&self.skin_pipeline);
+        pass.set_bind_group(0, &self.globals_bind_group, &[]);
+        pass.set_bind_group(1, &self.skin_bind_group, &[]);
+        pass.set_vertex_buffer(0, self.skin_vertex_buffer.slice(..));
+        pass.set_index_buffer(self.skin_index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+        pass.draw_indexed(0..self.skin_index_count, 0, 0..1);
+        self.stats.draw_calls += 1;
+        self.stats.triangles += self.skin_index_count / 3;
+    }
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct SkinnedVertex {
+    pos: [f32; 3],
+    nrm: [f32; 3],
+    color: [f32; 3],
+    uv: [f32; 2],
+    joints: [u32; 4],
+    weights: [f32; 4],
 }
 
 fn upload_mesh(device: &wgpu::Device, data: &MeshData) -> GpuMesh {

@@ -90,10 +90,59 @@ pub struct SkinVertex {
     pub weights: [f32; 4],
 }
 
+/// A mesh + skin binding, ready for GPU skinning.
+#[derive(Clone, Debug, Default)]
+pub struct SkinnedMesh {
+    pub mesh: crate::mesh::MeshData,
+    pub skin: Vec<SkinVertex>,
+}
+
+impl SkinnedMesh {
+    /// A demo skinned cube: 2-bone skeleton, vertices weighted by height.
+    pub fn demo_cube() -> (Self, Skeleton) {
+        let mesh = crate::mesh::cube(0.5, [1.0; 3]);
+        let mut skin = Vec::with_capacity(mesh.vertices.len());
+        for v in &mesh.vertices {
+            // Weight lower bone (0) at bottom, upper bone (1) at top.
+            let t = (v.position[1] + 0.5).clamp(0.0, 1.0);
+            skin.push(SkinVertex {
+                joints: [0, 1, 0, 0],
+                weights: [1.0 - t, t, 0.0, 0.0],
+            });
+        }
+        let skeleton = Skeleton {
+            bones: vec![
+                Bone {
+                    name: "lower".into(),
+                    parent: None,
+                    local: Transform::default(),
+                    inverse_bind: identity(),
+                },
+                Bone {
+                    name: "upper".into(),
+                    parent: Some(0),
+                    local: Transform {
+                        position: Vec3::new(0.0, 1.0, 0.0),
+                        ..Default::default()
+                    },
+                    inverse_bind: identity(),
+                },
+            ],
+        };
+        (Self { mesh, skin }, skeleton)
+    }
+}
+
+fn identity() -> Mat4 {
+    [
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ]
+}
+
 /// CPU skinning: transform a mesh's vertices by the skeleton's skinning matrices.
-///
-/// Returns a new `MeshData` with skinned positions (normals are left as-is for
-/// the MVP; a proper normal-matrix transform lands with the GPU path).
 pub fn skin_mesh(mesh: &MeshData, skin: &[SkinVertex], skeleton: &Skeleton) -> MeshData {
     let mats = skeleton.skinning_matrices();
     let mut out = mesh.clone();
