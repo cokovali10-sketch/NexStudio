@@ -10,6 +10,7 @@ mod profiler;
 mod rig_panel;
 mod style;
 mod timeline;
+mod toasts;
 mod uv_editor;
 mod world_panels;
 
@@ -74,6 +75,7 @@ struct App {
     skinned_demo: Option<(nex_engine::SkinnedMesh, nex_engine::Skeleton)>,
     show_skinned: bool,
     palette: palette::Palette,
+    toasts: toasts::Toasts,
     anim_clip: nex_engine::AnimationClip,
     anim_state: nex_engine::AnimationState,
     material_graph: material_graph::MaterialGraph,
@@ -131,6 +133,7 @@ impl App {
             skinned_demo: None,
             show_skinned: false,
             palette: palette::Palette::default(),
+            toasts: toasts::Toasts::default(),
             anim_clip: nex_engine::AnimationClip::new("New Clip"),
             anim_state: nex_engine::AnimationState::default(),
             material_graph: material_graph::MaterialGraph::default(),
@@ -172,9 +175,15 @@ impl App {
     fn log(&mut self, level: Level, text: impl Into<String>) {
         let text = text.into();
         eprintln!("[nex-studio] {text}");
-        self.console.push(ConsoleLine { level, text });
+        self.console.push(ConsoleLine { level, text: text.clone() });
         if self.console.len() > 500 {
             self.console.drain(0..100);
+        }
+        // Mirror important messages as toasts.
+        match level {
+            Level::Error => self.toasts.error(text),
+            Level::Warn => self.toasts.warn(text),
+            Level::Info => {}
         }
     }
 
@@ -1742,6 +1751,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
             self.ui_particles(ctx);
             self.ui_physics(ctx);
             self.ui_palette(ctx);
+            self.toasts.draw(ctx);
         });
 
         let changed = self
