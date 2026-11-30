@@ -5,6 +5,7 @@
 
 mod gizmo;
 mod material_graph;
+mod palette;
 mod profiler;
 mod rig_panel;
 mod style;
@@ -72,6 +73,7 @@ struct App {
     show_physics: bool,
     skinned_demo: Option<(nex_engine::SkinnedMesh, nex_engine::Skeleton)>,
     show_skinned: bool,
+    palette: palette::Palette,
     anim_clip: nex_engine::AnimationClip,
     anim_state: nex_engine::AnimationState,
     material_graph: material_graph::MaterialGraph,
@@ -128,6 +130,7 @@ impl App {
             show_physics: false,
             skinned_demo: None,
             show_skinned: false,
+            palette: palette::Palette::default(),
             anim_clip: nex_engine::AnimationClip::new("New Clip"),
             anim_state: nex_engine::AnimationState::default(),
             material_graph: material_graph::MaterialGraph::default(),
@@ -391,6 +394,75 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 },
                 Err(e) => self.log(Level::Error, format!("Export failed: {e}")),
             }
+        }
+    }
+
+    fn execute_command(&mut self, id: &str) {
+        match id {
+            "new" => self.new_project(),
+            "open" => self.open_project(),
+            "save" => self.save_project(),
+            "export_gltf" => self.export_gltf(),
+            "import_nex" => self.import_nex_scene(),
+            "play" => self.toggle_play(),
+            "undo" => self.undo(),
+            "redo" => self.redo(),
+            "delete" => {
+                if self.scene.selected.is_some() {
+                    self.scene.remove_selected();
+                    self.invalidate_edit_meshes();
+                }
+            }
+            "duplicate" => {
+                self.scene.duplicate_selected();
+            }
+            "focus" => self.focus_selected(),
+            "frame_all" => self.frame_all(),
+            "gizmo_translate" => self.gizmo_mode = gizmo::GizmoMode::Translate,
+            "gizmo_rotate" => self.gizmo_mode = gizmo::GizmoMode::Rotate,
+            "gizmo_scale" => self.gizmo_mode = gizmo::GizmoMode::Scale,
+            "wireframe" => {
+                self.wireframe = !self.wireframe;
+                if let Some(r) = self.renderer.as_mut() {
+                    r.set_wireframe(self.wireframe);
+                }
+            }
+            "panel_hierarchy" => self.show_hierarchy = !self.show_hierarchy,
+            "panel_inspector" => self.show_inspector = !self.show_inspector,
+            "panel_assets" => self.show_assets = !self.show_assets,
+            "panel_console" => self.show_console = !self.show_console,
+            "panel_profiler" => self.show_profiler = !self.show_profiler,
+            "panel_particles" => self.show_particles = !self.show_particles,
+            "panel_physics" => self.show_physics = !self.show_physics,
+            "panel_timeline" => self.show_timeline = !self.show_timeline,
+            "panel_materials" => self.show_materials = !self.show_materials,
+            "panel_uv" => self.show_uv = !self.show_uv,
+            "add_cube" => {
+                self.scene.add(nex_engine::Entity::new(
+                    "Cube",
+                    nex_engine::scene::Primitive::Cube,
+                    Vec3::ZERO,
+                ));
+            }
+            "add_sphere" => {
+                self.scene.add(nex_engine::Entity::new(
+                    "Sphere",
+                    nex_engine::scene::Primitive::Sphere,
+                    Vec3::ZERO,
+                ));
+            }
+            "add_plane" => {
+                self.scene.add(nex_engine::Entity::new(
+                    "Plane",
+                    nex_engine::scene::Primitive::Plane,
+                    Vec3::ZERO,
+                ));
+            }
+            "add_skinned" => {
+                self.skinned_demo = Some(nex_engine::SkinnedMesh::demo_cube());
+                self.show_skinned = true;
+            }
+            _ => {}
         }
     }
 
@@ -1099,6 +1171,29 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
         }
     }
 
+    fn ui_palette(&mut self, ctx: &Context) {
+        if !self.palette.open {
+            return;
+        }
+        let commands = palette::builtin_commands();
+        let mut activated: Option<&'static str> = None;
+        egui::Window::new("palette_overlay")
+            .collapsible(false)
+            .resizable(false)
+            .title_bar(false)
+            .anchor(egui::Align2::CENTER_TOP, egui::vec2(0.0, 80.0))
+            .default_width(520.0)
+            .show(ctx, |ui| {
+                activated = palette::draw(ui, &mut self.palette, &commands);
+            });
+        if activated.is_some() {
+            self.palette.open = false;
+        }
+        if let Some(id) = activated {
+            self.execute_command(id);
+        }
+    }
+
     fn ui_particles(&mut self, ctx: &Context) {
         if !self.show_particles {
             return;
@@ -1455,6 +1550,10 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 i.key_pressed(egui::Key::Home),
             )
         });
+        let palette_key = ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::K));
+        if palette_key {
+            self.palette.toggle();
+        }
         if ctx.wants_keyboard_input() {
             return;
         }
@@ -1561,6 +1660,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
             self.ui_profiler(ctx);
             self.ui_particles(ctx);
             self.ui_physics(ctx);
+            self.ui_palette(ctx);
         });
 
         let changed = self
