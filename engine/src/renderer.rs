@@ -924,9 +924,11 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) nrm: vec3<f32>, @
             .map(|(i, e)| {
                 let c = e.transform.position;
                 let s = e.transform.scale;
-                // Bounding-sphere radius from the largest scale axis, so the
+                // Circumsphere radius from the largest scale axis, so the
                 // AABB is conservative under rotation and edited meshes.
-                let radius = s.x.abs().max(s.y.abs()).max(s.z.abs()) * 0.5;
+                // Use the full 3D length (cube half-extent * sqrt(3)) to avoid
+                // edge popping for rotated non-cubic meshes.
+                let radius = s.length() * 0.5;
                 let aabb = nex_native::Aabb::new(
                     [c.x - radius, c.y - radius, c.z - radius],
                     [c.x + radius, c.y + radius, c.z + radius],
@@ -1162,32 +1164,47 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) nrm: vec3<f32>, @
         self.queue
             .write_buffer(&self.bone_buffer, 0, bytemuck::cast_slice(&bone_data));
 
-        // Interleave vertices.
+        // Interleave vertices (default skin binding for any missing entry).
+        let default_skin = crate::rig::SkinVertex::default();
         let verts: Vec<SkinnedVertex> = skinned
             .mesh
             .vertices
             .iter()
-            .zip(skinned.skin.iter())
-            .map(|(v, s)| SkinnedVertex {
-                pos: v.position,
-                nrm: v.normal,
-                color: v.color,
-                uv: v.uv,
-                joints: s.joints.map(|j| j as u32),
-                weights: s.weights,
+            .enumerate()
+            .map(|(i, v)| {
+                let s = skinned.skin.get(i).unwrap_or(&default_skin);
+                SkinnedVertex {
+                    pos: v.position,
+                    nrm: v.normal,
+                    color: v.color,
+                    uv: v.uv,
+                    joints: s.joints.map(|j| j as u32),
+                    weights: s.weights,
+                }
             })
+            .take(self.skin_capacity as usize)
             .collect();
         if verts.is_empty() || skinned.mesh.indices.is_empty() {
             return;
         }
-        self.queue
-            .write_buffer(&self.skin_vertex_buffer, 0, bytemuck::cast_slice(&verts));
+        let indices: Vec<u32> = skinned
+            .mesh
+            .indices
+            .iter()
+            .copied()
+            .take(self.skin_capacity as usize)
+            .collect();
+        self.queue.write_buffer(
+            &self.skin_vertex_buffer,
+            0,
+            bytemuck::cast_slice(&verts),
+        );
         self.queue.write_buffer(
             &self.skin_index_buffer,
             0,
-            bytemuck::cast_slice(&skinned.mesh.indices),
+            bytemuck::cast_slice(&indices),
         );
-        self.skin_index_count = skinned.mesh.indices.len() as u32;
+        self.skin_index_count = indices.len() as u32;
 
         let depth = self.depth_view.as_ref().unwrap();
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

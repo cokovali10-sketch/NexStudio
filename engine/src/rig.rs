@@ -125,7 +125,8 @@ impl SkinnedMesh {
                         position: Vec3::new(0.0, 1.0, 0.0),
                         ..Default::default()
                     },
-                    inverse_bind: identity(),
+                    // Bind world = translate +1Y, so inverse bind = translate -1Y.
+                    inverse_bind: translate_matrix(0.0, -1.0, 0.0),
                 },
             ],
         };
@@ -139,6 +140,15 @@ fn identity() -> Mat4 {
         [0.0, 1.0, 0.0, 0.0],
         [0.0, 0.0, 1.0, 0.0],
         [0.0, 0.0, 0.0, 1.0],
+    ]
+}
+
+fn translate_matrix(x: f32, y: f32, z: f32) -> Mat4 {
+    [
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [x, y, z, 1.0],
     ]
 }
 
@@ -279,6 +289,19 @@ mod tests {
         }];
         let out = skin_mesh(&mesh, &skin, &sk);
         assert!((out.vertices[0].position[0] - 5.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn demo_cube_bind_pose_is_undeformed() {
+        // In bind pose, skinning matrices must be identity -> no deformation.
+        let (mesh, skel) = SkinnedMesh::demo_cube();
+        let out = skin_mesh(&mesh.mesh, &mesh.skin, &skel);
+        for (a, b) in out.vertices.iter().zip(mesh.mesh.vertices.iter()) {
+            assert!(
+                a.position.iter().zip(b.position.iter()).all(|(x, y)| (x - y).abs() < 1e-4),
+                "bind pose deformed vertex"
+            );
+        }
     }
 
     #[test]

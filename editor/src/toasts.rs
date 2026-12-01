@@ -12,6 +12,7 @@ pub enum ToastKind {
 }
 
 struct Toast {
+    id: u64,
     text: String,
     kind: ToastKind,
     created: Instant,
@@ -19,17 +20,21 @@ struct Toast {
 
 pub struct Toasts {
     items: Vec<Toast>,
+    next_id: u64,
 }
 
 impl Default for Toasts {
     fn default() -> Self {
-        Self { items: Vec::new() }
+        Self { items: Vec::new(), next_id: 0 }
     }
 }
 
 impl Toasts {
     pub fn push(&mut self, text: impl Into<String>, kind: ToastKind) {
+        let id = self.next_id;
+        self.next_id += 1;
         self.items.push(Toast {
+            id,
             text: text.into(),
             kind,
             created: Instant::now(),
@@ -72,7 +77,7 @@ impl Toasts {
                 1.0
             };
             let y = 100.0 + i as f32 * 40.0;
-            egui::Area::new(egui::Id::new(("toast", i)))
+            egui::Area::new(egui::Id::new(("toast", t.id)))
                 .anchor(egui::Align2::RIGHT_TOP, egui::vec2(-16.0, y))
                 .show(ctx, |ui| {
                     let color = Self::color(t.kind);

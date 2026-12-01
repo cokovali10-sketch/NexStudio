@@ -74,9 +74,10 @@ impl PhysicsWorld {
     /// Advance the simulation by `dt` seconds.
     pub fn step(&mut self, dt: f32) {
         let dt = dt.clamp(0.0, 0.1);
+        let gravity = self.gravity;
+        // Clone colliders once per step, not per body.
+        let colliders = self.colliders.clone();
         for i in 0..self.bodies.len() {
-            let gravity = self.gravity;
-            let colliders = self.colliders.clone();
             step_body(&mut self.bodies[i], dt, gravity, &colliders);
         }
     }

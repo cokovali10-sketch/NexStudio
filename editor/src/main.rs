@@ -614,6 +614,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 }
                 if ui.button("Delete selected").clicked() {
                     self.scene.remove_selected();
+                    self.invalidate_edit_meshes();
                     ui.close_menu();
                 }
             });
@@ -994,6 +995,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
             }
             Action::Delete => {
                 self.scene.remove_selected();
+                self.invalidate_edit_meshes();
             }
         }
     }
