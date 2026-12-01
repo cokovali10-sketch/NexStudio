@@ -254,7 +254,7 @@ pub struct Renderer {
     skin_index_count: u32,
     skin_capacity: u32,
 
-    meshes: HashMap<MeshKey, GpuMesh>,
+    meshes: HashMap<MeshKey, Vec<GpuMesh>>,
     grid_buffer: wgpu::Buffer,
     grid_vertices: u32,
 
@@ -751,15 +751,19 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) nrm: vec3<f32>, @
         let mut meshes = HashMap::new();
         meshes.insert(
             MeshKey::Primitive(Primitive::Cube),
-            upload_mesh(&device, &mesh::cube(0.5, [1.0, 1.0, 1.0])),
+            vec![upload_mesh(&device, &mesh::cube(0.5, [1.0, 1.0, 1.0]))],
         );
         meshes.insert(
             MeshKey::Primitive(Primitive::Sphere),
-            upload_mesh(&device, &mesh::sphere(0.5, 48, 32, [1.0, 1.0, 1.0])),
+            vec![
+                upload_mesh(&device, &mesh::sphere(0.5, 48, 32, [1.0, 1.0, 1.0])),
+                upload_mesh(&device, &mesh::sphere(0.5, 24, 16, [1.0, 1.0, 1.0])),
+                upload_mesh(&device, &mesh::sphere(0.5, 12, 8, [1.0, 1.0, 1.0])),
+            ],
         );
         meshes.insert(
             MeshKey::Primitive(Primitive::Plane),
-            upload_mesh(&device, &mesh::plane(1.0, [1.0, 1.0, 1.0])),
+            vec![upload_mesh(&device, &mesh::plane(1.0, [1.0, 1.0, 1.0]))],
         );
 
         let grid: Vec<LineVertex> = mesh::grid_lines(20, 1.0)
@@ -954,9 +958,10 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) nrm: vec3<f32>, @
 
         // Group instances by mesh key (preserving first-seen order) for
         // instanced draws: one draw call per mesh, N instances.
-        let mut group_order: Vec<MeshKey> = Vec::new();
-        let mut groups: std::collections::HashMap<MeshKey, Vec<ObjectUniform>> =
+        let mut group_order: Vec<(MeshKey, u32)> = Vec::new();
+        let mut groups: std::collections::HashMap<(MeshKey, u32), Vec<ObjectUniform>> =
             std::collections::HashMap::new();
+        let cam_pos = camera.position();
         for (entity_index, obj) in &visible {
             let entity = &scene.entities[*entity_index];
             let key = if scene.edit_meshes.contains_key(entity_index) {
@@ -967,17 +972,27 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) nrm: vec3<f32>, @
                     MeshSource::Asset(i) => MeshKey::Asset(i),
                 }
             };
-            if !groups.contains_key(&key) {
-                group_order.push(key);
+            // Distance-based LOD: 0 = full detail, higher = simpler.
+            let dist = (entity.transform.position - cam_pos).length();
+            let lod = if dist < 15.0 {
+                0
+            } else if dist < 40.0 {
+                1
+            } else {
+                2
+            };
+            let gkey = (key, lod);
+            if !groups.contains_key(&gkey) {
+                group_order.push(gkey);
             }
-            groups.entry(key).or_default().push(*obj);
+            groups.entry(gkey).or_default().push(*obj);
         }
 
-        // Write instances contiguously and record (key, start, count).
-        let mut draws: Vec<(MeshKey, u32, u32)> = Vec::new();
+        // Write instances contiguously and record (key, lod, start, count).
+        let mut draws: Vec<((MeshKey, u32), u32, u32)> = Vec::new();
         let mut slot = 0u32;
-        for key in &group_order {
-            let list = &groups[key];
+        for gkey in &group_order {
+            let list = &groups[gkey];
             let start = slot;
             for obj in list {
                 self.queue.write_buffer(
@@ -987,7 +1002,7 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) nrm: vec3<f32>, @
                 );
                 slot += 1;
             }
-            draws.push((*key, start, list.len() as u32));
+            draws.push((*gkey, start, list.len() as u32));
         }
 
         let depth_view = self.depth_view.as_ref().expect("depth view created");
@@ -1031,7 +1046,7 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) nrm: vec3<f32>, @
         // --- Instanced scene draw --------------------------------------------
         pass.set_pipeline(&self.scene_pipeline);
         pass.set_bind_group(0, &self.globals_bind_group, &[]);
-        for (key, start, count) in &draws {
+        for ((key, lod), start, count) in &draws {
             // Ensure the mesh (and edited mesh) is uploaded.
             if !self.meshes.contains_key(key) {
                 // Try edited mesh upload for edit keys.
@@ -1040,16 +1055,18 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) nrm: vec3<f32>, @
                     if let Some(em) = scene.edit_meshes.get(&entity_index) {
                         let data = em.to_mesh_data();
                         let gpu = upload_mesh(&self.device, &data);
-                        self.meshes.insert(*key, gpu);
+                        self.meshes.insert(*key, vec![gpu]);
                     }
                 }
                 if !self.meshes.contains_key(key) {
                     self.ensure_mesh(scene, *key);
                 }
             }
-            let Some(gpu) = self.meshes.get(key) else {
+            let Some(chain) = self.meshes.get(key) else {
                 continue;
             };
+            // Clamp LOD to available levels.
+            let gpu = &chain[(*lod as usize).min(chain.len() - 1)];
             pass.set_vertex_buffer(0, gpu.vertex_buffer.slice(..));
             pass.set_vertex_buffer(
                 1,
@@ -1078,7 +1095,7 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) nrm: vec3<f32>, @
                         MeshSource::Asset(i) => MeshKey::Asset(i),
                     }
                 };
-                let Some(gpu) = self.meshes.get(&key) else {
+                let Some(gpu) = self.meshes.get(&key).and_then(|v| v.first()) else {
                     continue;
                 };
                 if gpu.edge_count == 0 {
@@ -1301,7 +1318,7 @@ impl Renderer {
     /// Upload mesh data for a scene asset ahead of the first draw.
     pub fn preload_asset(&mut self, index: u32, data: &MeshData) {
         let gpu = upload_mesh(&self.device, data);
-        self.meshes.insert(MeshKey::Asset(index), gpu);
+        self.meshes.insert(MeshKey::Asset(index), vec![gpu]);
     }
 
     /// Drop cached asset meshes (after re-importing a file).
@@ -1313,18 +1330,23 @@ impl Renderer {
         if self.meshes.contains_key(&key) {
             return true;
         }
-        let data = match key {
+        // Build a LOD chain: high-detail near, low-detail far.
+        let lods: Vec<MeshData> = match key {
             MeshKey::Primitive(p) => match p {
-                Primitive::Cube => mesh::cube(0.5, [1.0, 1.0, 1.0]),
-                Primitive::Sphere => mesh::sphere(0.5, 48, 32, [1.0, 1.0, 1.0]),
-                Primitive::Plane => mesh::plane(1.0, [1.0, 1.0, 1.0]),
+                Primitive::Cube => vec![mesh::cube(0.5, [1.0; 3])],
+                Primitive::Sphere => vec![
+                    mesh::sphere(0.5, 48, 32, [1.0; 3]),
+                    mesh::sphere(0.5, 24, 16, [1.0; 3]),
+                    mesh::sphere(0.5, 12, 8, [1.0; 3]),
+                ],
+                Primitive::Plane => vec![mesh::plane(1.0, [1.0; 3])],
             },
             MeshKey::Asset(i) => {
                 let Some(asset) = scene.assets.get(i as usize) else {
                     return false;
                 };
                 match crate::gltf_import::load(std::path::Path::new(&asset.path)) {
-                    Ok(data) => data,
+                    Ok(data) => vec![data],
                     Err(e) => {
                         log::error!("failed to load asset '{}': {e}", asset.path);
                         return false;
@@ -1332,8 +1354,11 @@ impl Renderer {
                 }
             }
         };
-        let gpu = upload_mesh(&self.device, &data);
-        self.meshes.insert(key, gpu);
+        let chain: Vec<GpuMesh> = lods
+            .iter()
+            .map(|d| upload_mesh(&self.device, d))
+            .collect();
+        self.meshes.insert(key, chain);
         true
     }
 
