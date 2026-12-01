@@ -696,8 +696,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
             .default_width(220.0)
             .show(ctx, |ui| {
                 ui.add_space(4.0);
-                ui.heading("Hierarchy");
-                ui.separator();
+                style::section(ui, "Hierarchy");
                 ui.horizontal(|ui| {
                     ui.label("Filter");
                     ui.text_edit_singleline(&mut self.hierarchy_filter);
@@ -719,7 +718,28 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                                 if entity.visible { "◉" } else { "○" },
                                 entity.name
                             );
-                            let response = ui.selectable_label(selected, label);
+                            let rect = ui.available_rect_before_wrap();
+                            let response = ui.allocate_response(
+                                egui::vec2(ui.available_width(), 22.0),
+                                egui::Sense::click(),
+                            );
+                            if selected {
+                                ui.painter().rect_filled(rect, 3.0, style::SELECTION);
+                                ui.painter().rect_filled(
+                                    egui::Rect::from_min_size(rect.min, egui::vec2(3.0, 22.0)),
+                                    egui::Rounding::same(1.5),
+                                    style::ACCENT,
+                                );
+                            } else if response.hovered() {
+                                ui.painter().rect_filled(rect, 3.0, style::PANEL_ALT);
+                            }
+                            ui.painter().text(
+                                rect.min + egui::vec2(10.0, 4.0),
+                                egui::Align2::LEFT_TOP,
+                                label,
+                                egui::FontId::proportional(13.0),
+                                if selected { egui::Color32::WHITE } else { style::TEXT },
+                            );
                             if response.clicked() {
                                 self.scene.selected = Some(i);
                             }
@@ -762,8 +782,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
             .default_width(270.0)
             .show(ctx, |ui| {
                 ui.add_space(4.0);
-                ui.heading("Inspector");
-                ui.separator();
+                style::section(ui, "Inspector");
                 let Some(index) = self.scene.selected else {
                     ui.label("No selection");
                     return;
@@ -844,7 +863,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 });
 
                 ui.separator();
-                ui.label(RichText::new("Transform").strong());
+                style::section(ui, "Transform");
 
                 egui::Grid::new("transform_grid")
                     .num_columns(4)
@@ -893,21 +912,21 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 }
 
                 ui.separator();
-                ui.label(RichText::new("Components").strong());
+                style::section(ui, "Components");
                 ui.label(format!("Mesh: {}", mesh_label));
                 ui.label("Material: default PBR");
                 ui.label("Script: scripts/main.nex");
 
                 // --- Rig (skeleton) ----------------------------------------------
                 ui.separator();
-                ui.label(RichText::new("Rig").strong());
+                style::section(ui, "Rig");
                 let entity_mut = self.scene.entities.get_mut(index);
                 let _ = rig_panel::draw(ui, entity_mut);
 
                 // --- Mesh editing (primitives only) -----------------------------
                 if let Some(_prim) = prim {
                     ui.separator();
-                    ui.label(RichText::new("Mesh Edit").strong());
+                    style::section(ui, "Mesh Edit");
                     let has_edit = self.scene.edit_meshes.contains_key(&index);
                     ui.horizontal(|ui| {
                         if ui
@@ -1012,7 +1031,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
             .default_width(240.0)
             .show(ctx, |ui| {
                 ui.add_space(4.0);
-                ui.heading("World");
+                style::section(ui, "World");
                 ui.separator();
                 ui.label(RichText::new("Sun").strong());
                 changed |= ui
@@ -1074,7 +1093,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 .show(ctx, |ui| {
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {
-                        ui.heading("Asset Browser");
+                        style::section(ui, "Asset Browser");
                         ui.separator();
                         if ui.button("Import glTF…").clicked() {
                             if let Some(path) = rfd::FileDialog::new()
@@ -1155,7 +1174,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 .show(ctx, |ui| {
                     ui.add_space(2.0);
                     ui.horizontal(|ui| {
-                        ui.heading("Console");
+                        style::section(ui, "Console");
                         ui.separator();
                         if ui.button("Clear").clicked() {
                             self.console.clear();
@@ -1182,6 +1201,86 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                         });
                 });
         }
+    }
+
+    fn ui_menu_bar(&mut self, ctx: &Context) {
+        egui::TopBottomPanel::top("menubar").show(ctx, |ui| {
+            egui::menu::bar(ui, |ui| {
+                ui.menu_button("File", |ui| {
+                    if ui.button("New  Ctrl+N").clicked() {
+                        self.new_project();
+                        ui.close_menu();
+                    }
+                    if ui.button("Open  Ctrl+O").clicked() {
+                        self.open_project();
+                        ui.close_menu();
+                    }
+                    if ui.button("Save  Ctrl+S").clicked() {
+                        self.save_project();
+                        ui.close_menu();
+                    }
+                    ui.separator();
+                    if ui.button("Export glTF...").clicked() {
+                        self.export_gltf();
+                        ui.close_menu();
+                    }
+                    if ui.button("Import NEX Scene").clicked() {
+                        self.import_nex_scene();
+                        ui.close_menu();
+                    }
+                    ui.separator();
+                    if ui.button("Exit").clicked() {
+                        ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                    }
+                });
+                ui.menu_button("Edit", |ui| {
+                    if ui.button("Undo  Ctrl+Z").clicked() {
+                        self.undo();
+                        ui.close_menu();
+                    }
+                    if ui.button("Redo  Ctrl+Y").clicked() {
+                        self.redo();
+                        ui.close_menu();
+                    }
+                    ui.separator();
+                    if ui.button("Duplicate  Ctrl+D").clicked() {
+                        self.scene.duplicate_selected();
+                        ui.close_menu();
+                    }
+                    if ui.button("Delete  Del").clicked() {
+                        if self.scene.selected.is_some() {
+                            self.scene.remove_selected();
+                            self.invalidate_edit_meshes();
+                        }
+                        ui.close_menu();
+                    }
+                });
+                ui.menu_button("View", |ui| {
+                    ui.checkbox(&mut self.show_hierarchy, "Hierarchy");
+                    ui.checkbox(&mut self.show_inspector, "Inspector");
+                    ui.checkbox(&mut self.show_assets, "Asset Browser");
+                    ui.checkbox(&mut self.show_console, "Console");
+                    ui.separator();
+                    ui.checkbox(&mut self.show_profiler, "Profiler");
+                    ui.checkbox(&mut self.show_particles, "Particles");
+                    ui.checkbox(&mut self.show_physics, "Physics");
+                    ui.checkbox(&mut self.show_timeline, "Timeline");
+                    ui.checkbox(&mut self.show_materials, "Material Graph");
+                    ui.checkbox(&mut self.show_uv, "UV Editor");
+                    ui.close_menu();
+                });
+                ui.menu_button("Help", |ui| {
+                    if ui.button("Command Palette  Ctrl+K").clicked() {
+                        self.palette.toggle();
+                        ui.close_menu();
+                    }
+                    if ui.button("About").clicked() {
+                        self.log(Level::Info, "Nex Studio 0.1.0 — Rust + NEX game studio");
+                        ui.close_menu();
+                    }
+                });
+            });
+        });
     }
 
     fn ui_toolbar(&mut self, ctx: &Context) {
@@ -1748,6 +1847,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
             }
             self.ui_world(ctx);
             self.ui_bottom(ctx);
+            self.ui_menu_bar(ctx);
             self.ui_toolbar(ctx);
             self.ui_statusbar(ctx);
             viewport = self.ui_viewport(ctx);

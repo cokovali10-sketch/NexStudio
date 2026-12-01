@@ -81,3 +81,25 @@ fn widget(
         expansion,
     }
 }
+
+/// Draw a section header with an accent bar.
+pub fn section(ui: &mut egui::Ui, title: &str) {
+    ui.add_space(4.0);
+    let rect = ui.available_rect_before_wrap();
+    let row = ui.allocate_response(egui::vec2(ui.available_width(), 20.0), egui::Sense::hover());
+    let painter = ui.painter();
+    painter.rect_filled(
+        egui::Rect::from_min_size(rect.min, egui::vec2(3.0, 16.0)),
+        egui::Rounding::same(1.5),
+        ACCENT,
+    );
+    painter.text(
+        rect.min + egui::vec2(10.0, 2.0),
+        egui::Align2::LEFT_TOP,
+        title,
+        egui::FontId::proportional(13.0),
+        TEXT,
+    );
+    let _ = row;
+    ui.add_space(2.0);
+}
