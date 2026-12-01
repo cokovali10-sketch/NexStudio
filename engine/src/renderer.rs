@@ -73,19 +73,19 @@ struct Globals {
 };
 @group(0) @binding(0) var<uniform> globals: Globals;
 
-struct Object {
-    model: mat4x4<f32>,
-    color: vec4<f32>,
-    params: vec4<f32>,
-    emission: vec4<f32>,
-};
-@group(1) @binding(0) var<uniform> object: Object;
-
 struct VsIn {
     @location(0) position: vec3<f32>,
     @location(1) normal: vec3<f32>,
     @location(2) color: vec3<f32>,
     @location(3) uv: vec2<f32>,
+    // Per-instance attributes (locations 4..12).
+    @location(4) i0: vec4<f32>,
+    @location(5) i1: vec4<f32>,
+    @location(6) i2: vec4<f32>,
+    @location(7) i3: vec4<f32>,
+    @location(8) icolor: vec4<f32>,
+    @location(9) iparams: vec4<f32>,
+    @location(10) iemit: vec4<f32>,
 };
 
 struct VsOut {
@@ -94,18 +94,23 @@ struct VsOut {
     @location(1) normal: vec3<f32>,
     @location(2) color: vec3<f32>,
     @location(3) uv: vec2<f32>,
+    @location(4) params: vec4<f32>,
+    @location(5) emission: vec4<f32>,
 };
 
 @vertex
 fn vs_main(in: VsIn) -> VsOut {
+    let model = mat4x4<f32>(in.i0, in.i1, in.i2, in.i3);
     var out: VsOut;
-    let world = object.model * vec4<f32>(in.position, 1.0);
+    let world = model * vec4<f32>(in.position, 1.0);
     out.clip_position = globals.view_proj * world;
     out.world_pos = world.xyz;
     // Non-uniform scale: use the cofactor-ish approximation via the model's upper 3x3.
-    out.normal = normalize((object.model * vec4<f32>(in.normal, 0.0)).xyz);
-    out.color = in.color * object.color.rgb;
+    out.normal = normalize((model * vec4<f32>(in.normal, 0.0)).xyz);
+    out.color = in.color * in.icolor.rgb;
     out.uv = in.uv;
+    out.params = in.iparams;
+    out.emission = in.iemit;
     return out;
 }
 
@@ -135,9 +140,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let n_dot_h = max(dot(n, half_vec), 0.0);
     let v_dot_h = max(dot(view_dir, half_vec), 0.0);
 
-    let metallic = clamp(object.params.x, 0.0, 1.0);
-    let roughness = clamp(object.params.y, 0.045, 1.0);
-    let ao = clamp(object.params.w, 0.0, 1.0);
+    let metallic = clamp(in.params.x, 0.0, 1.0);
+    let roughness = clamp(in.params.y, 0.045, 1.0);
+    let ao = clamp(in.params.w, 0.0, 1.0);
     let albedo = in.color;
 
     let f0 = mix(vec3<f32>(0.04), albedo, metallic);
@@ -153,7 +158,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let direct = (kd * albedo / 3.14159265 + specular) * light * n_dot_l;
     let ambient = albedo * hemi * (1.0 - metallic * 0.6) * ao;
     let rim = pow(1.0 - n_dot_v, 3.0) * 0.10 * hemi;
-    let emit = object.emission.rgb;
+    let emit = in.emission.rgb;
 
     var color = direct + ambient + rim + emit;
 
@@ -232,7 +237,6 @@ pub struct Renderer {
     globals_buffer: wgpu::Buffer,
     globals_bind_group: wgpu::BindGroup,
     object_buffer: wgpu::Buffer,
-    object_bind_group: wgpu::BindGroup,
     object_stride: u64,
     max_objects: u32,
 
@@ -340,11 +344,12 @@ impl Renderer {
         });
 
         let max_objects = 1024u32;
-        let object_stride = 256u64;
+        // Per-instance vertex buffer (model + color + params + emission).
+        let object_stride = std::mem::size_of::<ObjectUniform>() as u64;
         let object_buffer = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("object uniforms"),
+            label: Some("instance buffer"),
             size: object_stride * max_objects as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
 
@@ -362,41 +367,12 @@ impl Renderer {
             }],
         });
 
-        let object_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("object layout"),
-            entries: &[wgpu::BindGroupLayoutEntry {
-                binding: 0,
-                visibility: wgpu::ShaderStages::VERTEX_FRAGMENT,
-                ty: wgpu::BindingType::Buffer {
-                    ty: wgpu::BufferBindingType::Uniform,
-                    has_dynamic_offset: true,
-                    min_binding_size: wgpu::BufferSize::new(
-                        std::mem::size_of::<ObjectUniform>() as u64
-                    ),
-                },
-                count: None,
-            }],
-        });
-
         let globals_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("globals bind group"),
             layout: &globals_layout,
             entries: &[wgpu::BindGroupEntry {
                 binding: 0,
                 resource: globals_buffer.as_entire_binding(),
-            }],
-        });
-
-        let object_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("object bind group"),
-            layout: &object_layout,
-            entries: &[wgpu::BindGroupEntry {
-                binding: 0,
-                resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                    buffer: &object_buffer,
-                    offset: 0,
-                    size: wgpu::BufferSize::new(std::mem::size_of::<ObjectUniform>() as u64),
-                }),
             }],
         });
 
@@ -411,7 +387,7 @@ impl Renderer {
 
         let scene_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("scene pipeline layout"),
-            bind_group_layouts: &[&globals_layout, &object_layout],
+            bind_group_layouts: &[&globals_layout],
             push_constant_ranges: &[],
         });
         let line_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -430,17 +406,29 @@ impl Renderer {
         });
 
         let vertex_attrs = wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x3, 2 => Float32x3, 3 => Float32x2];
+        // Per-instance attributes: model (4x vec4) + color + params + emission.
+        let instance_attrs = wgpu::vertex_attr_array![
+            4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4,
+            8 => Float32x4, 9 => Float32x4, 10 => Float32x4
+        ];
         let scene_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("scene pipeline"),
             layout: Some(&scene_layout),
             vertex: wgpu::VertexState {
                 module: &scene_shader,
                 entry_point: "vs_main",
-                buffers: &[wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<Vertex>() as u64,
-                    step_mode: wgpu::VertexStepMode::Vertex,
-                    attributes: &vertex_attrs,
-                }],
+                buffers: &[
+                    wgpu::VertexBufferLayout {
+                        array_stride: std::mem::size_of::<Vertex>() as u64,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &vertex_attrs,
+                    },
+                    wgpu::VertexBufferLayout {
+                        array_stride: object_stride,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &instance_attrs,
+                    },
+                ],
                 compilation_options: Default::default(),
             },
             fragment: Some(wgpu::FragmentState {
@@ -797,7 +785,6 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) nrm: vec3<f32>, @
             globals_buffer,
             globals_bind_group,
             object_buffer,
-            object_bind_group,
             object_stride,
             max_objects,
             scene_pipeline,
@@ -965,12 +952,42 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) nrm: vec3<f32>, @
             })
             .collect();
 
-        for (slot, (_, obj)) in visible.iter().enumerate() {
-            self.queue.write_buffer(
-                &self.object_buffer,
-                slot as u64 * self.object_stride,
-                bytemuck::bytes_of(obj),
-            );
+        // Group instances by mesh key (preserving first-seen order) for
+        // instanced draws: one draw call per mesh, N instances.
+        let mut group_order: Vec<MeshKey> = Vec::new();
+        let mut groups: std::collections::HashMap<MeshKey, Vec<ObjectUniform>> =
+            std::collections::HashMap::new();
+        for (entity_index, obj) in &visible {
+            let entity = &scene.entities[*entity_index];
+            let key = if scene.edit_meshes.contains_key(entity_index) {
+                MeshKey::Asset(u32::MAX - *entity_index as u32)
+            } else {
+                match entity.mesh {
+                    MeshSource::Primitive(p) => MeshKey::Primitive(p),
+                    MeshSource::Asset(i) => MeshKey::Asset(i),
+                }
+            };
+            if !groups.contains_key(&key) {
+                group_order.push(key);
+            }
+            groups.entry(key).or_default().push(*obj);
+        }
+
+        // Write instances contiguously and record (key, start, count).
+        let mut draws: Vec<(MeshKey, u32, u32)> = Vec::new();
+        let mut slot = 0u32;
+        for key in &group_order {
+            let list = &groups[key];
+            let start = slot;
+            for obj in list {
+                self.queue.write_buffer(
+                    &self.object_buffer,
+                    slot as u64 * self.object_stride,
+                    bytemuck::bytes_of(obj),
+                );
+                slot += 1;
+            }
+            draws.push((*key, start, list.len() as u32));
         }
 
         let depth_view = self.depth_view.as_ref().expect("depth view created");
@@ -1011,58 +1028,45 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) nrm: vec3<f32>, @
         pass.draw(0..self.grid_vertices, 0..1);
         self.stats.draw_calls += 1;
 
+        // --- Instanced scene draw --------------------------------------------
         pass.set_pipeline(&self.scene_pipeline);
         pass.set_bind_group(0, &self.globals_bind_group, &[]);
-        for (slot, (entity_index, _)) in visible.iter().enumerate() {
-            let Some(entity) = scene.entities.get(*entity_index) else {
-                continue;
-            };
-            let key = match entity.mesh {
-                MeshSource::Primitive(p) => MeshKey::Primitive(p),
-                MeshSource::Asset(i) => MeshKey::Asset(i),
-            };
-            // Use edited mesh if present, else the cached primitive/asset mesh.
-            let edited = scene.edit_meshes.get(entity_index);
-            if edited.is_some() {
-                // Upload edited mesh on the fly (cached by entity index).
-                let edit_key = MeshKey::Asset(u32::MAX - *entity_index as u32);
-                if !self.meshes.contains_key(&edit_key) {
-                    if let Some(em) = edited {
+        for (key, start, count) in &draws {
+            // Ensure the mesh (and edited mesh) is uploaded.
+            if !self.meshes.contains_key(key) {
+                // Try edited mesh upload for edit keys.
+                if let MeshKey::Asset(idx) = key {
+                    let entity_index = (u32::MAX - *idx) as usize;
+                    if let Some(em) = scene.edit_meshes.get(&entity_index) {
                         let data = em.to_mesh_data();
                         let gpu = upload_mesh(&self.device, &data);
-                        self.meshes.insert(edit_key, gpu);
+                        self.meshes.insert(*key, gpu);
                     }
                 }
-                let Some(gpu) = self.meshes.get(&edit_key) else {
-                    continue;
-                };
-                let offset = slot as u32 * self.object_stride as u32;
-                pass.set_bind_group(1, &self.object_bind_group, &[offset]);
-                pass.set_vertex_buffer(0, gpu.vertex_buffer.slice(..));
-                pass.set_index_buffer(gpu.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(0..gpu.index_count, 0, 0..1);
-                self.stats.draw_calls += 1;
-                self.stats.triangles += gpu.index_count / 3;
-                continue;
+                if !self.meshes.contains_key(key) {
+                    self.ensure_mesh(scene, *key);
+                }
             }
-            self.ensure_mesh(scene, key);
-            let Some(gpu) = self.meshes.get(&key) else {
+            let Some(gpu) = self.meshes.get(key) else {
                 continue;
             };
-            let offset = slot as u32 * self.object_stride as u32;
-            pass.set_bind_group(1, &self.object_bind_group, &[offset]);
             pass.set_vertex_buffer(0, gpu.vertex_buffer.slice(..));
+            pass.set_vertex_buffer(
+                1,
+                self.object_buffer
+                    .slice(*start as u64 * self.object_stride..(*start + *count) as u64 * self.object_stride),
+            );
             pass.set_index_buffer(gpu.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..gpu.index_count, 0, 0..1);
+            pass.draw_indexed(0..gpu.index_count, 0, 0..*count);
             self.stats.draw_calls += 1;
-            self.stats.triangles += gpu.index_count / 3;
+            self.stats.triangles += gpu.index_count / 3 * *count;
         }
 
         // --- Wireframe overlay ------------------------------------------------
         if self.wireframe {
             pass.set_pipeline(&self.wireframe_pipeline);
             pass.set_bind_group(0, &self.globals_bind_group, &[]);
-            for (slot, (entity_index, _)) in visible.iter().enumerate() {
+            for (_, (entity_index, _)) in visible.iter().enumerate() {
                 let Some(entity) = scene.entities.get(*entity_index) else {
                     continue;
                 };
@@ -1080,8 +1084,6 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) nrm: vec3<f32>, @
                 if gpu.edge_count == 0 {
                     continue;
                 }
-                let offset = slot as u32 * self.object_stride as u32;
-                pass.set_bind_group(1, &self.object_bind_group, &[offset]);
                 pass.set_vertex_buffer(0, gpu.edge_buffer.slice(..));
                 pass.draw(0..gpu.edge_count, 0..1);
                 self.stats.draw_calls += 1;

@@ -98,6 +98,7 @@ struct App {
     ai_context: String,
     smoke_frames: Option<u32>,
     smoke_asset: Option<PathBuf>,
+    smoke_instances: Option<u32>,
     frames: u32,
     playing: bool,
 }
@@ -152,6 +153,7 @@ impl App {
             ai_context: String::new(),
             smoke_frames: arg_value("--smoke").and_then(|v| v.parse().ok()),
             smoke_asset: arg_value("--asset").map(PathBuf::from),
+            smoke_instances: arg_value("--instances").and_then(|v| v.parse().ok()),
             frames: 0,
             playing: false,
         };
@@ -1959,6 +1961,17 @@ impl ApplicationHandler for App {
         });
         if let Some(path) = self.smoke_asset.clone() {
             self.import_gltf(path);
+        }
+        if let Some(n) = self.smoke_instances {
+            for i in 0..n {
+                let mut e = nex_engine::Entity::new(
+                    format!("Cube{i}"),
+                    nex_engine::scene::Primitive::Cube,
+                    Vec3::new((i as f32 % 20.0) - 10.0, 0.5, (i as f32 / 20.0) - 10.0),
+                );
+                e.name = format!("Cube{i}");
+                self.scene.entities.push(e);
+            }
         }
         self.last_frame = Instant::now();
     }
