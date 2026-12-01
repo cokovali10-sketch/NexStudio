@@ -155,7 +155,22 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let rim = pow(1.0 - n_dot_v, 3.0) * 0.10 * hemi;
     let emit = object.emission.rgb;
 
-    return vec4<f32>(direct + ambient + rim + emit, 1.0);
+    var color = direct + ambient + rim + emit;
+
+    // Atmospheric distance fog toward the sky colour.
+    let dist = length(globals.camera_pos.xyz - in.world_pos);
+    let fog_factor = 1.0 - exp(-dist * 0.015);
+    let sky = mix(globals.ambient_ground.rgb, globals.ambient_sky.rgb, 0.6);
+    color = mix(color, sky, clamp(fog_factor, 0.0, 0.85));
+
+    // ACES filmic tone mapping.
+    let aces_a = 2.51; let aces_b = 0.03; let aces_c = 2.43; let aces_d = 0.59; let aces_e = 0.14;
+    color = clamp((color * (aces_a * color + aces_b)) / (color * (aces_c * color + aces_d) + aces_e), vec3<f32>(0.0), vec3<f32>(1.0));
+
+    // Gamma correction (linear -> sRGB).
+    color = pow(color, vec3<f32>(1.0 / 2.2));
+
+    return vec4<f32>(color, 1.0);
 }
 "#;
 
