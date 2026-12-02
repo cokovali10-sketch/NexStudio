@@ -285,6 +285,7 @@ pub struct Renderer {
     shadow_sampler: wgpu::Sampler,
     shadow_uniform_buffer: wgpu::Buffer,
     shadow_bind_group: wgpu::BindGroup,
+    shadow_pass_bind_group: wgpu::BindGroup,
 
     meshes: HashMap<MeshKey, Vec<GpuMesh>>,
     grid_buffer: wgpu::Buffer,
@@ -843,6 +844,14 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) nrm: vec3<f32>, @
                 wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&shadow_sampler) },
             ],
         });
+        let shadow_pass_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("shadow pass bind group"),
+            layout: &globals_layout,
+            entries: &[wgpu::BindGroupEntry {
+                binding: 0,
+                resource: shadow_uniform_buffer.as_entire_binding(),
+            }],
+        });
         let shadow_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("shadow shader"),
             source: wgpu::ShaderSource::Wgsl(
@@ -867,7 +876,7 @@ struct VsIn {
         });
         let shadow_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("shadow pipeline layout"),
-            bind_group_layouts: &[&shadow_layout],
+            bind_group_layouts: &[&globals_layout],
             push_constant_ranges: &[],
         });
         let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -973,6 +982,7 @@ struct VsIn {
             shadow_sampler,
             shadow_uniform_buffer,
             shadow_bind_group,
+            shadow_pass_bind_group,
             meshes,
             grid_buffer,
             grid_vertices: grid.len() as u32,
@@ -1191,10 +1201,15 @@ struct VsIn {
             0,
             bytemuck::cast_slice(&light_view_proj),
         );
-        // Clear-only shadow pass (initializes depth to far -> fully lit).
+        // --- Shadow pass: render scene depth from the light ------------------
+        self.queue.write_buffer(
+            &self.shadow_uniform_buffer,
+            0,
+            bytemuck::cast_slice(&light_view_proj),
+        );
         {
-            let _shadow_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("shadow clear"),
+            let mut shadow_pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("shadow pass"),
                 color_attachments: &[],
                 depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
                     view: &self.shadow_view,
@@ -1207,6 +1222,26 @@ struct VsIn {
                 timestamp_writes: None,
                 occlusion_query_set: None,
             });
+            shadow_pass.set_pipeline(&self.shadow_pipeline);
+            shadow_pass.set_bind_group(0, &self.shadow_pass_bind_group, &[]);
+            for ((key, _lod), start, count) in &draws {
+                let Some(chain) = self.meshes.get(key) else {
+                    continue;
+                };
+                let gpu = &chain[0];
+                let vbuf = gpu.vertex_buffer.slice(..);
+                let ibuf = gpu.index_buffer.slice(..);
+                let ic = gpu.index_count;
+                shadow_pass.set_vertex_buffer(0, vbuf);
+                shadow_pass.set_vertex_buffer(
+                    1,
+                    self.object_buffer
+                        .slice(*start as u64 * self.object_stride..(*start + *count) as u64 * self.object_stride),
+                );
+                shadow_pass.set_index_buffer(ibuf, wgpu::IndexFormat::Uint32);
+                shadow_pass.draw_indexed(0..ic, 0, 0..*count);
+                self.stats.draw_calls += 1;
+            }
         }
 
         let depth_view = self.depth_view.as_ref().expect("depth view created");
