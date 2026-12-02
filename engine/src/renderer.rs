@@ -1528,26 +1528,62 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
         }
     }
 
-    /// Replace the base-color texture (RGBA8).
+    /// Replace the base-color texture (RGBA8) with a generated mip chain.
     pub fn set_texture(&mut self, rgba: &[u8], w: u32, h: u32) {
+        let w = w.max(1);
+        let h = h.max(1);
+        let mips = (w.max(h) as f32).log2().floor() as u32 + 1;
         let tex = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("base color"),
-            size: wgpu::Extent3d { width: w.max(1), height: h.max(1), depth_or_array_layers: 1 },
-            mip_level_count: 1,
+            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            mip_level_count: mips,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
+        // Write mip 0.
         self.queue.write_texture(
             wgpu::ImageCopyTexture { texture: &tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
             rgba,
-            wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(4 * w.max(1)), rows_per_image: Some(h.max(1)) },
-            wgpu::Extent3d { width: w.max(1), height: h.max(1), depth_or_array_layers: 1 },
+            wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(4 * w), rows_per_image: Some(h) },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
         );
+        // Generate lower mips by 2x box downsample.
+        let mut cur_w = w as usize;
+        let mut cur_h = h as usize;
+        let mut cur: Vec<u8> = rgba.to_vec();
+        for mip in 1..mips {
+            let nw = (cur_w / 2).max(1);
+            let nh = (cur_h / 2).max(1);
+            let mut next = vec![0u8; nw * nh * 4];
+            for y in 0..nh {
+                for x in 0..nw {
+                    for c in 0..4 {
+                        let x0 = (x * 2).min(cur_w - 1);
+                        let y0 = (y * 2).min(cur_h - 1);
+                        let x1 = (x * 2 + 1).min(cur_w - 1);
+                        let y1 = (y * 2 + 1).min(cur_h - 1);
+                        let s = cur[(y0 * cur_w + x0) * 4 + c] as u32
+                            + cur[(y0 * cur_w + x1) * 4 + c] as u32
+                            + cur[(y1 * cur_w + x0) * 4 + c] as u32
+                            + cur[(y1 * cur_w + x1) * 4 + c] as u32;
+                        next[(y * nw + x) * 4 + c] = (s / 4) as u8;
+                    }
+                }
+            }
+            self.queue.write_texture(
+                wgpu::ImageCopyTexture { texture: &tex, mip_level: mip, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                &next,
+                wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(4 * nw as u32), rows_per_image: Some(nh as u32) },
+                wgpu::Extent3d { width: nw as u32, height: nh as u32, depth_or_array_layers: 1 },
+            );
+            cur = next;
+            cur_w = nw;
+            cur_h = nh;
+        }
         let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
-        // Rebuild bind group with the new texture (keep sampler).
         let new_bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("tex bind group"),
             layout: &self.tex_bind_group_layout,
