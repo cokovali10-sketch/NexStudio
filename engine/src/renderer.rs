@@ -77,6 +77,8 @@ struct Light { light_view_proj: mat4x4<f32> };
 @group(1) @binding(0) var<uniform> light: Light;
 @group(1) @binding(1) var shadow_map: texture_depth_2d;
 @group(1) @binding(2) var shadow_sampler: sampler_comparison;
+@group(2) @binding(0) var base_tex: texture_2d<f32>;
+@group(2) @binding(1) var base_samp: sampler;
 
 struct VsIn {
     @location(0) position: vec3<f32>,
@@ -168,7 +170,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let metallic = clamp(in.params.x, 0.0, 1.0);
     let roughness = clamp(in.params.y, 0.045, 1.0);
     let ao = clamp(in.params.w, 0.0, 1.0);
-    let albedo = in.color;
+    let tex = textureSample(base_tex, base_samp, in.uv).rgb;
+    let albedo = in.color * tex;
 
     let f0 = mix(vec3<f32>(0.04), albedo, metallic);
     let fresnel = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - v_dot_h, 5.0);
@@ -287,6 +290,10 @@ pub struct Renderer {
     shadow_bind_group: wgpu::BindGroup,
     shadow_pass_bind_group: wgpu::BindGroup,
     sky_pipeline: wgpu::RenderPipeline,
+    tex_bind_group: wgpu::BindGroup,
+    tex_bind_group_layout: wgpu::BindGroupLayout,
+    tex_sampler: wgpu::Sampler,
+    default_tex_view: wgpu::TextureView,
 
     meshes: HashMap<MeshKey, Vec<GpuMesh>>,
     grid_buffer: wgpu::Buffer,
@@ -447,6 +454,29 @@ impl Renderer {
             source: wgpu::ShaderSource::Wgsl(LINE_SHADER.into()),
         });
 
+        let tex_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("tex layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let tex_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("scene tex layout"),
+            bind_group_layouts: &[&globals_layout, &shadow_layout, &tex_layout],
+            push_constant_ranges: &[],
+        });
+
         let scene_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("scene pipeline layout"),
             bind_group_layouts: &[&globals_layout, &shadow_layout],
@@ -475,7 +505,7 @@ impl Renderer {
         ];
         let scene_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("scene pipeline"),
-            layout: Some(&scene_layout),
+            layout: Some(&tex_pipeline_layout),
             vertex: wgpu::VertexState {
                 module: &scene_shader,
                 entry_point: "vs_main",
@@ -986,6 +1016,45 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             cache: None,
         });
 
+        let tex_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("tex sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            mipmap_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        // 1x1 white default texture.
+        let default_tex = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("default white"),
+            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            wgpu::ImageCopyTexture { texture: &default_tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            &[255, 255, 255, 255],
+            wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(4), rows_per_image: Some(1) },
+            wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+        );
+        let default_tex_view = default_tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let tex_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("tex bind group"),
+            layout: &tex_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&default_tex_view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&tex_sampler) },
+            ],
+        });
+        let tex_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("scene tex layout"),
+            bind_group_layouts: &[&globals_layout, &shadow_layout, &tex_layout],
+            push_constant_ranges: &[],
+        });
+
         let mut meshes = HashMap::new();
         meshes.insert(
             MeshKey::Primitive(Primitive::Cube),
@@ -1050,6 +1119,10 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             shadow_bind_group,
             shadow_pass_bind_group,
             sky_pipeline,
+            tex_bind_group,
+            tex_bind_group_layout: tex_layout,
+            tex_sampler,
+            default_tex_view,
             meshes,
             grid_buffer,
             grid_vertices: grid.len() as u32,
@@ -1359,6 +1432,7 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
         pass.set_pipeline(&self.scene_pipeline);
         pass.set_bind_group(0, &self.globals_bind_group, &[]);
         pass.set_bind_group(1, &self.shadow_bind_group, &[]);
+        pass.set_bind_group(2, &self.tex_bind_group, &[]);
         for ((key, lod), start, count) in &draws {
             // Ensure the mesh (and edited mesh) is uploaded.
             if !self.meshes.contains_key(key) {
@@ -1452,6 +1526,38 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
                 self.stats.draw_calls += 1;
             }
         }
+    }
+
+    /// Replace the base-color texture (RGBA8).
+    pub fn set_texture(&mut self, rgba: &[u8], w: u32, h: u32) {
+        let tex = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("base color"),
+            size: wgpu::Extent3d { width: w.max(1), height: h.max(1), depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        self.queue.write_texture(
+            wgpu::ImageCopyTexture { texture: &tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            rgba,
+            wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(4 * w.max(1)), rows_per_image: Some(h.max(1)) },
+            wgpu::Extent3d { width: w.max(1), height: h.max(1), depth_or_array_layers: 1 },
+        );
+        let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+        // Rebuild bind group with the new texture (keep sampler).
+        let new_bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("tex bind group"),
+            layout: &self.tex_bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.tex_sampler) },
+            ],
+        });
+        self.tex_bind_group = new_bind_group;
+        self.default_tex_view = view;
     }
 
     /// Upload and draw a skinned mesh with GPU skinning.
