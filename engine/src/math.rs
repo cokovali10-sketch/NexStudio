@@ -203,6 +203,18 @@ pub fn mat_trs(t: Vec3, rot_deg: Vec3, s: Vec3) -> Mat4 {
     mat_mul(mat_mul(mat_translation(t), r), mat_scale(s))
 }
 
+/// Right-handed orthographic projection with a `0..1` depth range (wgpu).
+pub fn mat_ortho(l: f32, r: f32, b: f32, t: f32, near: f32, far: f32) -> Mat4 {
+    let mut m = mat_identity();
+    m[0][0] = 2.0 / (r - l);
+    m[1][1] = 2.0 / (t - b);
+    m[2][2] = 1.0 / (near - far);
+    m[3][0] = (r + l) / (l - r);
+    m[3][1] = (t + b) / (b - t);
+    m[3][2] = near / (near - far);
+    m
+}
+
 /// Right-handed perspective projection with a `0..1` depth range (wgpu).
 pub fn mat_perspective(fov_y_rad: f32, aspect: f32, near: f32, far: f32) -> Mat4 {
     let f = 1.0 / (fov_y_rad * 0.5).tan();
