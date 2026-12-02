@@ -391,6 +391,26 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
         self.camera.focus(center, radius.max(0.5));
     }
 
+    fn load_texture(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("Image", &["png", "jpg", "jpeg", "bmp"])
+            .set_title("Load base-color texture")
+            .pick_file()
+        {
+            match image::open(&path) {
+                Ok(img) => {
+                    let rgba = img.to_rgba8();
+                    let (w, h) = rgba.dimensions();
+                    if let Some(r) = self.renderer.as_mut() {
+                        r.set_texture(&rgba.into_raw(), w, h);
+                        self.log(Level::Info, format!("Loaded texture {}x{}", w, h));
+                    }
+                }
+                Err(e) => self.log(Level::Error, format!("Texture load failed: {e}")),
+            }
+        }
+    }
+
     fn export_gltf(&mut self) {
         if let Some(path) = rfd::FileDialog::new()
             .add_filter("glTF", &["gltf"])
@@ -414,6 +434,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
             "open" => self.open_project(),
             "save" => self.save_project(),
             "export_gltf" => self.export_gltf(),
+            "load_texture" => self.load_texture(),
             "import_nex" => self.import_nex_scene(),
             "play" => self.toggle_play(),
             "undo" => self.undo(),
@@ -1222,6 +1243,10 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                     ui.separator();
                     if ui.button("Export glTF...").clicked() {
                         self.export_gltf();
+                        ui.close_menu();
+                    }
+                    if ui.button("Load Texture...").clicked() {
+                        self.load_texture();
                         ui.close_menu();
                     }
                     if ui.button("Import NEX Scene").clicked() {
