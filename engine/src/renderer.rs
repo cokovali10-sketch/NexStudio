@@ -286,6 +286,7 @@ pub struct Renderer {
     shadow_uniform_buffer: wgpu::Buffer,
     shadow_bind_group: wgpu::BindGroup,
     shadow_pass_bind_group: wgpu::BindGroup,
+    sky_pipeline: wgpu::RenderPipeline,
 
     meshes: HashMap<MeshKey, Vec<GpuMesh>>,
     grid_buffer: wgpu::Buffer,
@@ -920,6 +921,71 @@ struct VsIn {
             cache: None,
         });
 
+        let sky_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("sky shader"),
+            source: wgpu::ShaderSource::Wgsl(
+                r#"
+struct Globals { view_proj: mat4x4<f32>, camera_pos: vec4<f32>, light_dir: vec4<f32>, light_color: vec4<f32>, ambient_sky: vec4<f32>, ambient_ground: vec4<f32> };
+@group(0) @binding(0) var<uniform> g: Globals;
+struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
+@vertex fn vs_main(@builtin(vertex_index) vi: u32) -> VsOut {
+    var pos = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
+    var o: VsOut;
+    o.clip = vec4<f32>(pos[vi], 0.999, 1.0);
+    o.uv = pos[vi] * 0.5 + 0.5;
+    return o;
+}
+@fragment fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+    let t = clamp(in.uv.y, 0.0, 1.0);
+    let horizon = g.ambient_ground.rgb;
+    let zenith = g.ambient_sky.rgb;
+    let col = mix(horizon, zenith, pow(t, 0.7));
+    return vec4<f32>(col, 1.0);
+}
+"#
+                .into(),
+            ),
+        });
+        let sky_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("sky layout"),
+            bind_group_layouts: &[&globals_layout],
+            push_constant_ranges: &[],
+        });
+        let sky_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("sky pipeline"),
+            layout: Some(&sky_layout),
+            vertex: wgpu::VertexState {
+                module: &sky_shader,
+                entry_point: "vs_main",
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &sky_shader,
+                entry_point: "fs_main",
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                ..Default::default()
+            },
+            depth_stencil: Some(wgpu::DepthStencilState {
+                format: depth_format,
+                depth_write_enabled: false,
+                depth_compare: wgpu::CompareFunction::LessEqual,
+                stencil: wgpu::StencilState::default(),
+                bias: wgpu::DepthBiasState::default(),
+            }),
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+
         let mut meshes = HashMap::new();
         meshes.insert(
             MeshKey::Primitive(Primitive::Cube),
@@ -983,6 +1049,7 @@ struct VsIn {
             shadow_uniform_buffer,
             shadow_bind_group,
             shadow_pass_bind_group,
+            sky_pipeline,
             meshes,
             grid_buffer,
             grid_vertices: grid.len() as u32,
@@ -1275,6 +1342,12 @@ struct VsIn {
 
         pass.set_viewport(x as f32, y as f32, width as f32, height as f32, 0.0, 1.0);
         pass.set_scissor_rect(x, y, width, height);
+
+        // Sky gradient (fullscreen).
+        pass.set_pipeline(&self.sky_pipeline);
+        pass.set_bind_group(0, &self.globals_bind_group, &[]);
+        pass.draw(0..3, 0..1);
+        self.stats.draw_calls += 1;
 
         pass.set_pipeline(&self.line_pipeline);
         pass.set_bind_group(0, &self.globals_bind_group, &[]);
