@@ -93,6 +93,17 @@ impl Camera {
         self.yaw = (self.yaw + deg).rem_euclid(360.0);
     }
 
+    /// Fly the camera in local space (WASD + QE), `dt` seconds.
+    pub fn fly(&mut self, forward: f32, right: f32, up: f32, dt: f32) {
+        let speed = 10.0 * dt;
+        let yaw = self.yaw.to_radians();
+        let pitch = self.pitch.to_radians();
+        let fwd = Vec3::new(yaw.sin() * pitch.cos(), pitch.sin(), -yaw.cos() * pitch.cos());
+        let rgt = Vec3::new(yaw.cos(), 0.0, yaw.sin());
+        let delta = fwd * forward + rgt * right + Vec3::Y * up;
+        self.target = self.target + delta * speed;
+    }
+
     pub fn orbit(&mut self, delta_x: f32, delta_y: f32) {
         self.yaw = (self.yaw - delta_x * 0.35).rem_euclid(360.0);
         self.pitch = (self.pitch + delta_y * 0.35).clamp(-89.0, 89.0);

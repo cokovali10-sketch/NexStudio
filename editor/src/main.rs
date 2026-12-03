@@ -1998,6 +1998,18 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
         self.script_poll += dt;
         self.poll_script(false);
 
+        // --- Fly camera (WASD + QE + Shift) -------------------------------
+        let fly = self.egui_ctx.input(|i| {
+            let f = (i.key_down(egui::Key::W) as i32 - i.key_down(egui::Key::S) as i32) as f32;
+            let r = (i.key_down(egui::Key::D) as i32 - i.key_down(egui::Key::A) as i32) as f32;
+            let u = (i.key_down(egui::Key::E) as i32 - i.key_down(egui::Key::Q) as i32) as f32;
+            (f, r, u, i.modifiers.shift)
+        });
+        if fly.0 != 0.0 || fly.1 != 0.0 || fly.2 != 0.0 {
+            let boost = if fly.3 { 3.0 } else { 1.0 };
+            self.camera.fly(fly.0, fly.1, fly.2, dt * boost);
+        }
+
         // --- Particles + animation ----------------------------------------
         self.particles.update(dt);
         self.physics.step(dt);
