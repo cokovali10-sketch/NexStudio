@@ -12,6 +12,7 @@ pub struct ProfilerHistory {
     pub draws: VecDeque<u32>,
     pub triangles: VecDeque<u32>,
     pub culled: VecDeque<u32>,
+    pub frame_ms: VecDeque<f32>,
 }
 
 impl ProfilerHistory {
@@ -20,12 +21,25 @@ impl ProfilerHistory {
         self.draws.push_back(draws);
         self.triangles.push_back(triangles);
         self.culled.push_back(culled);
+        let ms = if fps > 0.0 { 1000.0 / fps } else { 0.0 };
+        self.frame_ms.push_back(ms);
         if self.fps.len() > HISTORY {
             self.fps.pop_front();
             self.draws.pop_front();
             self.triangles.pop_front();
             self.culled.pop_front();
+            self.frame_ms.pop_front();
         }
+    }
+
+    pub fn frame_time_stats(&self) -> (f32, f32, f32) {
+        if self.frame_ms.is_empty() {
+            return (0.0, 0.0, 0.0);
+        }
+        let min = self.frame_ms.iter().cloned().fold(f32::INFINITY, f32::min);
+        let max = self.frame_ms.iter().cloned().fold(0.0f32, f32::max);
+        let avg = self.frame_ms.iter().sum::<f32>() / self.frame_ms.len() as f32;
+        (min, avg, max)
     }
 
     pub fn avg_fps(&self) -> f32 {
@@ -100,12 +114,13 @@ pub fn draw(ui: &mut egui::Ui, hist: &ProfilerHistory) {
     let last_draws = hist.draws.back().copied().unwrap_or(0);
     let last_tris = hist.triangles.back().copied().unwrap_or(0);
     let last_culled = hist.culled.back().copied().unwrap_or(0);
+    let (mn, av, mx) = hist.frame_time_stats();
     painter.text(
         graph_rect.min + Vec2::new(6.0, 4.0),
         egui::Align2::LEFT_TOP,
         format!(
-            "avg {:.0} fps · {} draws · {} tris · {} culled",
-            avg, last_draws, last_tris, last_culled
+            "avg {:.0} fps · {} draws · {} tris · {} culled · frame {:.1}/{:.1}/{:.1}ms",
+            avg, last_draws, last_tris, last_culled, mn, av, mx
         ),
         egui::FontId::monospace(10.0),
         Color32::from_gray(180),
