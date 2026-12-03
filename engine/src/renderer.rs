@@ -79,6 +79,8 @@ struct Light { light_view_proj: mat4x4<f32> };
 @group(1) @binding(2) var shadow_sampler: sampler_comparison;
 @group(2) @binding(0) var base_tex: texture_2d<f32>;
 @group(2) @binding(1) var base_samp: sampler;
+@group(2) @binding(2) var normal_tex: texture_2d<f32>;
+@group(2) @binding(3) var normal_samp: sampler;
 
 struct VsIn {
     @location(0) position: vec3<f32>,
@@ -137,6 +139,18 @@ fn geometry_schlick(n_dot_v: f32, roughness: f32) -> f32 {
     return n_dot_v / max(n_dot_v * (1.0 - k) + k, 1e-5);
 }
 
+// Cotangent-frame normal mapping (no tangents needed).
+fn apply_normal_map(n: vec3<f32>, uv: vec2<f32>, pos: vec3<f32>, sampled: vec3<f32>) -> vec3<f32> {
+    let q0 = dpdx(pos);
+    let q1 = dpdy(pos);
+    let st0 = dpdx(vec3<f32>(uv, 0.0));
+    let st1 = dpdy(vec3<f32>(uv, 0.0));
+    let t = normalize(q1 * st0.y - q0 * st1.y);
+    let b = normalize(-q1 * st0.x + q0 * st1.x);
+    let tbn = mat3x3<f32>(t, b, n);
+    return normalize(tbn * (sampled * 2.0 - vec3<f32>(1.0)));
+}
+
 fn shadow_factor(sp: vec4<f32>, n_dot_l: f32) -> f32 {
     // Outside the light frustum -> fully lit.
     if sp.x <= 0.0 || sp.x >= 1.0 || sp.y <= 0.0 || sp.y >= 1.0 || sp.z >= 1.0 {
@@ -157,7 +171,9 @@ fn shadow_factor(sp: vec4<f32>, n_dot_l: f32) -> f32 {
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    let n = normalize(in.normal);
+    let n_geo = normalize(in.normal);
+    let nmap = textureSample(normal_tex, normal_samp, in.uv).rgb;
+    let n = apply_normal_map(n_geo, in.uv, in.world_pos, nmap);
     let l = normalize(globals.light_dir.xyz);
     let view_dir = normalize(globals.camera_pos.xyz - in.world_pos);
     let half_vec = normalize(l + view_dir);
@@ -294,6 +310,7 @@ pub struct Renderer {
     tex_bind_group_layout: wgpu::BindGroupLayout,
     tex_sampler: wgpu::Sampler,
     default_tex_view: wgpu::TextureView,
+    default_normal_view: wgpu::TextureView,
     indirect_buffer: wgpu::Buffer,
     indirect_capacity: u32,
 
@@ -467,6 +484,18 @@ impl Renderer {
                 },
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
                     visibility: wgpu::ShaderStages::FRAGMENT,
                     ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
@@ -1043,12 +1072,32 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
         );
         let default_tex_view = default_tex.create_view(&wgpu::TextureViewDescriptor::default());
+        // Flat normal map (128,128,255).
+        let default_normal = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("default normal"),
+            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            wgpu::ImageCopyTexture { texture: &default_normal, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            &[128, 128, 255, 255],
+            wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(4), rows_per_image: Some(1) },
+            wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+        );
+        let default_normal_view = default_normal.create_view(&wgpu::TextureViewDescriptor::default());
         let tex_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("tex bind group"),
             layout: &tex_layout,
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&default_tex_view) },
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&tex_sampler) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&default_normal_view) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&tex_sampler) },
             ],
         });
         let tex_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -1133,6 +1182,7 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             tex_bind_group_layout: tex_layout,
             tex_sampler,
             default_tex_view,
+            default_normal_view,
             indirect_buffer,
             indirect_capacity,
             meshes,
@@ -1609,10 +1659,47 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             entries: &[
                 wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
                 wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.tex_sampler) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&self.default_normal_view) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.tex_sampler) },
             ],
         });
         self.tex_bind_group = new_bind_group;
         self.default_tex_view = view;
+    }
+
+    /// Replace the tangent-space normal map (RGBA8).
+    pub fn set_normal_texture(&mut self, rgba: &[u8], w: u32, h: u32) {
+        let w = w.max(1);
+        let h = h.max(1);
+        let tex = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("normal map"),
+            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        self.queue.write_texture(
+            wgpu::ImageCopyTexture { texture: &tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            rgba,
+            wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(4 * w), rows_per_image: Some(h) },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
+        let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let new_bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("tex bind group"),
+            layout: &self.tex_bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&self.default_tex_view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.tex_sampler) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&view) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.tex_sampler) },
+            ],
+        });
+        self.tex_bind_group = new_bind_group;
+        self.default_normal_view = view;
     }
 
     /// Upload and draw a skinned mesh with GPU skinning.

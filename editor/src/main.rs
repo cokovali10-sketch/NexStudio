@@ -395,6 +395,26 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
         self.camera.focus(center, radius.max(0.5));
     }
 
+    fn load_normal_texture(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("Image", &["png", "jpg", "jpeg", "bmp"])
+            .set_title("Load normal map")
+            .pick_file()
+        {
+            match image::open(&path) {
+                Ok(img) => {
+                    let rgba = img.to_rgba8();
+                    let (w, h) = rgba.dimensions();
+                    if let Some(r) = self.renderer.as_mut() {
+                        r.set_normal_texture(&rgba.into_raw(), w, h);
+                        self.log(Level::Info, format!("Loaded normal map {}x{}", w, h));
+                    }
+                }
+                Err(e) => self.log(Level::Error, format!("Normal map load failed: {e}")),
+            }
+        }
+    }
+
     fn load_texture(&mut self) {
         if let Some(path) = rfd::FileDialog::new()
             .add_filter("Image", &["png", "jpg", "jpeg", "bmp"])
@@ -439,6 +459,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
             "save" => self.save_project(),
             "export_gltf" => self.export_gltf(),
             "load_texture" => self.load_texture(),
+            "load_normal_texture" => self.load_normal_texture(),
             "import_nex" => self.import_nex_scene(),
             "play" => self.toggle_play(),
             "undo" => self.undo(),
@@ -1280,6 +1301,10 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                     }
                     if ui.button("Load Texture...").clicked() {
                         self.load_texture();
+                        ui.close_menu();
+                    }
+                    if ui.button("Load Normal Map...").clicked() {
+                        self.load_normal_texture();
                         ui.close_menu();
                     }
                     if ui.button("Import NEX Scene").clicked() {
