@@ -49,8 +49,35 @@ pub fn export_scene(scene: &Scene) -> Result<String, String> {
         nodes.push(node);
     }
 
+    // Animations: each clip animates entity 0's translation.
+    let mut animations: Vec<Value> = Vec::new();
+    if !scene.animations.is_empty() && !nodes.is_empty() {
+        for clip in &scene.animations {
+            if clip.keyframes.len() < 2 {
+                continue;
+            }
+            let times: Vec<f32> = clip.keyframes.iter().map(|k| k.t).collect();
+            let trans: Vec<f32> = clip
+                .keyframes
+                .iter()
+                .flat_map(|k| k.transform.position.to_array())
+                .collect();
+            let time_bytes = pack_f32_slice(&times);
+            let time_view = add_buffer_view(&mut bin, &mut buffer_views, &time_bytes);
+            let time_acc = add_accessor(&mut accessors, time_view, 1, 5126, times.len() as u32, None);
+            let trans_bytes = pack_f32_slice(&trans);
+            let trans_view = add_buffer_view(&mut bin, &mut buffer_views, &trans_bytes);
+            let trans_acc = add_accessor(&mut accessors, trans_view, 3, 5126, clip.keyframes.len() as u32, None);
+            animations.push(json!({
+                "name": clip.name,
+                "channels": [{ "sampler": 0, "target": { "node": 0, "path": "translation" } }],
+                "samplers": [{ "input": time_acc, "output": trans_acc, "interpolation": "LINEAR" }],
+            }));
+        }
+    }
+
     let base64 = base64_encode(&bin);
-    let gltf = json!({
+    let mut gltf = json!({
         "asset": { "version": "2.0", "generator": "NexStudio" },
         "scene": 0,
         "scenes": [{ "nodes": (0..nodes.len()).collect::<Vec<_>>() }],
@@ -60,6 +87,9 @@ pub fn export_scene(scene: &Scene) -> Result<String, String> {
         "bufferViews": buffer_views,
         "accessors": accessors,
     });
+    if !animations.is_empty() {
+        gltf["animations"] = Value::Array(animations);
+    }
 
     serde_json::to_string_pretty(&gltf).map_err(|e| e.to_string())
 }
@@ -233,7 +263,7 @@ fn base64_encode(data: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene::Entity;
+    use crate::scene::{Entity, Transform};
 
     #[test]
     fn exports_valid_gltf_json() {
@@ -254,6 +284,21 @@ mod tests {
     #[test]
     fn base64_of_empty_is_empty() {
         assert_eq!(base64_encode(&[]), "");
+    }
+
+    #[test]
+    fn exports_animations() {
+        use crate::animation::AnimationClip;
+        let mut scene = Scene::default();
+        scene.add(Entity::new("A", Primitive::Cube, Vec3::ZERO));
+        let mut clip = AnimationClip::new("walk");
+        clip.add_keyframe(0.0, Default::default());
+        clip.add_keyframe(1.0, Transform { position: Vec3::new(1.0, 0.0, 0.0), ..Default::default() });
+        scene.animations.push(clip);
+        let json = export_scene(&scene).unwrap();
+        let v: Value = serde_json::from_str(&json).unwrap();
+        assert!(v["animations"].is_array());
+        assert_eq!(v["animations"][0]["name"], "walk");
     }
 
     #[test]

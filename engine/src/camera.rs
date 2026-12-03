@@ -75,7 +75,6 @@ impl Camera {
 
     /// Snap the camera to a named view preset (front/back/top/side/perspective).
     pub fn set_preset(&mut self, preset: &str) {
-        let d = self.distance;
         let (yaw, pitch) = match preset {
             "front" => (0.0, 0.0),
             "back" => (180.0, 0.0),
@@ -87,7 +86,11 @@ impl Camera {
         };
         self.yaw = yaw;
         self.pitch = pitch;
-        self.distance = d;
+    }
+
+    /// Turntable: rotate the camera around the target by `deg` degrees.
+    pub fn turntable(&mut self, deg: f32) {
+        self.yaw = (self.yaw + deg).rem_euclid(360.0);
     }
 
     pub fn orbit(&mut self, delta_x: f32, delta_y: f32) {

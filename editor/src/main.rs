@@ -1433,11 +1433,12 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 let fps = self.fps();
                 ui.label(
                     egui::RichText::new(format!(
-                        "{fps:.0} fps · {} draws · {} tris · {} particles · {} bodies",
+                        "{fps:.0} fps · {} draws · {} tris · {} particles · {} bodies · {} anims",
                         stats.draw_calls,
                         stats.triangles,
                         self.particles.particles.len(),
-                        self.physics.bodies.len()
+                        self.physics.bodies.len(),
+                        self.scene.animations.len()
                     ))
                     .monospace()
                     .size(11.0)
@@ -1968,6 +1969,9 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
         if let Some(p) = preset {
             self.camera.set_preset(p);
             self.log(Level::Info, format!("View: {p}"));
+        }
+        if ctx.input(|i| i.key_pressed(egui::Key::T)) {
+            self.camera.turntable(15.0);
         }
     }
 
