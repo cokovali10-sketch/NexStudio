@@ -1604,6 +1604,31 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                         self.anim_clip = nex_engine::AnimationClip::new("New Clip");
                         self.anim_state = nex_engine::AnimationState::default();
                     }
+                    if ui.button("Save to scene").clicked() {
+                        let idx = self
+                            .scene
+                            .animations
+                            .iter()
+                            .position(|c| c.name == self.anim_clip.name);
+                        let clip = self.anim_clip.clone();
+                        if let Some(i) = idx {
+                            self.scene.animations[i] = clip;
+                        } else {
+                            self.scene.animations.push(clip);
+                        }
+                        self.log(Level::Info, "Animation saved to scene");
+                    }
+                    ui.separator();
+                    ui.label("Scene clips:");
+                    let names: Vec<String> =
+                        self.scene.animations.iter().map(|c| c.name.clone()).collect();
+                    for (i, name) in names.iter().enumerate() {
+                        if ui.small_button(format!("Load {name}")).clicked() {
+                            self.anim_clip = self.scene.animations[i].clone();
+                            self.anim_state =
+                                nex_engine::AnimationState::new(self.anim_clip.clone());
+                        }
+                    }
                     ui.separator();
                     ui.checkbox(&mut self.anim_clip.smooth, "Smooth");
                 });
