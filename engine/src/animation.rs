@@ -17,7 +17,7 @@ pub struct Keyframe {
 }
 
 /// An animation clip: a sorted list of keyframes.
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AnimationClip {
     pub name: String,
     pub keyframes: Vec<Keyframe>,

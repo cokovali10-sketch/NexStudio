@@ -268,6 +268,7 @@ impl App {
             world: World::default(),
             selected: None,
             edit_meshes: std::collections::HashMap::new(),
+            animations: Vec::new(),
         };
         self.scene
             .add(nex_engine::Entity::new("Cube", Primitive::Cube, Vec3::ZERO));

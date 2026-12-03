@@ -231,6 +231,8 @@ pub struct ProjectFile {
     pub assets: Vec<AssetRef>,
     #[serde(default)]
     pub world: World,
+    #[serde(default)]
+    pub animations: Vec<crate::animation::AnimationClip>,
 }
 
 pub const PROJECT_FORMAT: u32 = 3;
@@ -249,6 +251,9 @@ pub struct Scene {
     /// Not serialized; rebuilt from primitives on load.
     #[serde(skip)]
     pub edit_meshes: HashMap<usize, EditableMesh>,
+    /// Animation clips saved with the project.
+    #[serde(default)]
+    pub animations: Vec<crate::animation::AnimationClip>,
 }
 
 impl Scene {
@@ -260,6 +265,7 @@ impl Scene {
             world: World::default(),
             selected: Some(0),
             edit_meshes: HashMap::new(),
+            animations: Vec::new(),
         };
         scene
             .entities
@@ -285,6 +291,7 @@ impl Scene {
             && self.assets == other.assets
             && self.world == other.world
             && self.edit_meshes == other.edit_meshes
+            && self.animations == other.animations
     }
 
     pub fn selected_entity(&self) -> Option<&Entity> {
@@ -381,6 +388,7 @@ impl Scene {
             entities: self.entities.clone(),
             assets: self.assets.clone(),
             world: self.world.clone(),
+            animations: self.animations.clone(),
         }
     }
 
@@ -396,6 +404,7 @@ impl Scene {
             assets: project.assets,
             world: project.world,
             edit_meshes: HashMap::new(),
+            animations: project.animations,
         }
     }
 
@@ -512,5 +521,18 @@ mod tests {
         let scene = Scene::demo();
         let json = scene.save_json();
         assert!(Scene::load_json(&json).is_ok());
+    }
+
+    #[test]
+    fn animations_roundtrip_through_project() {
+        let mut scene = Scene::demo();
+        let mut clip = crate::animation::AnimationClip::new("walk");
+        clip.add_keyframe(0.0, Transform::default());
+        clip.add_keyframe(1.0, Transform { position: Vec3::new(1.0, 0.0, 0.0), ..Default::default() });
+        scene.animations.push(clip);
+        let json = scene.save_json();
+        let loaded = Scene::load_json(&json).unwrap();
+        assert_eq!(loaded.animations.len(), 1);
+        assert_eq!(loaded.animations[0].name, "walk");
     }
 }
