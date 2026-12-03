@@ -294,6 +294,8 @@ pub struct Renderer {
     tex_bind_group_layout: wgpu::BindGroupLayout,
     tex_sampler: wgpu::Sampler,
     default_tex_view: wgpu::TextureView,
+    indirect_buffer: wgpu::Buffer,
+    indirect_capacity: u32,
 
     meshes: HashMap<MeshKey, Vec<GpuMesh>>,
     grid_buffer: wgpu::Buffer,
@@ -1055,6 +1057,14 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             push_constant_ranges: &[],
         });
 
+        let indirect_capacity = 1024u32;
+        let indirect_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("indirect args"),
+            size: (indirect_capacity as u64) * 20,
+            usage: wgpu::BufferUsages::INDIRECT | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
         let mut meshes = HashMap::new();
         meshes.insert(
             MeshKey::Primitive(Primitive::Cube),
@@ -1123,6 +1133,8 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             tex_bind_group_layout: tex_layout,
             tex_sampler,
             default_tex_view,
+            indirect_buffer,
+            indirect_capacity,
             meshes,
             grid_buffer,
             grid_vertices: grid.len() as u32,
@@ -1434,6 +1446,9 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
         pass.set_bind_group(0, &self.globals_bind_group, &[]);
         pass.set_bind_group(1, &self.shadow_bind_group, &[]);
         pass.set_bind_group(2, &self.tex_bind_group, &[]);
+        // Instance buffer covers all instances; per-group indirect args select the range.
+        pass.set_vertex_buffer(1, self.object_buffer.slice(..));
+        let mut group_index = 0u32;
         for ((key, lod), start, count) in &draws {
             // Ensure the mesh (and edited mesh) is uploaded.
             if !self.meshes.contains_key(key) {
@@ -1455,16 +1470,19 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             };
             // Clamp LOD to available levels.
             let gpu = &chain[(*lod as usize).min(chain.len() - 1)];
-            pass.set_vertex_buffer(0, gpu.vertex_buffer.slice(..));
-            pass.set_vertex_buffer(
-                1,
-                self.object_buffer
-                    .slice(*start as u64 * self.object_stride..(*start + *count) as u64 * self.object_stride),
+            // Indirect args: index_count, instance_count, first_index, base_vertex, first_instance.
+            let args: [u32; 5] = [gpu.index_count, *count, 0, 0, *start];
+            self.queue.write_buffer(
+                &self.indirect_buffer,
+                group_index as u64 * 20,
+                bytemuck::cast_slice(&args),
             );
+            pass.set_vertex_buffer(0, gpu.vertex_buffer.slice(..));
             pass.set_index_buffer(gpu.index_buffer.slice(..), wgpu::IndexFormat::Uint32);
-            pass.draw_indexed(0..gpu.index_count, 0, 0..*count);
+            pass.draw_indexed_indirect(&self.indirect_buffer, group_index as u64 * 20);
             self.stats.draw_calls += 1;
             self.stats.triangles += gpu.index_count / 3 * *count;
+            group_index += 1;
         }
 
         // --- Wireframe overlay ------------------------------------------------
