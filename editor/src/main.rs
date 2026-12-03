@@ -66,6 +66,8 @@ struct App {
     show_materials: bool,
     show_uv: bool,
     show_timeline: bool,
+    show_statemachine: bool,
+    sm: nex_engine::StateMachine,
     show_profiler: bool,
     profiler: profiler::ProfilerHistory,
     particles: nex_engine::ParticleSystem,
@@ -125,6 +127,8 @@ impl App {
             show_materials: false,
             show_uv: false,
             show_timeline: false,
+            show_statemachine: false,
+            sm: nex_engine::StateMachine::new(),
             show_profiler: false,
             profiler: profiler::ProfilerHistory::default(),
             particles: nex_engine::ParticleSystem::new(nex_engine::Emitter::default()),
@@ -1318,7 +1322,8 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                     ui.checkbox(&mut self.show_profiler, "Profiler");
                     ui.checkbox(&mut self.show_particles, "Particles");
                     ui.checkbox(&mut self.show_physics, "Physics");
-                    ui.checkbox(&mut self.show_timeline, "Timeline");
+                ui.checkbox(&mut self.show_timeline, "Timeline");
+                ui.checkbox(&mut self.show_statemachine, "State Machine");
                     ui.checkbox(&mut self.show_materials, "Material Graph");
                     ui.checkbox(&mut self.show_uv, "UV Editor");
                     ui.close_menu();
@@ -1480,6 +1485,54 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 profiler::draw(ui, &self.profiler);
             });
         self.show_profiler = open;
+    }
+
+    fn ui_statemachine(&mut self, ctx: &Context) {
+        if !self.show_statemachine {
+            return;
+        }
+        let mut open = self.show_statemachine;
+        egui::Window::new("State Machine")
+            .open(&mut open)
+            .default_width(360.0)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    if ui.button("Add Walk state").clicked() {
+                        let mut c = nex_engine::AnimationClip::new("walk");
+                        c.add_keyframe(0.0, Default::default());
+                        c.add_keyframe(1.0, nex_engine::Transform {
+                            position: Vec3::new(1.0, 0.0, 0.0),
+                            ..Default::default()
+                        });
+                        self.sm.add_state("walk", c);
+                    }
+                    if ui.button("Add Run state").clicked() {
+                        let mut c = nex_engine::AnimationClip::new("run");
+                        c.add_keyframe(0.0, Default::default());
+                        c.add_keyframe(1.0, nex_engine::Transform {
+                            position: Vec3::new(2.0, 0.0, 0.0),
+                            ..Default::default()
+                        });
+                        self.sm.add_state("run", c);
+                    }
+                    if ui.button("Clear").clicked() {
+                        self.sm = nex_engine::StateMachine::new();
+                    }
+                });
+                ui.separator();
+                ui.label(format!("current: {}", self.sm.current));
+                for name in self.sm.states.keys().cloned().collect::<Vec<_>>() {
+                    ui.label(format!("  state: {}", name));
+                }
+                ui.separator();
+                if ui.button("Enter walk (fade)").clicked() {
+                    self.sm.enter("walk", 0.2, None);
+                }
+                if ui.button("Enter run (fade)").clicked() {
+                    self.sm.enter("run", 0.2, None);
+                }
+            });
+        self.show_statemachine = open;
     }
 
     fn ui_timeline(&mut self, ctx: &Context) {
@@ -1909,6 +1962,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
             self.ui_material_graph(ctx);
             self.ui_uv_editor(ctx);
             self.ui_timeline(ctx);
+            self.ui_statemachine(ctx);
             self.ui_profiler(ctx);
             self.ui_particles(ctx);
             self.ui_physics(ctx);
