@@ -1232,8 +1232,9 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             .filter(|(_, e)| e.visible)
             .take(self.max_objects as usize)
             .map(|(i, e)| {
-                let c = e.transform.position;
-                let s = e.transform.scale;
+                let wt = scene.world_transform(i);
+                let c = wt.position;
+                let s = wt.scale;
                 // Circumsphere radius from the largest scale axis, so the
                 // AABB is conservative under rotation and edited meshes.
                 // Use the full 3D length (cube half-extent * sqrt(3)) to avoid
@@ -1262,7 +1263,7 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             .filter(|(_, ok)| **ok)
             .map(|((i, _), _)| {
                 let e = &scene.entities[*i];
-                let model = e.transform.matrix();
+                let model = scene.world_transform(*i).matrix();
                 (
                     *i,
                     ObjectUniform {

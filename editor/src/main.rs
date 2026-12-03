@@ -850,6 +850,35 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                     ui.label("Color");
                     changed |= ui.color_edit_button_rgb(&mut entity.color).changed();
                 });
+                // Parent hierarchy.
+                ui.horizontal(|ui| {
+                    ui.label("Parent");
+                    let mut parent = entity.parent.map(|p| p as i32).unwrap_or(-1);
+                    let before = parent;
+                    egui::ComboBox::from_id_salt("parent")
+                        .selected_text(if parent < 0 {
+                            "None".to_string()
+                        } else {
+                            self.scene
+                                .entities
+                                .get(parent as usize)
+                                .map(|e| e.name.clone())
+                                .unwrap_or_else(|| "?".to_string())
+                        })
+                        .show_ui(ui, |ui| {
+                            ui.selectable_value(&mut parent, -1, "None");
+                            for (j, other) in self.scene.entities.iter().enumerate() {
+                                if j == index {
+                                    continue;
+                                }
+                                ui.selectable_value(&mut parent, j as i32, &other.name);
+                            }
+                        });
+                    if parent != before {
+                        entity.parent = if parent < 0 { None } else { Some(parent as usize) };
+                        changed = true;
+                    }
+                });
                 changed |= ui
                     .add(
                         egui::Slider::new(&mut entity.metallic, 0.0..=1.0)

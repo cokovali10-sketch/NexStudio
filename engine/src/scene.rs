@@ -1,7 +1,7 @@
 //! Scene graph: entities, transforms, mesh sources, assets and project files.
 
 use crate::editable::EditableMesh;
-use crate::math::{Mat4, Vec3, mat_trs};
+use crate::math::{Mat4, Vec3, mat_mul, mat_trs};
 use crate::rig::Skeleton;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -121,6 +121,23 @@ fn default_roughness() -> f32 {
     0.55
 }
 
+/// Compose parent then child transform (parent * child).
+fn compose_transform(parent: Transform, child: Transform) -> Transform {
+    let pm = parent.matrix();
+    let cm = child.matrix();
+    let m = mat_mul(pm, cm);
+    // Decompose: position = m * origin; scale = column lengths; rotation kept from child (approx).
+    let pos = Vec3::new(m[3][0], m[3][1], m[3][2]);
+    let sx = Vec3::new(m[0][0], m[0][1], m[0][2]).length();
+    let sy = Vec3::new(m[1][0], m[1][1], m[1][2]).length();
+    let sz = Vec3::new(m[2][0], m[2][1], m[2][2]).length();
+    Transform {
+        position: pos,
+        rotation: child.rotation,
+        scale: Vec3::new(sx, sy, sz),
+    }
+}
+
 fn default_normal_scale() -> f32 {
     1.0
 }
@@ -147,6 +164,9 @@ pub struct Entity {
     #[serde(default = "default_ao")]
     pub ao: f32,
     pub visible: bool,
+    /// Optional parent entity index (scene hierarchy).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<usize>,
     /// Optional skeleton for skinned rendering (not yet wired to GPU).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skeleton: Option<Skeleton>,
@@ -168,6 +188,7 @@ impl Entity {
             normal_scale: 1.0,
             ao: 1.0,
             visible: true,
+            parent: None,
             skeleton: None,
         }
     }
@@ -187,6 +208,7 @@ impl Entity {
             normal_scale: 1.0,
             ao: 1.0,
             visible: true,
+            parent: None,
             skeleton: None,
         }
     }
@@ -271,6 +293,28 @@ impl Scene {
 
     pub fn selected_entity_mut(&mut self) -> Option<&mut Entity> {
         self.selected.and_then(|i| self.entities.get_mut(i))
+    }
+
+    /// Resolve an entity's world transform by walking the parent chain.
+    pub fn world_transform(&self, index: usize) -> Transform {
+        let mut chain = Vec::new();
+        let mut cur = index;
+        let mut guard = 0;
+        while let Some(e) = self.entities.get(cur) {
+            chain.push(e.transform);
+            match e.parent {
+                Some(p) if p < self.entities.len() && guard < 64 => {
+                    cur = p;
+                    guard += 1;
+                }
+                _ => break,
+            }
+        }
+        let mut result = Transform::default();
+        for t in chain.iter().rev() {
+            result = compose_transform(result, *t);
+        }
+        result
     }
 
     pub fn add(&mut self, entity: Entity) -> usize {
@@ -410,6 +454,16 @@ mod tests {
         scene.selected = Some(dup);
         scene.remove_selected().unwrap();
         assert!(scene.selected.unwrap() < scene.entities.len());
+    }
+
+    #[test]
+    fn world_transform_composes_parent() {
+        let mut scene = Scene::default();
+        let parent = scene.add(Entity::new("Parent", Primitive::Cube, Vec3::new(10.0, 0.0, 0.0)));
+        let child = scene.add(Entity::new("Child", Primitive::Cube, Vec3::new(5.0, 0.0, 0.0)));
+        scene.entities[child].parent = Some(parent);
+        let wt = scene.world_transform(child);
+        assert!((wt.position.x - 15.0).abs() < 1e-4);
     }
 
     #[test]
