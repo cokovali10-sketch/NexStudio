@@ -1326,6 +1326,14 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 ui.checkbox(&mut self.show_statemachine, "State Machine");
                     ui.checkbox(&mut self.show_materials, "Material Graph");
                     ui.checkbox(&mut self.show_uv, "UV Editor");
+                    ui.separator();
+                    ui.label("View presets:");
+                    if ui.button("Front (F1)").clicked() { self.camera.set_preset("front"); ui.close_menu(); }
+                    if ui.button("Back (F2)").clicked() { self.camera.set_preset("back"); ui.close_menu(); }
+                    if ui.button("Left (F3)").clicked() { self.camera.set_preset("left"); ui.close_menu(); }
+                    if ui.button("Right (F4)").clicked() { self.camera.set_preset("right"); ui.close_menu(); }
+                    if ui.button("Top (F5)").clicked() { self.camera.set_preset("top"); ui.close_menu(); }
+                    if ui.button("Bottom (F6)").clicked() { self.camera.set_preset("bottom"); ui.close_menu(); }
                     ui.close_menu();
                 });
                 ui.menu_button("Help", |ui| {
@@ -1895,6 +1903,20 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
         }
         if frame_all {
             self.frame_all();
+        }
+        // View presets.
+        let preset = ctx.input(|i| {
+            if i.key_pressed(egui::Key::F1) { Some("front") }
+            else if i.key_pressed(egui::Key::F2) { Some("back") }
+            else if i.key_pressed(egui::Key::F3) { Some("left") }
+            else if i.key_pressed(egui::Key::F4) { Some("right") }
+            else if i.key_pressed(egui::Key::F5) { Some("top") }
+            else if i.key_pressed(egui::Key::F6) { Some("bottom") }
+            else { None }
+        });
+        if let Some(p) = preset {
+            self.camera.set_preset(p);
+            self.log(Level::Info, format!("View: {p}"));
         }
     }
 

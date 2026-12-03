@@ -73,6 +73,23 @@ impl Camera {
         mat_mul(self.projection(aspect), self.view())
     }
 
+    /// Snap the camera to a named view preset (front/back/top/side/perspective).
+    pub fn set_preset(&mut self, preset: &str) {
+        let d = self.distance;
+        let (yaw, pitch) = match preset {
+            "front" => (0.0, 0.0),
+            "back" => (180.0, 0.0),
+            "left" => (-90.0, 0.0),
+            "right" => (90.0, 0.0),
+            "top" => (0.0, 89.9),
+            "bottom" => (0.0, -89.9),
+            _ => (self.yaw, self.pitch),
+        };
+        self.yaw = yaw;
+        self.pitch = pitch;
+        self.distance = d;
+    }
+
     pub fn orbit(&mut self, delta_x: f32, delta_y: f32) {
         self.yaw = (self.yaw - delta_x * 0.35).rem_euclid(360.0);
         self.pitch = (self.pitch + delta_y * 0.35).clamp(-89.0, 89.0);
@@ -136,6 +153,15 @@ mod tests {
             cam.zoom(-500.0);
         }
         assert!(cam.distance <= 200.0);
+    }
+
+    #[test]
+    fn preset_sets_orientation() {
+        let mut cam = Camera::default();
+        cam.set_preset("top");
+        assert!((cam.pitch - 89.9).abs() < 1e-3);
+        cam.set_preset("front");
+        assert!(cam.yaw.abs() < 1e-3 && cam.pitch.abs() < 1e-3);
     }
 
     #[test]
