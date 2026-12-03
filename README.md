@@ -103,6 +103,9 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
 | `Ctrl+S` / `Ctrl+Z` / `Ctrl+Y` | Save / undo / redo |
 | `Ctrl+P` | Play / stop NEX script |
 | `Ctrl+K` | Command palette |
+| `Ctrl+D` | Duplicate selected |
+| `G` | Toggle ground grid |
+| `T` | Turntable camera +15° |
 | `Z` | Toggle wireframe overlay |
 | `Home` | Frame all (camera frames whole scene) |
 | `Ctrl` (drag) | Snap gizmo drag to 0.25 grid |

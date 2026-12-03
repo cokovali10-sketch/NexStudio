@@ -317,6 +317,7 @@ pub struct Renderer {
     meshes: HashMap<MeshKey, Vec<GpuMesh>>,
     grid_buffer: wgpu::Buffer,
     grid_vertices: u32,
+    grid_visible: bool,
 
     depth_view: Option<wgpu::TextureView>,
     depth_size: (u32, u32),
@@ -1188,6 +1189,7 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             meshes,
             grid_buffer,
             grid_vertices: grid.len() as u32,
+            grid_visible: true,
             depth_view: None,
             depth_size: (0, 0),
             wireframe: false,
@@ -1487,9 +1489,11 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
 
         pass.set_pipeline(&self.line_pipeline);
         pass.set_bind_group(0, &self.globals_bind_group, &[]);
-        pass.set_vertex_buffer(0, self.grid_buffer.slice(..));
-        pass.draw(0..self.grid_vertices, 0..1);
-        self.stats.draw_calls += 1;
+        if self.grid_visible {
+            pass.set_vertex_buffer(0, self.grid_buffer.slice(..));
+            pass.draw(0..self.grid_vertices, 0..1);
+            self.stats.draw_calls += 1;
+        }
 
         // --- Instanced scene draw --------------------------------------------
         pass.set_pipeline(&self.scene_pipeline);
@@ -1871,6 +1875,15 @@ fn upload_mesh(device: &wgpu::Device, data: &MeshData) -> GpuMesh {
 }
 
 impl Renderer {
+    /// Toggle the ground grid.
+    pub fn set_grid(&mut self, visible: bool) {
+        self.grid_visible = visible;
+    }
+
+    pub fn grid_visible(&self) -> bool {
+        self.grid_visible
+    }
+
     /// Toggle wireframe overlay.
     pub fn set_wireframe(&mut self, enabled: bool) {
         self.wireframe = enabled;

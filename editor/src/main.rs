@@ -1916,6 +1916,16 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
         if palette_key {
             self.palette.toggle();
         }
+        let dup = ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::D));
+        if dup {
+            self.scene.duplicate_selected();
+        }
+        let grid = ctx.input(|i| i.key_pressed(egui::Key::G) && !i.modifiers.command);
+        if grid {
+            if let Some(r) = self.renderer.as_mut() {
+                r.set_grid(!r.grid_visible());
+            }
+        }
         if ctx.wants_keyboard_input() {
             return;
         }
