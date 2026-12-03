@@ -12,6 +12,7 @@ pub mod physics;
 pub mod renderer;
 pub mod rig;
 pub mod scene;
+pub mod statemachine;
 
 pub use animation::{AnimationClip, AnimationState, Keyframe};
 pub use camera::Camera;
@@ -22,3 +23,4 @@ pub use physics::{Collider, PhysicsWorld, RigidBody};
 pub use renderer::{MeshKey, RenderStats, Renderer, ViewportRect};
 pub use rig::{Bone, Skeleton, SkinVertex, SkinnedMesh, skin_mesh};
 pub use scene::{AssetRef, Entity, MeshSource, Primitive, Scene, Transform, World};
+pub use statemachine::{State, StateMachine, Transition};
