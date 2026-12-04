@@ -42,6 +42,8 @@ struct Globals {
     light_color: [f32; 4],
     ambient_sky: [f32; 4],
     ambient_ground: [f32; 4],
+    point_pos: [f32; 4],
+    point_color: [f32; 4],
 }
 
 #[repr(C)]
@@ -71,6 +73,8 @@ struct Globals {
     light_color: vec4<f32>,
     ambient_sky: vec4<f32>,
     ambient_ground: vec4<f32>,
+    point_pos: vec4<f32>,
+    point_color: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> globals: Globals;
 
@@ -208,11 +212,18 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let kd = (vec3<f32>(1.0) - fresnel) * (1.0 - metallic);
     let shadow = shadow_factor(in.shadow_pos, n_dot_l);
     let direct = (kd * albedo / 3.14159265 + specular) * light * n_dot_l * shadow;
+    // Point light.
+    let pv = globals.point_pos.xyz - in.world_pos;
+    let pd = length(pv);
+    let pl = pv / max(pd, 1e-4);
+    let pn = max(dot(n, pl), 0.0);
+    let patt = globals.point_color.w / (1.0 + pd * pd * 0.1);
+    let pdirect = (kd * albedo / 3.14159265 + specular) * globals.point_color.rgb * pn * patt;
     let ambient = albedo * hemi * (1.0 - metallic * 0.6) * ao;
     let rim = pow(1.0 - n_dot_v, 3.0) * 0.10 * hemi;
     let emit = in.emission.rgb + textureSample(emissive_tex, emissive_samp, in.uv).rgb;
 
-    var color = direct + ambient + rim + emit;
+    var color = direct + pdirect + ambient + rim + emit;
 
     // Atmospheric distance fog toward the sky colour.
     let dist = length(globals.camera_pos.xyz - in.world_pos);
@@ -406,6 +417,8 @@ impl Renderer {
                 world.ambient_ground[2],
                 1.0,
             ],
+            point_pos: [0.0, 3.0, 0.0, 1.0],
+            point_color: [1.0, 0.9, 0.7, 0.0],
         };
         let globals_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("globals"),
@@ -773,7 +786,7 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) color: vec4<f32> 
             label: Some("skin shader"),
             source: wgpu::ShaderSource::Wgsl(
                 r#"
-struct Globals { view_proj: mat4x4<f32>, camera_pos: vec4<f32>, light_dir: vec4<f32>, light_color: vec4<f32>, ambient_sky: vec4<f32>, ambient_ground: vec4<f32> };
+struct Globals { view_proj: mat4x4<f32>, camera_pos: vec4<f32>, light_dir: vec4<f32>, light_color: vec4<f32>, ambient_sky: vec4<f32>, ambient_ground: vec4<f32>, point_pos: vec4<f32>, point_color: vec4<f32> };
 @group(0) @binding(0) var<uniform> g: Globals;
 @group(1) @binding(0) var<uniform> bones: array<mat4x4<f32>, 64>;
 struct VIn {
@@ -1350,6 +1363,8 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
                 world.ambient_ground[2],
                 1.0,
             ],
+            point_pos: [0.0, 3.0, 0.0, 1.0],
+            point_color: [1.0, 0.9, 0.7, 0.0],
         };
         self.queue
             .write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
@@ -1905,6 +1920,8 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             light_color: [1.0, 0.95, 0.85, 1.0],
             ambient_sky: [0.5, 0.6, 0.8, 1.0],
             ambient_ground: [0.2, 0.2, 0.25, 1.0],
+            point_pos: [0.0, 3.0, 0.0, 1.0],
+            point_color: [1.0, 0.9, 0.7, 0.0],
         };
         self.queue
             .write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
