@@ -76,17 +76,23 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
 - **UV editor** — `View > UV editor` draws the selected entity's UV layout on a
   checker grid with triangle overlay and vertex dots (primitives, glTF, edited).
 - **Profiler** — `View > Profiler` shows an FPS line graph plus draw/triangle/
-  culled history over the last 120 frames.
+  culled history over the last 120 frames, and CPU frame time min/avg/max (ms).
 - **Particles** — `View > Particles`: a CPU emitter (rate/speed/spread/gravity/
   life/size/color) rendered as unlit camera-facing billboards.
-- **Physics** — `View > Physics`: rigid bodies with gravity, ground + static
+- **Physics** — `View > Physics`: rigid bodies with gravity, ground, static
   AABB collision, restitution; add falling bodies and ground boxes live.
+- **State Machine** — `View > State Machine`: named animation states with
+  crossfade transitions (walk/run), live pose blending.
+- **Screenshot** — `nex-editor --smoke N --screenshot out.png` renders N frames
+  and writes a PNG (readback), CI-friendly.
+- **Camera** — orbit (RMB), pan (MMB), zoom (wheel), fly (WASD/QE/Shift),
+  turntable (T), view presets (F1–F6), frame all (Home).
 - **Smoke mode** — `nex-editor --smoke 60 --asset assets/test_cube.gltf` renders
   a fixed number of frames, prints render stats and exits (CI-friendly).
-- **Tests** — 65 unit tests over math, meshes, editable mesh ops, glTF
-  import/export round-trip, scene serialization, PBR world state, gizmo picking,
-  frustum planes, native culling/transform, animation, rigging/skinning (CPU +
-  GPU), particles, physics, NEX scene parsing and NEX FFI loading.
+- **Tests** — 73 unit tests over math, meshes, editable mesh ops, glTF
+  import/export round-trip (incl. animations), scene serialization, PBR world
+  state, gizmo picking, frustum planes, native culling/transform, animation,
+  state machine, rigging/skinning, particles, physics, NEX scene parsing/FFI.
 
 ## Controls
 
