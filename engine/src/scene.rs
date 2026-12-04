@@ -146,6 +146,10 @@ fn default_ao() -> f32 {
     1.0
 }
 
+fn default_uv_scale() -> [f32; 2] {
+    [1.0, 1.0]
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Entity {
     pub name: String,
@@ -163,6 +167,10 @@ pub struct Entity {
     pub normal_scale: f32,
     #[serde(default = "default_ao")]
     pub ao: f32,
+    #[serde(default = "default_uv_scale")]
+    pub uv_scale: [f32; 2],
+    #[serde(default)]
+    pub uv_offset: [f32; 2],
     pub visible: bool,
     /// Optional parent entity index (scene hierarchy).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -187,6 +195,8 @@ impl Entity {
             emission: [0.0, 0.0, 0.0],
             normal_scale: 1.0,
             ao: 1.0,
+            uv_scale: [1.0, 1.0],
+            uv_offset: [0.0, 0.0],
             visible: true,
             parent: None,
             skeleton: None,
@@ -207,6 +217,8 @@ impl Entity {
             emission: [0.0, 0.0, 0.0],
             normal_scale: 1.0,
             ao: 1.0,
+            uv_scale: [1.0, 1.0],
+            uv_offset: [0.0, 0.0],
             visible: true,
             parent: None,
             skeleton: None,

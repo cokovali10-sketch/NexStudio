@@ -51,8 +51,9 @@ struct ObjectUniform {
     color: [f32; 4],
     /// x = metallic, y = roughness, z = normal scale, w = AO
     params: [f32; 4],
-    /// RGB emission, A unused
     emission: [f32; 4],
+    /// x = uv scale, y = uv scale, z = uv offset x, w = uv offset y
+    uv_transform: [f32; 4],
 }
 
 #[repr(C)]
@@ -99,6 +100,7 @@ struct VsIn {
     @location(8) icolor: vec4<f32>,
     @location(9) iparams: vec4<f32>,
     @location(10) iemit: vec4<f32>,
+    @location(11) iuv: vec4<f32>,
 };
 
 struct VsOut {
@@ -122,7 +124,7 @@ fn vs_main(in: VsIn) -> VsOut {
     // Non-uniform scale: use the cofactor-ish approximation via the model's upper 3x3.
     out.normal = normalize((model * vec4<f32>(in.normal, 0.0)).xyz);
     out.color = in.color * in.icolor.rgb;
-    out.uv = in.uv;
+    out.uv = in.uv * in.iuv.xy + in.iuv.zw;
     out.params = in.iparams;
     out.emission = in.iemit;
     out.shadow_pos = light.light_view_proj * world;
@@ -564,7 +566,7 @@ impl Renderer {
         // Per-instance attributes: model (4x vec4) + color + params + emission.
         let instance_attrs = wgpu::vertex_attr_array![
             4 => Float32x4, 5 => Float32x4, 6 => Float32x4, 7 => Float32x4,
-            8 => Float32x4, 9 => Float32x4, 10 => Float32x4
+            8 => Float32x4, 9 => Float32x4, 10 => Float32x4, 11 => Float32x4
         ];
         let scene_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("scene pipeline"),
@@ -1403,6 +1405,7 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
                         color: [e.color[0], e.color[1], e.color[2], 1.0],
                         params: [e.metallic, e.roughness, e.normal_scale, e.ao],
                         emission: [e.emission[0], e.emission[1], e.emission[2], 1.0],
+                        uv_transform: [e.uv_scale[0], e.uv_scale[1], e.uv_offset[0], e.uv_offset[1]],
                     },
                 )
             })

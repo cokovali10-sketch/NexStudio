@@ -904,6 +904,15 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                     ui.label("Color");
                     changed |= ui.color_edit_button_rgb(&mut entity.color).changed();
                 });
+                ui.horizontal(|ui| {
+                    ui.label("UV scale");
+                    changed |= ui
+                        .add(egui::Slider::new(&mut entity.uv_scale[0], 0.1..=10.0).text("u"))
+                        .changed();
+                    changed |= ui
+                        .add(egui::Slider::new(&mut entity.uv_scale[1], 0.1..=10.0).text("v"))
+                        .changed();
+                });
                 // Parent hierarchy.
                 ui.horizontal(|ui| {
                     ui.label("Parent");
