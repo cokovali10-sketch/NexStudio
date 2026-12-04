@@ -102,6 +102,7 @@ struct App {
     smoke_asset: Option<PathBuf>,
     smoke_instances: Option<u32>,
     screenshot_path: Option<PathBuf>,
+    snap_size: f32,
     frames: u32,
     playing: bool,
 }
@@ -160,6 +161,7 @@ impl App {
             smoke_asset: arg_value("--asset").map(PathBuf::from),
             smoke_instances: arg_value("--instances").and_then(|v| v.parse().ok()),
             screenshot_path: arg_value("--screenshot").map(PathBuf::from),
+            snap_size: 0.25,
             frames: 0,
             playing: false,
         };
@@ -1419,6 +1421,9 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 if ui.button("Export glTF").clicked() {
                     self.export_gltf();
                 }
+                ui.separator();
+                ui.label("Snap:");
+                ui.add(egui::DragValue::new(&mut self.snap_size).speed(0.05).range(0.01..=10.0).suffix("u"));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("⌘K Commands").clicked() {
                         self.palette.toggle();
@@ -1803,7 +1808,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                         if let Some(p) = pointer {
                             if let Some(entity) = self.scene.selected_entity_mut() {
                                 let ctrl = ctx.input(|i| i.modifiers.command);
-                                let snap = if ctrl { Some(0.25) } else { None };
+                                let snap = if ctrl { Some(self.snap_size) } else { None };
                                 drag.apply_with_snap(p, &mut entity.transform, snap);
                             }
                         }
