@@ -1709,6 +1709,61 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
         (w, h)
     }
 
+    /// Replace the ORM map (R=AO, G=roughness, B=metallic).
+    pub fn set_orm_texture(&mut self, rgba: &[u8], w: u32, h: u32) {
+        self.set_aux_texture(rgba, w, h, true);
+    }
+
+    /// Replace the emissive map.
+    pub fn set_emissive_texture(&mut self, rgba: &[u8], w: u32, h: u32) {
+        self.set_aux_texture(rgba, w, h, false);
+    }
+
+    fn set_aux_texture(&mut self, rgba: &[u8], w: u32, h: u32, is_orm: bool) {
+        let w = w.max(1);
+        let h = h.max(1);
+        let tex = self.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some(if is_orm { "orm map" } else { "emissive map" }),
+            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        self.queue.write_texture(
+            wgpu::ImageCopyTexture { texture: &tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            rgba,
+            wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(4 * w), rows_per_image: Some(h) },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
+        let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
+        let (orm_view, em_view) = if is_orm {
+            (&view, &self.default_emissive_view)
+        } else {
+            (&self.default_orm_view, &view)
+        };
+        let new_bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("tex bind group"),
+            layout: &self.tex_bind_group_layout,
+            entries: &[
+                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&self.default_tex_view) },
+                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.tex_sampler) },
+                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&self.default_normal_view) },
+                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.tex_sampler) },
+                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(orm_view) },
+                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&self.tex_sampler) },
+                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(em_view) },
+                wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::Sampler(&self.tex_sampler) },
+            ],
+        });
+        self.tex_bind_group = new_bind_group;
+        if is_orm {
+            self.default_orm_view = view;
+        } else {
+            self.default_emissive_view = view;
+        }
+    }
+
     /// Replace the base-color texture (RGBA8) with a generated mip chain.
     pub fn set_texture(&mut self, rgba: &[u8], w: u32, h: u32) {
         let w = w.max(1);

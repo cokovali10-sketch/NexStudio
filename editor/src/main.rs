@@ -400,6 +400,30 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
         self.camera.focus(center, radius.max(0.5));
     }
 
+    fn load_map_texture(&mut self, kind: &str) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("Image", &["png", "jpg", "jpeg", "bmp"])
+            .set_title(format!("Load {kind} map"))
+            .pick_file()
+        {
+            match image::open(&path) {
+                Ok(img) => {
+                    let rgba = img.to_rgba8();
+                    let (w, h) = rgba.dimensions();
+                    if let Some(r) = self.renderer.as_mut() {
+                        match kind {
+                            "ORM" => r.set_orm_texture(&rgba.into_raw(), w, h),
+                            "emissive" => r.set_emissive_texture(&rgba.into_raw(), w, h),
+                            _ => {}
+                        }
+                        self.log(Level::Info, format!("Loaded {kind} map {w}x{h}"));
+                    }
+                }
+                Err(e) => self.log(Level::Error, format!("{kind} map load failed: {e}")),
+            }
+        }
+    }
+
     fn load_normal_texture(&mut self) {
         if let Some(path) = rfd::FileDialog::new()
             .add_filter("Image", &["png", "jpg", "jpeg", "bmp"])
@@ -1310,6 +1334,14 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                     }
                     if ui.button("Load Normal Map...").clicked() {
                         self.load_normal_texture();
+                        ui.close_menu();
+                    }
+                    if ui.button("Load ORM Map...").clicked() {
+                        self.load_map_texture("ORM");
+                        ui.close_menu();
+                    }
+                    if ui.button("Load Emissive Map...").clicked() {
+                        self.load_map_texture("emissive");
                         ui.close_menu();
                     }
                     if ui.button("Import NEX Scene").clicked() {
