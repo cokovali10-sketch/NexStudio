@@ -101,6 +101,7 @@ struct App {
     smoke_frames: Option<u32>,
     smoke_asset: Option<PathBuf>,
     smoke_instances: Option<u32>,
+    screenshot_path: Option<PathBuf>,
     frames: u32,
     playing: bool,
 }
@@ -158,6 +159,7 @@ impl App {
             smoke_frames: arg_value("--smoke").and_then(|v| v.parse().ok()),
             smoke_asset: arg_value("--asset").map(PathBuf::from),
             smoke_instances: arg_value("--instances").and_then(|v| v.parse().ok()),
+            screenshot_path: arg_value("--screenshot").map(PathBuf::from),
             frames: 0,
             playing: false,
         };
@@ -2170,6 +2172,19 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
         }
 
         renderer.queue.submit(std::iter::once(encoder.finish()));
+
+        // Screenshot: read back the frame before present.
+        if let Some(path) = self.screenshot_path.clone() {
+            if self.frames == 0 {
+                let mut buf = Vec::new();
+                let (w, h) = renderer.read_texture(&output.texture, &mut buf);
+                if let Some(img) = image::RgbaImage::from_raw(w, h, buf) {
+                    let _ = img.save(&path);
+                    println!("screenshot: {}", path.display());
+                }
+            }
+        }
+
         output.present();
 
         if let Some(limit) = self.smoke_frames {

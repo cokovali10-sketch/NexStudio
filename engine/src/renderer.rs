@@ -362,7 +362,7 @@ impl Renderer {
             .find(|f| f.is_srgb())
             .unwrap_or(caps.formats[0]);
         let config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             format,
             width: size.width.max(1),
             height: size.height.max(1),
@@ -1599,6 +1599,46 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
                 self.stats.draw_calls += 1;
             }
         }
+    }
+
+    /// Copy the given texture to a readback buffer (RGBA8). Call before present.
+    pub fn read_texture(&self, texture: &wgpu::Texture, buf: &mut Vec<u8>) -> (u32, u32) {
+        let w = texture.width();
+        let h = texture.height();
+        let bpr = (w * 4 + 255) & !255;
+        let out = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("readback"),
+            size: (bpr * h) as u64,
+            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+            mapped_at_creation: false,
+        });
+        let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
+            label: Some("readback enc"),
+        });
+        enc.copy_texture_to_buffer(
+            wgpu::ImageCopyTexture { texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::ImageCopyBuffer { buffer: &out, layout: wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(bpr), rows_per_image: Some(h) } },
+            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        );
+        self.queue.submit(Some(enc.finish()));
+        let slice = out.slice(..);
+        let (tx, rx) = std::sync::mpsc::channel();
+        slice.map_async(wgpu::MapMode::Read, move |r| {
+            let _ = tx.send(r);
+        });
+        while rx.try_recv().is_err() {
+            let _ = self.device.poll(wgpu::Maintain::Wait);
+        }
+        let _ = rx.recv();
+        let data = slice.get_mapped_range();
+        buf.clear();
+        for row in 0..h {
+            let start = (row * bpr) as usize;
+            buf.extend_from_slice(&data[start..start + (w * 4) as usize]);
+        }
+        drop(data);
+        out.unmap();
+        (w, h)
     }
 
     /// Replace the base-color texture (RGBA8) with a generated mip chain.
