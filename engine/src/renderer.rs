@@ -418,7 +418,12 @@ impl Renderer {
                 1.0,
             ],
             point_pos: [0.0, 3.0, 0.0, 1.0],
-            point_color: [1.0, 0.9, 0.7, 0.0],
+            point_color: [
+                world.point_color[0],
+                world.point_color[1],
+                world.point_color[2],
+                if world.point_enabled { world.point_power } else { 0.0 },
+            ],
         };
         let globals_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("globals"),
@@ -1364,7 +1369,12 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
                 1.0,
             ],
             point_pos: [0.0, 3.0, 0.0, 1.0],
-            point_color: [1.0, 0.9, 0.7, 0.0],
+            point_color: [
+                world.point_color[0],
+                world.point_color[1],
+                world.point_color[2],
+                if world.point_enabled { world.point_power } else { 0.0 },
+            ],
         };
         self.queue
             .write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));

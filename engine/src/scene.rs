@@ -89,6 +89,12 @@ pub struct World {
     pub sun_color: [f32; 3],
     pub ambient_sky: [f32; 3],
     pub ambient_ground: [f32; 3],
+    #[serde(default)]
+    pub point_enabled: bool,
+    #[serde(default)]
+    pub point_color: [f32; 3],
+    #[serde(default = "default_point_power")]
+    pub point_power: f32,
 }
 
 impl Default for World {
@@ -100,8 +106,15 @@ impl Default for World {
             sun_color: [1.0, 0.96, 0.90],
             ambient_sky: [0.24, 0.28, 0.38],
             ambient_ground: [0.10, 0.11, 0.14],
+            point_enabled: false,
+            point_color: [1.0, 0.9, 0.7],
+            point_power: 0.0,
         }
     }
+}
+
+fn default_point_power() -> f32 {
+    0.0
 }
 
 impl World {
