@@ -149,6 +149,94 @@ pub fn plane(size: f32, color: [f32; 3]) -> MeshData {
 }
 
 /// Line-list vertices for a ground grid, returned as raw `[x, y, z, r, g, b]` pairs.
+/// A cone (radius, height, segments).
+pub fn cone(radius: f32, height: f32, segments: u32, color: [f32; 3]) -> MeshData {
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+    let seg = segments.max(3);
+    let half = height * 0.5;
+    vertices.push(Vertex::with_uv([0.0, half, 0.0], [0.0, 1.0, 0.0], color, [0.5, 1.0]));
+    for i in 0..=seg {
+        let u = i as f32 / seg as f32;
+        let a = u * std::f32::consts::TAU;
+        let (s, c) = a.sin_cos();
+        vertices.push(Vertex::with_uv([radius * c, -half, radius * s], [c, 0.3, s], color, [u, 0.0]));
+    }
+    for i in 0..seg {
+        indices.extend_from_slice(&[0, i as u32 + 1, i as u32 + 2]);
+    }
+    MeshData { vertices, indices }
+}
+
+/// A torus (major radius, minor radius, segments, sides).
+pub fn torus(major: f32, minor: f32, seg: u32, sides: u32, color: [f32; 3]) -> MeshData {
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+    let (seg, sides) = (seg.max(3), sides.max(3));
+    for i in 0..=seg {
+        let u = i as f32 / seg as f32;
+        let a = u * std::f32::consts::TAU;
+        let (sa, ca) = a.sin_cos();
+        for j in 0..=sides {
+            let v = j as f32 / sides as f32;
+            let b = v * std::f32::consts::TAU;
+            let (sb, cb) = b.sin_cos();
+            let r = major + minor * cb;
+            vertices.push(Vertex::with_uv(
+                [r * ca, minor * sb, r * sa],
+                [cb * ca, sb, cb * sa],
+                color,
+                [u, v],
+            ));
+        }
+    }
+    let row = sides + 1;
+    for i in 0..seg {
+        for j in 0..sides {
+            let a = i as u32 * row + j as u32;
+            let b = a + row;
+            indices.extend_from_slice(&[a, b, a + 1, a + 1, b, b + 1]);
+        }
+    }
+    MeshData { vertices, indices }
+}
+
+/// A procedural terrain heightmap (size, resolution, height, seed).
+pub fn terrain(size: f32, res: u32, height: f32, seed: u32, color: [f32; 3]) -> MeshData {
+    let res = res.max(2);
+    let mut vertices = Vec::new();
+    let mut indices = Vec::new();
+    let half = size * 0.5;
+    let mut rng = seed.wrapping_mul(1664525).wrapping_add(1013904223);
+    let mut noise = Vec::with_capacity((res as usize + 1) * (res as usize + 1));
+    for _ in 0..(res as usize + 1) * (res as usize + 1) {
+        rng = rng.wrapping_mul(1664525).wrapping_add(1013904223);
+        noise.push((rng as f32 / u32::MAX as f32) * height);
+    }
+    for z in 0..=res {
+        for x in 0..=res {
+            let fx = x as f32 / res as f32;
+            let fz = z as f32 / res as f32;
+            let y = noise[z as usize * (res as usize + 1) + x as usize];
+            vertices.push(Vertex::with_uv(
+                [-half + fx * size, y, -half + fz * size],
+                [0.0, 1.0, 0.0],
+                color,
+                [fx, fz],
+            ));
+        }
+    }
+    let row = res + 1;
+    for z in 0..res {
+        for x in 0..res {
+            let a = z as u32 * row + x as u32;
+            let b = a + row;
+            indices.extend_from_slice(&[a, b, a + 1, a + 1, b, b + 1]);
+        }
+    }
+    MeshData { vertices, indices }
+}
+
 pub fn grid_lines(half_extent: i32, step: f32) -> Vec<[f32; 6]> {
     let mut out = Vec::new();
     let extent = half_extent.max(1);
@@ -220,6 +308,13 @@ mod tests {
         let lines = grid_lines(2, 1.0);
         assert_eq!(lines.len() % 2, 0);
         assert_eq!(lines.len(), 5 * 4);
+    }
+
+    #[test]
+    fn cone_and_torus_and_terrain_build() {
+        assert!(!cone(0.5, 1.0, 16, [1.0; 3]).vertices.is_empty());
+        assert!(!torus(1.0, 0.3, 16, 8, [1.0; 3]).vertices.is_empty());
+        assert!(!terrain(10.0, 8, 2.0, 42, [1.0; 3]).vertices.is_empty());
     }
 
     #[test]
