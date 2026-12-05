@@ -238,6 +238,18 @@ impl App {
         }
     }
 
+    fn save_as(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("Nex Project", &["nexproj"])
+            .set_file_name("project.nexproj")
+            .set_title("Save project as")
+            .save_file()
+        {
+            self.project_path = path.clone();
+            self.save_project();
+        }
+    }
+
     fn save_project(&mut self) {
         let json = self.scene.save_json();
         match std::fs::write(&self.project_path, json) {
@@ -1430,7 +1442,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                         self.new_project();
                         ui.close_menu();
                     }
-                    ui.menu_button("New from template", |ui| {
+                ui.menu_button("New from template", |ui| {
                         if ui.button("Empty").clicked() {
                             self.new_project_template("Empty");
                             ui.close_menu();
@@ -1450,6 +1462,10 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                     }
                     if ui.button("Save  Ctrl+S").clicked() {
                         self.save_project();
+                        ui.close_menu();
+                    }
+                    if ui.button("Save As...").clicked() {
+                        self.save_as();
                         ui.close_menu();
                     }
                     ui.separator();
@@ -1501,6 +1517,14 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                             self.scene.remove_selected();
                             self.invalidate_edit_meshes();
                         }
+                        ui.close_menu();
+                    }
+                    if ui.button("Clear scene").clicked() {
+                        self.scene.entities.clear();
+                        self.scene.edit_meshes.clear();
+                        self.scene.selected = None;
+                        self.invalidate_edit_meshes();
+                        self.dirty = true;
                         ui.close_menu();
                     }
                 });
@@ -1590,6 +1614,9 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 ui.add(egui::DragValue::new(&mut self.camera.fov_deg).speed(1.0).range(10.0..=120.0).suffix("°"));
                 if ui.small_button("Reset cam").clicked() {
                     self.camera = nex_engine::Camera::default();
+                }
+                if ui.small_button(if self.camera.ortho { "Ortho ✓" } else { "Ortho" }).clicked() {
+                    self.camera.ortho = !self.camera.ortho;
                 }
                 ui.separator();
                 ui.label("Grid:");
@@ -1819,6 +1846,11 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                         c.name = format!("{} Copy", c.name);
                         self.anim_clip = c;
                         self.anim_state = nex_engine::AnimationState::new(self.anim_clip.clone());
+                    }
+                    if ui.button("Clear keys").clicked() {
+                        self.anim_clip.keyframes.clear();
+                        self.anim_clip.duration = 0.0;
+                        self.anim_state.clip = Some(self.anim_clip.clone());
                     }
                     ui.separator();
                     ui.label("Scene clips:");

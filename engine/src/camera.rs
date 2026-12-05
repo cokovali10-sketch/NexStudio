@@ -1,7 +1,7 @@
 //! Orbit camera used by the editor viewport.
 
 use crate::math::{
-    Mat4, Projected, Vec3, mat_inverse, mat_look_at, mat_mul, mat_perspective, mat_transform_point,
+    Mat4, Projected, Vec3, mat_inverse, mat_look_at, mat_mul, mat_ortho, mat_perspective, mat_transform_point,
     project,
 };
 use serde::{Deserialize, Serialize};
@@ -15,6 +15,8 @@ pub struct Camera {
     pub pitch: f32,
     pub distance: f32,
     pub fov_deg: f32,
+    #[serde(default)]
+    pub ortho: bool,
     pub near: f32,
     pub far: f32,
 }
@@ -27,6 +29,7 @@ impl Default for Camera {
             pitch: 28.0,
             distance: 9.0,
             fov_deg: 55.0,
+            ortho: false,
             near: 0.05,
             far: 500.0,
         }
@@ -61,12 +64,17 @@ impl Camera {
     }
 
     pub fn projection(&self, aspect: f32) -> Mat4 {
-        mat_perspective(
-            self.fov_deg.to_radians(),
-            aspect.max(1e-4),
-            self.near,
-            self.far,
-        )
+        if self.ortho {
+            let h = self.distance * (self.fov_deg.to_radians() * 0.5).tan();
+            mat_ortho(-h * aspect, h * aspect, -h, h, self.near, self.far)
+        } else {
+            mat_perspective(
+                self.fov_deg.to_radians(),
+                aspect.max(1e-4),
+                self.near,
+                self.far,
+            )
+        }
     }
 
     pub fn view_projection(&self, aspect: f32) -> Mat4 {
