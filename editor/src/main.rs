@@ -107,6 +107,7 @@ struct App {
     snap_size: f32,
     debug_view: u32,
     console_filter: u32,
+    grid_step: i32,
     frames: u32,
     playing: bool,
 }
@@ -169,6 +170,7 @@ impl App {
             snap_size: 0.25,
             debug_view: 0,
             console_filter: 0,
+            grid_step: 20,
             frames: 0,
             playing: false,
         };
@@ -1590,6 +1592,15 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                     self.camera = nex_engine::Camera::default();
                 }
                 ui.separator();
+                ui.label("Grid:");
+                let before = self.grid_step;
+                if ui.small_button("+").clicked() { self.grid_step += 1; }
+                if ui.small_button("-").clicked() { self.grid_step = (self.grid_step - 1).max(1); }
+                ui.label(format!("{}", self.grid_step));
+                if self.grid_step != before {
+                    if let Some(r) = self.renderer.as_mut() { r.set_grid_step(self.grid_step); }
+                }
+                ui.separator();
                 ui.label("Debug:");
                 let dbg = &mut self.debug_view;
                 for (v, name) in [(0u32, "Off"), (1, "Albedo"), (2, "Normal"), (3, "Rough"), (4, "Metal"), (5, "Emit")] {
@@ -1825,6 +1836,12 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                     if self.anim_clip.smooth {
                         ui.add(egui::Slider::new(&mut self.anim_clip.tension, 0.0..=1.0).text("Tension"));
                     }
+                    ui.separator();
+                    ui.label("Speed:");
+                    let mut sp = self.anim_state.speed;
+                    if ui.add(egui::Slider::new(&mut sp, 0.1..=4.0)).changed() {
+                        self.anim_state.speed = sp;
+                    }
                     ui.horizontal(|ui| {
                         let pose = self.scene.selected_entity().map(|e| e.transform);
                         if ui.button("Copy pose").clicked() {
@@ -1835,6 +1852,10 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                                 self.anim_clip.add_keyframe(self.anim_state.time, t);
                                 self.anim_state.clip = Some(self.anim_clip.clone());
                             }
+                        }
+                        if ui.button("Del key").clicked() {
+                            self.anim_clip.remove_keyframe(self.anim_state.time);
+                            self.anim_state.clip = Some(self.anim_clip.clone());
                         }
                     });
                 });

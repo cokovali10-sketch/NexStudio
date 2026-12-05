@@ -142,6 +142,8 @@ pub struct AnimationState {
     pub time: f32,
     pub playing: bool,
     pub r#loop: bool,
+    /// Playback speed multiplier.
+    pub speed: f32,
     /// Entity index the clip animates (set by the editor when playback starts).
     pub target: Option<usize>,
 }
@@ -154,6 +156,7 @@ impl AnimationState {
             playing: false,
             r#loop: true,
             target: None,
+            speed: 1.0,
         }
     }
 
@@ -165,7 +168,7 @@ impl AnimationState {
         if !self.playing || clip.duration <= 0.0 {
             return false;
         }
-        self.time += dt;
+        self.time += dt * self.speed;
         if self.r#loop {
             self.time %= clip.duration;
         } else if self.time >= clip.duration {

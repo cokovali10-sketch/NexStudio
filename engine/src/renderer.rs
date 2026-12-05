@@ -2135,6 +2135,17 @@ fn upload_mesh(device: &wgpu::Device, data: &MeshData) -> GpuMesh {
 }
 
 impl Renderer {
+    /// Rebuild the ground grid with a new half-extent.
+    pub fn set_grid_step(&mut self, step: i32) {
+        let grid = mesh::grid_lines(step, 1.0);
+        self.grid_buffer = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("grid"),
+            contents: bytemuck::cast_slice(&grid),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        self.grid_vertices = grid.len() as u32;
+    }
+
     /// Set debug view: 0=off, 1=albedo, 2=normal, 3=roughness, 4=metallic, 5=emission.
     pub fn set_debug_view(&mut self, v: u32) {
         self.debug_view = v;
