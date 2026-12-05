@@ -1789,6 +1789,14 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                         self.ai_context = nex;
                     }
                 });
+                if let Some(sel) = self.blueprint.selected {
+                    if let Some(node) = self.blueprint.nodes.get_mut(sel) {
+                        ui.horizontal(|ui| {
+                            ui.label(format!("{} param:", node.kind.label()));
+                            ui.text_edit_singleline(&mut node.param);
+                        });
+                    }
+                }
                 ui.separator();
                 blueprint_panel::draw(ui, &mut self.blueprint);
             });

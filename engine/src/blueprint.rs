@@ -47,6 +47,7 @@ pub struct Blueprint {
     pub nodes: Vec<BlueprintNode>,
     /// (from, from_port, to). Port 0 = exec out, 1 = true, 2 = false.
     pub edges: Vec<(usize, u8, usize)>,
+    pub selected: Option<usize>,
 }
 
 impl Blueprint {

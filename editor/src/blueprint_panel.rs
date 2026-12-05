@@ -81,6 +81,21 @@ pub fn draw(ui: &mut egui::Ui, bp: &mut Blueprint) -> bool {
                 }
             }
         }
+        // Click node to select; if another is already selected, connect them.
+        if response.clicked() {
+            if let Some(p) = response.interact_pointer_pos() {
+                if r.contains(p) {
+                    let sel = bp.selected;
+                    bp.selected = Some(i);
+                    if let Some(from) = sel {
+                        if from != i {
+                            bp.edges.push((from, 0, i));
+                            changed = true;
+                        }
+                    }
+                }
+            }
+        }
     }
     if let Some(i) = drag {
         if let Some(p) = response.interact_pointer_pos() {
