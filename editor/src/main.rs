@@ -1535,9 +1535,10 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 let fps = self.fps();
                 ui.label(
                     egui::RichText::new(format!(
-                        "{fps:.0} fps · {} draws · {} tris · {} particles · {} bodies · {} anims",
+                        "{fps:.0} fps · {} draws · {} tris · {} verts · {} particles · {} bodies · {} anims",
                         stats.draw_calls,
                         stats.triangles,
+                        stats.vertices,
                         self.particles.particles.len(),
                         self.physics.bodies.len(),
                         self.scene.animations.len()

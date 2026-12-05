@@ -299,6 +299,7 @@ struct GpuMesh {
     vertex_buffer: wgpu::Buffer,
     index_buffer: wgpu::Buffer,
     index_count: u32,
+    vertex_count: u32,
     edge_buffer: wgpu::Buffer,
     edge_count: u32,
 }
@@ -365,6 +366,7 @@ pub struct Renderer {
 pub struct RenderStats {
     pub draw_calls: u32,
     pub triangles: u32,
+    pub vertices: u32,
     /// Entities submitted to the GPU after frustum culling.
     pub visible_entities: u32,
     /// Entities culled by the frustum.
@@ -1648,6 +1650,7 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             pass.draw_indexed_indirect(&self.indirect_buffer, group_index as u64 * 20);
             self.stats.draw_calls += 1;
             self.stats.triangles += gpu.index_count / 3 * *count;
+            self.stats.vertices += gpu.vertex_count * *count;
             group_index += 1;
         }
 
@@ -2086,6 +2089,7 @@ fn upload_mesh(device: &wgpu::Device, data: &MeshData) -> GpuMesh {
         vertex_buffer,
         index_buffer,
         index_count: data.index_count(),
+        vertex_count: data.vertex_count() as u32,
         edge_buffer,
         edge_count,
     }
