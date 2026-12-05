@@ -1244,7 +1244,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
     fn ui_bottom(&mut self, ctx: &Context) {
         if self.show_assets {
             egui::TopBottomPanel::bottom("assets")
-                .default_height(120.0)
+            .default_height(180.0)
                 .show(ctx, |ui| {
                     ui.add_space(4.0);
                     ui.horizontal(|ui| {

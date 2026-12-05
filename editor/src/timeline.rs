@@ -140,6 +140,41 @@ pub fn draw(
         }
     }
 
+    // Animation curve preview (position.x over the clip).
+    if clip.duration > 0.0 && clip.keyframes.len() >= 2 {
+        let curve_h = 40.0;
+        let curve_rect = Rect::from_min_size(
+            canvas_rect.min + Vec2::new(0.0, canvas_rect.height() + 4.0),
+            Vec2::new(canvas_rect.width(), curve_h),
+        );
+        let painter = ui.painter_at(curve_rect);
+        painter.rect_filled(curve_rect, 2.0, Color32::from_rgb(24, 27, 33));
+        let mut min_v = f32::INFINITY;
+        let mut max_v = f32::NEG_INFINITY;
+        let samples: Vec<(f32, f32)> = (0..=64)
+            .map(|i| {
+                let t = clip.duration * i as f32 / 64.0;
+                let x = clip.sample(t).position.x;
+                min_v = min_v.min(x);
+                max_v = max_v.max(x);
+                (t, x)
+            })
+            .collect();
+        let range = (max_v - min_v).max(1e-4);
+        let pts: Vec<Pos2> = samples
+            .iter()
+            .map(|(t, v)| {
+                let x = canvas_rect.min.x + (t / clip.duration) * curve_rect.width();
+                let y = curve_rect.max.y - ((v - min_v) / range) * curve_rect.height();
+                Pos2::new(x, y)
+            })
+            .collect();
+        painter.add(egui::Shape::line(
+            pts,
+            Stroke::new(1.5, Color32::from_rgb(120, 220, 140)),
+        ));
+    }
+
     changed
 }
 
