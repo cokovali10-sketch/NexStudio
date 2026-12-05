@@ -271,6 +271,36 @@ impl App {
         }
     }
 
+    fn new_project_template(&mut self, kind: &str) {
+        self.scene = Scene {
+            name: format!("Untitled ({kind})"),
+            entities: Vec::new(),
+            assets: Vec::new(),
+            world: World::default(),
+            selected: None,
+            edit_meshes: std::collections::HashMap::new(),
+            animations: Vec::new(),
+        };
+        match kind {
+            "Basic" => {
+                self.scene.add(nex_engine::Entity::new("Cube", Primitive::Cube, Vec3::new(0.0, 0.5, 0.0)));
+                self.scene.add(nex_engine::Entity::new("Plane", Primitive::Plane, Vec3::new(0.0, -0.5, 0.0)));
+                self.scene.selected = Some(0);
+            }
+            "Terrain" => {
+                self.scene.add(nex_engine::Entity::new("Terrain", Primitive::Terrain, Vec3::ZERO));
+                self.scene.selected = Some(0);
+            }
+            _ => {}
+        }
+        self.dirty = true;
+        self.undo.clear();
+        self.redo.clear();
+        self.anim_clip = nex_engine::AnimationClip::new("New Clip");
+        self.anim_state = nex_engine::AnimationState::default();
+        self.log(Level::Info, format!("New {kind} project"));
+    }
+
     fn new_project(&mut self) {
         self.scene = Scene {
             name: "Untitled".to_string(),
@@ -1398,6 +1428,20 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                         self.new_project();
                         ui.close_menu();
                     }
+                    ui.menu_button("New from template", |ui| {
+                        if ui.button("Empty").clicked() {
+                            self.new_project_template("Empty");
+                            ui.close_menu();
+                        }
+                        if ui.button("Basic (cube+plane)").clicked() {
+                            self.new_project_template("Basic");
+                            ui.close_menu();
+                        }
+                        if ui.button("Terrain").clicked() {
+                            self.new_project_template("Terrain");
+                            ui.close_menu();
+                        }
+                    });
                     if ui.button("Open  Ctrl+O").clicked() {
                         self.open_project();
                         ui.close_menu();
@@ -1542,6 +1586,9 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 ui.separator();
                 ui.label("FOV:");
                 ui.add(egui::DragValue::new(&mut self.camera.fov_deg).speed(1.0).range(10.0..=120.0).suffix("°"));
+                if ui.small_button("Reset cam").clicked() {
+                    self.camera = nex_engine::Camera::default();
+                }
                 ui.separator();
                 ui.label("Debug:");
                 let dbg = &mut self.debug_view;
@@ -1755,6 +1802,12 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                             self.scene.animations.push(clip);
                         }
                         self.log(Level::Info, "Animation saved to scene");
+                    }
+                    if ui.button("Duplicate clip").clicked() {
+                        let mut c = self.anim_clip.clone();
+                        c.name = format!("{} Copy", c.name);
+                        self.anim_clip = c;
+                        self.anim_state = nex_engine::AnimationState::new(self.anim_clip.clone());
                     }
                     ui.separator();
                     ui.label("Scene clips:");
