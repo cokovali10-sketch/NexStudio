@@ -75,6 +75,9 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
   normal scale, texture). Texture node loads PNG/JPEG with thumbnail preview.
 - **UV editor** — `View > UV editor` draws the selected entity's UV layout on a
   checker grid with triangle overlay and vertex dots (primitives, glTF, edited).
+- **Console** — level filter (All/Info/Warn/Error), auto-scroll, clear.
+- **Hierarchy** — filter, add/duplicate/delete, visibility, reparent (right-click).
+- **Status bar** — fps, draws, tris, verts, particles, bodies, anims, dirty.
 - **Profiler** — `View > Profiler` shows an FPS line graph plus draw/triangle/
   culled history over the last 120 frames, and CPU frame time min/avg/max (ms).
 - **Particles** — `View > Particles`: a CPU emitter (rate/speed/spread/gravity/
