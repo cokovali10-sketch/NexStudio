@@ -5,6 +5,7 @@
 
 mod gizmo;
 mod material_graph;
+mod material_presets;
 mod palette;
 mod profiler;
 mod rig_panel;
@@ -1030,6 +1031,9 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 style::section(ui, "Components");
                 ui.label(format!("Mesh: {}", mesh_label));
                 ui.label("Material: default PBR");
+                let presets = material_presets::builtin();
+                let entity_mut = self.scene.entities.get_mut(index);
+                material_presets::draw(ui, &presets, entity_mut);
                 ui.label("Script: scripts/main.nex");
 
                 // --- Rig (skeleton) ----------------------------------------------
