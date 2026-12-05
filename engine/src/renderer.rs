@@ -133,6 +133,7 @@ fn vs_main(in: VsIn) -> VsOut {
     out.normal = normalize((model * vec4<f32>(in.normal, 0.0)).xyz);
     out.color = in.color * in.icolor.rgb;
     out.uv = in.uv * in.iuv.xy + in.iuv.zw;
+    if (globals.spot_dir.w > 0.5) { out.uv = fract(out.uv); }
     out.params = in.iparams;
     out.emission = in.iemit;
     out.shadow_pos = light.light_view_proj * world;
@@ -458,7 +459,7 @@ impl Renderer {
             spot_dir: {
                 let yaw = world.spot_yaw.to_radians();
                 let pitch = world.spot_pitch.to_radians();
-                [yaw.sin() * pitch.cos(), pitch.sin(), -yaw.cos() * pitch.cos(), 0.0]
+                [yaw.sin() * pitch.cos(), pitch.sin(), -yaw.cos() * pitch.cos(), 1.0]
             },
             spot_color: [
                 world.spot_color[0],
@@ -1421,7 +1422,7 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             spot_dir: {
                 let yaw = world.spot_yaw.to_radians();
                 let pitch = world.spot_pitch.to_radians();
-                [yaw.sin() * pitch.cos(), pitch.sin(), -yaw.cos() * pitch.cos(), 0.0]
+                [yaw.sin() * pitch.cos(), pitch.sin(), -yaw.cos() * pitch.cos(), 1.0]
             },
             spot_color: [
                 world.spot_color[0],

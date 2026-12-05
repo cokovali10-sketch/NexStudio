@@ -80,6 +80,7 @@ struct App {
     palette: palette::Palette,
     toasts: toasts::Toasts,
     anim_clip: nex_engine::AnimationClip,
+    anim_clipboard: Option<nex_engine::Transform>,
     anim_state: nex_engine::AnimationState,
     material_graph: material_graph::MaterialGraph,
 
@@ -145,6 +146,7 @@ impl App {
             palette: palette::Palette::default(),
             toasts: toasts::Toasts::default(),
             anim_clip: nex_engine::AnimationClip::new("New Clip"),
+            anim_clipboard: None,
             anim_state: nex_engine::AnimationState::default(),
             material_graph: material_graph::MaterialGraph::default(),
             console: Vec::new(),
@@ -931,6 +933,15 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                         .changed();
                     changed |= ui
                         .add(egui::Slider::new(&mut entity.uv_scale[1], 0.1..=10.0).text("v"))
+                        .changed();
+                });
+                ui.horizontal(|ui| {
+                    ui.label("UV offset");
+                    changed |= ui
+                        .add(egui::Slider::new(&mut entity.uv_offset[0], -4.0..=4.0).text("u"))
+                        .changed();
+                    changed |= ui
+                        .add(egui::Slider::new(&mut entity.uv_offset[1], -4.0..=4.0).text("v"))
                         .changed();
                 });
                 // Parent hierarchy.
@@ -1761,6 +1772,18 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                     if self.anim_clip.smooth {
                         ui.add(egui::Slider::new(&mut self.anim_clip.tension, 0.0..=1.0).text("Tension"));
                     }
+                    ui.horizontal(|ui| {
+                        let pose = self.scene.selected_entity().map(|e| e.transform);
+                        if ui.button("Copy pose").clicked() {
+                            self.anim_clipboard = pose;
+                        }
+                        if ui.button("Paste key").clicked() {
+                            if let Some(t) = self.anim_clipboard {
+                                self.anim_clip.add_keyframe(self.anim_state.time, t);
+                                self.anim_state.clip = Some(self.anim_clip.clone());
+                            }
+                        }
+                    });
                 });
                 ui.separator();
                 let transform = self.scene.selected_entity().map(|e| e.transform);
