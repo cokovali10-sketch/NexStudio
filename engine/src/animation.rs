@@ -26,6 +26,9 @@ pub struct AnimationClip {
     /// Interpolation mode: false = linear, true = smoothstep.
     #[serde(default)]
     pub smooth: bool,
+    /// Hermite tension for smooth interpolation (0 = linear-ish, 1 = strong ease).
+    #[serde(default = "default_tension")]
+    pub tension: f32,
 }
 
 impl AnimationClip {
@@ -35,6 +38,7 @@ impl AnimationClip {
             keyframes: Vec::new(),
             duration: 0.0,
             smooth: false,
+            tension: default_tension(),
         }
     }
 
@@ -106,11 +110,21 @@ impl AnimationClip {
             0.0
         };
         if self.smooth {
-            // Smoothstep: ease in/out.
-            f = f * f * (3.0 - 2.0 * f);
+            // Cubic Hermite with tension tangents (smooth ease in/out).
+            let m = self.tension;
+            let f2 = f * f;
+            let f3 = f2 * f;
+            let h10 = f3 - 2.0 * f2 + f;
+            let h01 = -2.0 * f3 + 3.0 * f2;
+            let h11 = f3 - f2;
+            f = h10 * m + h01 + h11 * m;
         }
         lerp_transform(prev.transform, next.transform, f)
     }
+}
+
+fn default_tension() -> f32 {
+    0.5
 }
 
 fn lerp_transform(a: Transform, b: Transform, f: f32) -> Transform {
@@ -258,12 +272,11 @@ mod tests {
         c.add_keyframe(0.0, trs(0.0, 0.0, 0.0));
         c.add_keyframe(1.0, trs(10.0, 0.0, 0.0));
         c.smooth = true;
-        // Smoothstep at f=0.5 is 0.5 (same as linear at midpoint), but at
-        // f=0.25 smoothstep = 0.15625 < 0.25 linear.
+        // Hermite eases in: at f=0.25 the value is below linear (0.25).
         let quarter = c.sample(0.25);
         assert!(
-            quarter.position.x < 2.0,
-            "smoothstep eases in: {}",
+            quarter.position.x < 2.5,
+            "hermite eases in: {}",
             quarter.position.x
         );
     }

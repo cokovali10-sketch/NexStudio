@@ -1758,6 +1758,9 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                     }
                     ui.separator();
                     ui.checkbox(&mut self.anim_clip.smooth, "Smooth");
+                    if self.anim_clip.smooth {
+                        ui.add(egui::Slider::new(&mut self.anim_clip.tension, 0.0..=1.0).text("Tension"));
+                    }
                 });
                 ui.separator();
                 let transform = self.scene.selected_entity().map(|e| e.transform);
