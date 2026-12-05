@@ -2178,6 +2178,9 @@ impl Renderer {
                     mesh::sphere(0.5, 12, 8, [1.0; 3]),
                 ],
                 Primitive::Plane => vec![mesh::plane(1.0, [1.0; 3])],
+                Primitive::Cone => vec![mesh::cone(0.5, 1.0, 32, [1.0; 3])],
+                Primitive::Torus => vec![mesh::torus(0.7, 0.2, 32, 12, [1.0; 3])],
+                Primitive::Terrain => vec![mesh::terrain(4.0, 16, 0.8, 7, [1.0; 3])],
             },
             MeshKey::Asset(i) => {
                 let Some(asset) = scene.assets.get(i as usize) else {

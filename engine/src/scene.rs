@@ -12,16 +12,29 @@ pub enum Primitive {
     Cube,
     Sphere,
     Plane,
+    Cone,
+    Torus,
+    Terrain,
 }
 
 impl Primitive {
-    pub const ALL: [Primitive; 3] = [Primitive::Cube, Primitive::Sphere, Primitive::Plane];
+    pub const ALL: [Primitive; 6] = [
+        Primitive::Cube,
+        Primitive::Sphere,
+        Primitive::Plane,
+        Primitive::Cone,
+        Primitive::Torus,
+        Primitive::Terrain,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
             Primitive::Cube => "Cube",
             Primitive::Sphere => "Sphere",
             Primitive::Plane => "Plane",
+            Primitive::Cone => "Cone",
+            Primitive::Torus => "Torus",
+            Primitive::Terrain => "Terrain",
         }
     }
 
@@ -29,7 +42,10 @@ impl Primitive {
         match self {
             Primitive::Cube => Primitive::Sphere,
             Primitive::Sphere => Primitive::Plane,
-            Primitive::Plane => Primitive::Cube,
+            Primitive::Plane => Primitive::Cone,
+            Primitive::Cone => Primitive::Torus,
+            Primitive::Torus => Primitive::Terrain,
+            Primitive::Terrain => Primitive::Cube,
         }
     }
 }
