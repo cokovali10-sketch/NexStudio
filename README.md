@@ -89,10 +89,11 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
   turntable (T), view presets (F1–F6), frame all (Home).
 - **Smoke mode** — `nex-editor --smoke 60 --asset assets/test_cube.gltf` renders
   a fixed number of frames, prints render stats and exits (CI-friendly).
-- **Tests** — 73 unit tests over math, meshes, editable mesh ops, glTF
+- **Tests** — 77 unit tests over math, meshes, editable mesh ops, glTF
   import/export round-trip (incl. animations), scene serialization, PBR world
   state, gizmo picking, frustum planes, native culling/transform, animation,
-  state machine, rigging/skinning, particles, physics, NEX scene parsing/FFI.
+  state machine, rigging/skinning, particles, physics, ECS, NEX scene
+  parsing/FFI.
 
 ## Controls
 
