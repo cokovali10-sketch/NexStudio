@@ -86,6 +86,8 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
   life/size/color) rendered as unlit camera-facing billboards.
 - **Physics** — `View > Physics`: rigid bodies with gravity, ground, static
   AABB collision, restitution; add falling bodies and ground boxes live.
+- **Blueprint** — `View > Blueprint`: visual node graph (Event/Print/Move/Spawn/Branch)
+  that generates runnable NEX code (Unreal-like visual scripting).
 - **State Machine** — `View > State Machine`: named animation states with
   crossfade transitions (walk/run), live pose blending.
 - **Screenshot** — `nex-editor --smoke N --screenshot out.png` renders N frames
