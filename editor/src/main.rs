@@ -3,6 +3,7 @@
 //! Layout: menu bar, hierarchy (left), inspector (right), asset browser and
 //! console (bottom), 3D viewport (center) with a transform gizmo.
 
+mod blueprint_panel;
 mod gizmo;
 mod material_graph;
 mod material_presets;
@@ -68,6 +69,8 @@ struct App {
     show_uv: bool,
     show_timeline: bool,
     show_statemachine: bool,
+    show_blueprint: bool,
+    blueprint: nex_engine::Blueprint,
     sm: nex_engine::StateMachine,
     show_profiler: bool,
     profiler: profiler::ProfilerHistory,
@@ -136,6 +139,8 @@ impl App {
             show_uv: false,
             show_timeline: false,
             show_statemachine: false,
+            show_blueprint: false,
+            blueprint: nex_engine::Blueprint::new(),
             sm: nex_engine::StateMachine::new(),
             show_profiler: false,
             profiler: profiler::ProfilerHistory::default(),
@@ -1541,6 +1546,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                     ui.checkbox(&mut self.show_physics, "Physics");
                 ui.checkbox(&mut self.show_timeline, "Timeline");
                 ui.checkbox(&mut self.show_statemachine, "State Machine");
+                ui.checkbox(&mut self.show_blueprint, "Blueprint");
                     ui.checkbox(&mut self.show_materials, "Material Graph");
                     ui.checkbox(&mut self.show_uv, "UV Editor");
                     ui.separator();
@@ -1748,6 +1754,45 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 profiler::draw(ui, &self.profiler);
             });
         self.show_profiler = open;
+    }
+
+    fn ui_blueprint(&mut self, ctx: &Context) {
+        if !self.show_blueprint {
+            return;
+        }
+        let mut open = self.show_blueprint;
+        egui::Window::new("Blueprint")
+            .open(&mut open)
+            .default_width(720.0)
+            .default_height(480.0)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    if ui.button("Add Print").clicked() {
+                        self.blueprint.add(nex_engine::NodeKind::Print, 220.0, 60.0);
+                    }
+                    if ui.button("Add Move").clicked() {
+                        self.blueprint.add(nex_engine::NodeKind::Move, 220.0, 160.0);
+                    }
+                    if ui.button("Add Spawn").clicked() {
+                        self.blueprint.add(nex_engine::NodeKind::Spawn, 220.0, 260.0);
+                    }
+                    if ui.button("Connect last→prev").clicked() {
+                        let n = self.blueprint.nodes.len();
+                        if n >= 2 {
+                            self.blueprint.edges.push((n - 2, 0, n - 1));
+                        }
+                    }
+                    if ui.button("Run").clicked() {
+                        let nex = self.blueprint.generate_nex();
+                        std::fs::write("scripts/blueprint_main.nex", &nex).ok();
+                        self.log(Level::Info, "Blueprint → NEX generated");
+                        self.ai_context = nex;
+                    }
+                });
+                ui.separator();
+                blueprint_panel::draw(ui, &mut self.blueprint);
+            });
+        self.show_blueprint = open;
     }
 
     fn ui_statemachine(&mut self, ctx: &Context) {
@@ -2326,6 +2371,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
             self.ui_uv_editor(ctx);
             self.ui_timeline(ctx);
             self.ui_statemachine(ctx);
+            self.ui_blueprint(ctx);
             self.ui_profiler(ctx);
             self.ui_particles(ctx);
             self.ui_physics(ctx);
