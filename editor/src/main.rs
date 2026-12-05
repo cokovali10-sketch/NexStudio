@@ -105,6 +105,7 @@ struct App {
     screenshot_path: Option<PathBuf>,
     snap_size: f32,
     debug_view: u32,
+    console_filter: u32,
     frames: u32,
     playing: bool,
 }
@@ -165,6 +166,7 @@ impl App {
             screenshot_path: arg_value("--screenshot").map(PathBuf::from),
             snap_size: 0.25,
             debug_view: 0,
+            console_filter: 0,
             frames: 0,
             playing: false,
         };
@@ -1306,6 +1308,18 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                     ui.horizontal(|ui| {
                         style::section(ui, "Console");
                         ui.separator();
+                        if ui.small_button("All").clicked() {
+                            self.console_filter = 0;
+                        }
+                        if ui.small_button("Info").clicked() {
+                            self.console_filter = 1;
+                        }
+                        if ui.small_button("Warn").clicked() {
+                            self.console_filter = 2;
+                        }
+                        if ui.small_button("Error").clicked() {
+                            self.console_filter = 3;
+                        }
                         if ui.button("Clear").clicked() {
                             self.console.clear();
                         }
@@ -1316,6 +1330,15 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                         .auto_shrink([false, false])
                         .show(ui, |ui| {
                             for line in &self.console {
+                                let show = match self.console_filter {
+                                    1 => matches!(line.level, Level::Info),
+                                    2 => matches!(line.level, Level::Warn),
+                                    3 => matches!(line.level, Level::Error),
+                                    _ => true,
+                                };
+                                if !show {
+                                    continue;
+                                }
                                 let color = match line.level {
                                     Level::Info => Color32::from_gray(190),
                                     Level::Warn => Color32::from_rgb(230, 190, 90),
