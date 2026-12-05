@@ -1,6 +1,7 @@
 //! Nex Studio engine core: rendering, scene graph, math and asset pipeline.
 
 pub mod animation;
+pub mod blueprint;
 pub mod camera;
 pub mod ecs;
 pub mod editable;
@@ -16,6 +17,7 @@ pub mod scene;
 pub mod statemachine;
 
 pub use animation::{AnimationClip, AnimationState, Keyframe};
+pub use blueprint::{Blueprint, BlueprintNode, NodeKind};
 pub use camera::Camera;
 pub use editable::EditableMesh;
 pub use math::{Mat4, Vec3};
