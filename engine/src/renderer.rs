@@ -222,8 +222,12 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let ambient = albedo * hemi * (1.0 - metallic * 0.6) * ao;
     let rim = pow(1.0 - n_dot_v, 3.0) * 0.10 * hemi;
     let emit = in.emission.rgb + textureSample(emissive_tex, emissive_samp, in.uv).rgb;
+    // Cheap IBL specular: reflect view, sample sky/ground gradient.
+    let refl = reflect(-view_dir, n);
+    let env = mix(globals.ambient_ground.rgb, globals.ambient_sky.rgb, refl.y * 0.5 + 0.5);
+    let spec_ibl = env * fresnel * (1.0 - roughness * 0.85);
 
-    var color = direct + pdirect + ambient + rim + emit;
+    var color = direct + pdirect + ambient + rim + emit + spec_ibl;
 
     // Atmospheric distance fog toward the sky colour.
     let dist = length(globals.camera_pos.xyz - in.world_pos);
