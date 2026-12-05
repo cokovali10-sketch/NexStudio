@@ -167,11 +167,11 @@ fn apply_normal_map(n: vec3<f32>, uv: vec2<f32>, pos: vec3<f32>, sampled: vec3<f
 }
 
 fn shadow_factor(sp: vec4<f32>, n_dot_l: f32) -> f32 {
-    // Outside the light frustum -> fully lit.
-    if sp.x <= 0.0 || sp.x >= 1.0 || sp.y <= 0.0 || sp.y >= 1.0 || sp.z >= 1.0 {
+    // Project to [0,1] first, then bounds-check.
+    let proj = sp.xyz / sp.w;
+    if proj.x <= 0.0 || proj.x >= 1.0 || proj.y <= 0.0 || proj.y >= 1.0 || proj.z >= 1.0 {
         return 1.0;
     }
-    let proj = sp.xyz / sp.w;
     let bias = max(0.0015 * (1.0 - n_dot_l), 0.0004);
     var sum = 0.0;
     let texel = 1.0 / 1024.0;
@@ -362,6 +362,7 @@ pub struct Renderer {
     default_orm_view: wgpu::TextureView,
     default_emissive_view: wgpu::TextureView,
     debug_view: u32,
+    tex_wrap: bool,
     indirect_buffer: wgpu::Buffer,
     indirect_capacity: u32,
 
@@ -1316,6 +1317,7 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             default_orm_view,
             default_emissive_view,
             debug_view: 0,
+            tex_wrap: true,
             indirect_buffer,
             indirect_capacity,
             meshes,
@@ -1422,7 +1424,7 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             spot_dir: {
                 let yaw = world.spot_yaw.to_radians();
                 let pitch = world.spot_pitch.to_radians();
-                [yaw.sin() * pitch.cos(), pitch.sin(), -yaw.cos() * pitch.cos(), 1.0]
+                [yaw.sin() * pitch.cos(), pitch.sin(), -yaw.cos() * pitch.cos(), if self.tex_wrap { 1.0 } else { 0.0 }]
             },
             spot_color: [
                 world.spot_color[0],
@@ -2149,6 +2151,11 @@ impl Renderer {
     /// Set debug view: 0=off, 1=albedo, 2=normal, 3=roughness, 4=metallic, 5=emission.
     pub fn set_debug_view(&mut self, v: u32) {
         self.debug_view = v;
+    }
+
+    /// Toggle texture wrap (repeat vs clamp).
+    pub fn set_tex_wrap(&mut self, on: bool) {
+        self.tex_wrap = on;
     }
 
     /// Toggle the ground grid.

@@ -106,8 +106,8 @@ impl Camera {
         let speed = 10.0 * dt;
         let yaw = self.yaw.to_radians();
         let pitch = self.pitch.to_radians();
-        let fwd = Vec3::new(yaw.sin() * pitch.cos(), pitch.sin(), -yaw.cos() * pitch.cos());
-        let rgt = Vec3::new(yaw.cos(), 0.0, yaw.sin());
+        let fwd = Vec3::new(yaw.sin() * pitch.cos(), pitch.sin(), yaw.cos() * pitch.cos());
+        let rgt = Vec3::new(yaw.cos(), 0.0, -yaw.sin());
         let delta = fwd * forward + rgt * right + Vec3::Y * up;
         self.target = self.target + delta * speed;
     }

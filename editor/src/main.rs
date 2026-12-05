@@ -108,6 +108,7 @@ struct App {
     debug_view: u32,
     console_filter: u32,
     grid_step: i32,
+    tex_wrap: bool,
     frames: u32,
     playing: bool,
 }
@@ -171,6 +172,7 @@ impl App {
             debug_view: 0,
             console_filter: 0,
             grid_step: 20,
+            tex_wrap: true,
             frames: 0,
             playing: false,
         };
@@ -1617,6 +1619,10 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 }
                 if ui.small_button(if self.camera.ortho { "Ortho ✓" } else { "Ortho" }).clicked() {
                     self.camera.ortho = !self.camera.ortho;
+                }
+                if ui.small_button(if self.tex_wrap { "Wrap ✓" } else { "Wrap" }).clicked() {
+                    self.tex_wrap = !self.tex_wrap;
+                    if let Some(r) = self.renderer.as_mut() { r.set_tex_wrap(self.tex_wrap); }
                 }
                 ui.separator();
                 ui.label("Grid:");

@@ -136,7 +136,7 @@ fn lerp_transform(a: Transform, b: Transform, f: f32) -> Transform {
 }
 
 /// Per-entity animation state: which clip is playing and at what time.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct AnimationState {
     pub clip: Option<AnimationClip>,
     pub time: f32,
@@ -146,6 +146,19 @@ pub struct AnimationState {
     pub speed: f32,
     /// Entity index the clip animates (set by the editor when playback starts).
     pub target: Option<usize>,
+}
+
+impl Default for AnimationState {
+    fn default() -> Self {
+        Self {
+            clip: None,
+            time: 0.0,
+            playing: false,
+            r#loop: true,
+            target: None,
+            speed: 1.0,
+        }
+    }
 }
 
 impl AnimationState {
