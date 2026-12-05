@@ -783,11 +783,12 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 });
                 ui.separator();
 
-                egui::ScrollArea::vertical()
+                let resp = egui::ScrollArea::vertical()
                     .max_height(ui.available_height() - 90.0)
                     .auto_shrink([false, false])
-                    .show(ui, |ui| {
+                    .show(ui, |ui| -> Option<(usize, usize)> {
                         let filter = self.hierarchy_filter.to_lowercase();
+                        let mut reparent: Option<(usize, usize)> = None;
                         for (i, entity) in self.scene.entities.iter().enumerate() {
                             if !filter.is_empty() && !entity.name.to_lowercase().contains(&filter) {
                                 continue;
@@ -823,11 +824,25 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                             if response.clicked() {
                                 self.scene.selected = Some(i);
                             }
+                            if response.secondary_clicked() {
+                                // Reparent this entity under the currently selected one.
+                                if let Some(sel) = self.scene.selected {
+                                    if sel != i {
+                                        reparent = Some((i, sel));
+                                    }
+                                }
+                            }
                             if response.double_clicked() {
                                 self.camera.focus(entity.transform.position, 1.0);
                             }
                         }
+                        reparent
                     });
+
+                if let Some((i, sel)) = resp.inner {
+                    self.scene.entities[i].parent = Some(sel);
+                    self.log(Level::Info, format!("Reparented entity {i} under {sel}"));
+                }
 
                 ui.separator();
                 ui.horizontal(|ui| {
