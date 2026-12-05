@@ -78,6 +78,8 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
 - **Console** — level filter (All/Info/Warn/Error), auto-scroll, clear.
 - **Hierarchy** — filter, add/duplicate/delete, visibility, reparent (right-click).
 - **Status bar** — fps, draws, tris, verts, particles, bodies, anims, dirty.
+- **Lighting** — directional sun + point light + spot light (cone), IBL specular,
+  ambient sky/ground, all controllable in the World panel.
 - **Profiler** — `View > Profiler` shows an FPS line graph plus draw/triangle/
   culled history over the last 120 frames, and CPU frame time min/avg/max (ms).
 - **Particles** — `View > Particles`: a CPU emitter (rate/speed/spread/gravity/
