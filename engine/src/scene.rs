@@ -121,6 +121,10 @@ pub struct World {
     pub spot_yaw: f32,
     #[serde(default = "default_spot_pitch")]
     pub spot_pitch: f32,
+    #[serde(default)]
+    pub fog_color: [f32; 3],
+    #[serde(default = "default_fog_density")]
+    pub fog_density: f32,
 }
 
 impl Default for World {
@@ -140,6 +144,8 @@ impl Default for World {
             spot_power: 0.0,
             spot_yaw: 0.0,
             spot_pitch: -90.0,
+            fog_color: [0.55, 0.62, 0.75],
+            fog_density: 0.015,
         }
     }
 }
@@ -150,6 +156,10 @@ fn default_point_power() -> f32 {
 
 fn default_spot_pitch() -> f32 {
     -90.0
+}
+
+fn default_fog_density() -> f32 {
+    0.015
 }
 
 impl World {

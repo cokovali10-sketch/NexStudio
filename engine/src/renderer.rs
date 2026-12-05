@@ -46,6 +46,7 @@ struct Globals {
     point_color: [f32; 4],
     spot_dir: [f32; 4],
     spot_color: [f32; 4],
+    fog: [f32; 4],
 }
 
 #[repr(C)]
@@ -79,6 +80,7 @@ struct Globals {
     point_color: vec4<f32>,
     spot_dir: vec4<f32>,
     spot_color: vec4<f32>,
+    fog: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> globals: Globals;
 
@@ -246,9 +248,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
 
     // Atmospheric distance fog toward the sky colour.
     let dist = length(globals.camera_pos.xyz - in.world_pos);
-    let fog_factor = 1.0 - exp(-dist * 0.015);
-    let sky = mix(globals.ambient_ground.rgb, globals.ambient_sky.rgb, 0.6);
-    color = mix(color, sky, clamp(fog_factor, 0.0, 0.85));
+    let fog_factor = 1.0 - exp(-dist * globals.fog.w);
+    color = mix(color, globals.fog.rgb, clamp(fog_factor, 0.0, 0.85));
 
     // ACES filmic tone mapping.
     let aces_a = 2.51; let aces_b = 0.03; let aces_c = 2.43; let aces_d = 0.59; let aces_e = 0.14;
@@ -468,6 +469,7 @@ impl Renderer {
                 world.spot_color[2],
                 if world.spot_enabled { world.spot_power } else { 0.0 },
             ],
+            fog: [world.fog_color[0], world.fog_color[1], world.fog_color[2], world.fog_density],
         };
         let globals_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("globals"),
@@ -1432,6 +1434,7 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
                 world.spot_color[2],
                 if world.spot_enabled { world.spot_power } else { 0.0 },
             ],
+            fog: [world.fog_color[0], world.fog_color[1], world.fog_color[2], world.fog_density],
         };
         self.queue
             .write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
@@ -1992,6 +1995,7 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             point_color: [1.0, 0.9, 0.7, 0.0],
             spot_dir: [0.0, -1.0, 0.0, 0.0],
             spot_color: [0.0, 0.0, 0.0, 0.0],
+            fog: [0.55, 0.62, 0.75, 0.015],
         };
         self.queue
             .write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));

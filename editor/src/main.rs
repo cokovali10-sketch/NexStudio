@@ -1250,6 +1250,10 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                     ui.horizontal(|ui| { ui.label("Color"); changed |= ui.color_edit_button_rgb(&mut world.spot_color).changed(); });
                 }
                 ui.separator();
+                ui.label(RichText::new("Fog").strong());
+                changed |= ui.add(egui::Slider::new(&mut world.fog_density, 0.0..=0.1).text("Density")).changed();
+                ui.horizontal(|ui| { ui.label("Color"); changed |= ui.color_edit_button_rgb(&mut world.fog_color).changed(); });
+                ui.separator();
                 ui.label(RichText::new("Sun").strong());
                 changed |= ui
                     .add(egui::Slider::new(&mut world.sun_yaw, 0.0..=360.0).text("Yaw°"))
