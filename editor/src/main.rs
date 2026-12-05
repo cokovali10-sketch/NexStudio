@@ -1479,6 +1479,9 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 ui.label("Snap:");
                 ui.add(egui::DragValue::new(&mut self.snap_size).speed(0.05).range(0.01..=10.0).suffix("u"));
                 ui.separator();
+                ui.label("FOV:");
+                ui.add(egui::DragValue::new(&mut self.camera.fov_deg).speed(1.0).range(10.0..=120.0).suffix("°"));
+                ui.separator();
                 ui.label("Debug:");
                 let dbg = &mut self.debug_view;
                 for (v, name) in [(0u32, "Off"), (1, "Albedo"), (2, "Normal"), (3, "Rough"), (4, "Metal"), (5, "Emit")] {
