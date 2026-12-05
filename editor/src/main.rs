@@ -103,6 +103,7 @@ struct App {
     smoke_instances: Option<u32>,
     screenshot_path: Option<PathBuf>,
     snap_size: f32,
+    debug_view: u32,
     frames: u32,
     playing: bool,
 }
@@ -162,6 +163,7 @@ impl App {
             smoke_instances: arg_value("--instances").and_then(|v| v.parse().ok()),
             screenshot_path: arg_value("--screenshot").map(PathBuf::from),
             snap_size: 0.25,
+            debug_view: 0,
             frames: 0,
             playing: false,
         };
@@ -1476,6 +1478,17 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                 ui.separator();
                 ui.label("Snap:");
                 ui.add(egui::DragValue::new(&mut self.snap_size).speed(0.05).range(0.01..=10.0).suffix("u"));
+                ui.separator();
+                ui.label("Debug:");
+                let dbg = &mut self.debug_view;
+                for (v, name) in [(0u32, "Off"), (1, "Albedo"), (2, "Normal"), (3, "Rough"), (4, "Metal"), (5, "Emit")] {
+                    if ui.small_button(name).clicked() {
+                        *dbg = v;
+                        if let Some(r) = self.renderer.as_mut() {
+                            r.set_debug_view(v);
+                        }
+                    }
+                }
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if ui.button("⌘K Commands").clicked() {
                         self.palette.toggle();

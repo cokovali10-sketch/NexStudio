@@ -242,6 +242,16 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     // Gamma correction (linear -> sRGB).
     color = pow(color, vec3<f32>(1.0 / 2.2));
 
+    // Debug views: 1=albedo, 2=normal, 3=roughness, 4=metallic, 5=emission.
+    let dbg = globals.point_pos.w;
+    if (dbg > 0.5) {
+        if (dbg < 1.5) { return vec4<f32>(albedo, 1.0); }
+        if (dbg < 2.5) { return vec4<f32>(n * 0.5 + 0.5, 1.0); }
+        if (dbg < 3.5) { return vec4<f32>(vec3<f32>(roughness), 1.0); }
+        if (dbg < 4.5) { return vec4<f32>(vec3<f32>(metallic), 1.0); }
+        return vec4<f32>(emit, 1.0);
+    }
+
     return vec4<f32>(color, 1.0);
 }
 "#;
@@ -335,6 +345,7 @@ pub struct Renderer {
     default_normal_view: wgpu::TextureView,
     default_orm_view: wgpu::TextureView,
     default_emissive_view: wgpu::TextureView,
+    debug_view: u32,
     indirect_buffer: wgpu::Buffer,
     indirect_capacity: u32,
 
@@ -1276,6 +1287,7 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             default_normal_view,
             default_orm_view,
             default_emissive_view,
+            debug_view: 0,
             indirect_buffer,
             indirect_capacity,
             meshes,
@@ -1372,7 +1384,7 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
                 world.ambient_ground[2],
                 1.0,
             ],
-            point_pos: [0.0, 3.0, 0.0, 1.0],
+            point_pos: [0.0, 3.0, 0.0, self.debug_view as f32],
             point_color: [
                 world.point_color[0],
                 world.point_color[1],
@@ -2080,6 +2092,11 @@ fn upload_mesh(device: &wgpu::Device, data: &MeshData) -> GpuMesh {
 }
 
 impl Renderer {
+    /// Set debug view: 0=off, 1=albedo, 2=normal, 3=roughness, 4=metallic, 5=emission.
+    pub fn set_debug_view(&mut self, v: u32) {
+        self.debug_view = v;
+    }
+
     /// Toggle the ground grid.
     pub fn set_grid(&mut self, visible: bool) {
         self.grid_visible = visible;
