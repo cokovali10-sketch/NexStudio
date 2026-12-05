@@ -95,6 +95,16 @@ pub struct World {
     pub point_color: [f32; 3],
     #[serde(default = "default_point_power")]
     pub point_power: f32,
+    #[serde(default)]
+    pub spot_enabled: bool,
+    #[serde(default)]
+    pub spot_color: [f32; 3],
+    #[serde(default = "default_point_power")]
+    pub spot_power: f32,
+    #[serde(default)]
+    pub spot_yaw: f32,
+    #[serde(default = "default_spot_pitch")]
+    pub spot_pitch: f32,
 }
 
 impl Default for World {
@@ -109,12 +119,21 @@ impl Default for World {
             point_enabled: false,
             point_color: [1.0, 0.9, 0.7],
             point_power: 0.0,
+            spot_enabled: false,
+            spot_color: [1.0, 1.0, 1.0],
+            spot_power: 0.0,
+            spot_yaw: 0.0,
+            spot_pitch: -90.0,
         }
     }
 }
 
 fn default_point_power() -> f32 {
     0.0
+}
+
+fn default_spot_pitch() -> f32 {
+    -90.0
 }
 
 impl World {

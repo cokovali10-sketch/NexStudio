@@ -1180,6 +1180,14 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
                     });
                 }
                 ui.separator();
+                ui.checkbox(&mut world.spot_enabled, "Spot light");
+                if world.spot_enabled {
+                    changed |= ui.add(egui::Slider::new(&mut world.spot_power, 0.0..=20.0).text("Power")).changed();
+                    changed |= ui.add(egui::Slider::new(&mut world.spot_yaw, 0.0..=360.0).text("Yaw°")).changed();
+                    changed |= ui.add(egui::Slider::new(&mut world.spot_pitch, -90.0..=90.0).text("Pitch°")).changed();
+                    ui.horizontal(|ui| { ui.label("Color"); changed |= ui.color_edit_button_rgb(&mut world.spot_color).changed(); });
+                }
+                ui.separator();
                 ui.label(RichText::new("Sun").strong());
                 changed |= ui
                     .add(egui::Slider::new(&mut world.sun_yaw, 0.0..=360.0).text("Yaw°"))

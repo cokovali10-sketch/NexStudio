@@ -455,8 +455,17 @@ impl Renderer {
                 world.point_color[2],
                 if world.point_enabled { world.point_power } else { 0.0 },
             ],
-            spot_dir: [0.0, -1.0, 0.0, 0.0],
-            spot_color: [0.0, 0.0, 0.0, 0.0],
+            spot_dir: {
+                let yaw = world.spot_yaw.to_radians();
+                let pitch = world.spot_pitch.to_radians();
+                [yaw.sin() * pitch.cos(), pitch.sin(), -yaw.cos() * pitch.cos(), 0.0]
+            },
+            spot_color: [
+                world.spot_color[0],
+                world.spot_color[1],
+                world.spot_color[2],
+                if world.spot_enabled { world.spot_power } else { 0.0 },
+            ],
         };
         let globals_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("globals"),
@@ -1409,8 +1418,17 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
                 world.point_color[2],
                 if world.point_enabled { world.point_power } else { 0.0 },
             ],
-            spot_dir: [0.0, -1.0, 0.0, 0.0],
-            spot_color: [0.0, 0.0, 0.0, 0.0],
+            spot_dir: {
+                let yaw = world.spot_yaw.to_radians();
+                let pitch = world.spot_pitch.to_radians();
+                [yaw.sin() * pitch.cos(), pitch.sin(), -yaw.cos() * pitch.cos(), 0.0]
+            },
+            spot_color: [
+                world.spot_color[0],
+                world.spot_color[1],
+                world.spot_color[2],
+                if world.spot_enabled { world.spot_power } else { 0.0 },
+            ],
         };
         self.queue
             .write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
