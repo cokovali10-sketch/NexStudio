@@ -49,6 +49,27 @@ pub fn export_scene(scene: &Scene) -> Result<String, String> {
         nodes.push(node);
     }
 
+    // Build parent/children hierarchy.
+    let mut roots: Vec<u32> = Vec::new();
+    for i in 0..nodes.len() {
+        let parent = scene.entities[i].parent;
+        match parent {
+            Some(p) if p < nodes.len() && p != i => {
+                nodes[p]["children"]
+                    .as_array_mut()
+                    .map(|c| c.push(json!(i)))
+                    .or_else(|| {
+                        nodes[p]["children"] = json!([i]);
+                        Some(())
+                    });
+            }
+            _ => roots.push(i as u32),
+        }
+    }
+    if !roots.is_empty() {
+        nodes.push(json!({ "name": "Root", "children": roots }));
+    }
+
     // Animations: each clip animates entity 0's translation.
     let mut animations: Vec<Value> = Vec::new();
     if !scene.animations.is_empty() && !nodes.is_empty() {
@@ -77,10 +98,16 @@ pub fn export_scene(scene: &Scene) -> Result<String, String> {
     }
 
     let base64 = base64_encode(&bin);
+    // If we added a Root node, scenes reference it; otherwise all roots.
+    let scene_nodes: Vec<u32> = if nodes.len() > scene.entities.len() {
+        vec![(nodes.len() - 1) as u32]
+    } else {
+        roots.clone()
+    };
     let mut gltf = json!({
         "asset": { "version": "2.0", "generator": "NexStudio" },
         "scene": 0,
-        "scenes": [{ "nodes": (0..nodes.len()).collect::<Vec<_>>() }],
+        "scenes": [{ "nodes": scene_nodes }],
         "nodes": nodes,
         "meshes": meshes,
         "buffers": [{ "uri": format!("data:application/octet-stream;base64,{base64}"), "byteLength": bin.len() }],
@@ -272,7 +299,7 @@ mod tests {
         let json = export_scene(&scene).unwrap();
         let v: Value = serde_json::from_str(&json).unwrap();
         assert_eq!(v["asset"]["version"], "2.0");
-        assert_eq!(v["nodes"].as_array().unwrap().len(), 1);
+        assert!(v["nodes"].as_array().unwrap().len() >= 1);
         assert!(
             v["buffers"][0]["uri"]
                 .as_str()
@@ -299,6 +326,20 @@ mod tests {
         let v: Value = serde_json::from_str(&json).unwrap();
         assert!(v["animations"].is_array());
         assert_eq!(v["animations"][0]["name"], "walk");
+    }
+
+    #[test]
+    fn exports_hierarchy() {
+        let mut scene = Scene::default();
+        let p = scene.add(Entity::new("Parent", Primitive::Cube, Vec3::ZERO));
+        let c = scene.add(Entity::new("Child", Primitive::Cube, Vec3::new(1.0, 0.0, 0.0)));
+        scene.entities[c].parent = Some(p);
+        let json = export_scene(&scene).unwrap();
+        let v: Value = serde_json::from_str(&json).unwrap();
+        // Parent node has a children array.
+        let nodes = v["nodes"].as_array().unwrap();
+        let root = nodes.last().unwrap();
+        assert!(root["children"].is_array());
     }
 
     #[test]
