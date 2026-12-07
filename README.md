@@ -70,6 +70,9 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
   list generated from triangle indices).
 - **Mesh editing** — `EditableMesh` with extrude/inset/bevel on primitive faces;
   inspector buttons edit the selected cube live (verts/faces count shown).
+- **Edit Mode** — `Tab` toggles vertex/edge/face editing (`1`/`2`/`3`) with
+  viewport picking, Shift multi-select, `A` select-all, selected-face
+  extrude/inset/bevel and topology-aware delete, plus a live wireframe overlay.
 - **Material node graph** — `View > Material graph` opens a draggable node
   canvas with 7 PBR nodes (base colour, metallic, roughness, emission, AO,
   normal scale, texture). Texture node loads PNG/JPEG with thumbnail preview.
@@ -96,7 +99,7 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
   turntable (T), view presets (F1–F6), frame all (Home).
 - **Smoke mode** — `nex-editor --smoke 60 --asset assets/test_cube.gltf` renders
   a fixed number of frames, prints render stats and exits (CI-friendly).
-- **Tests** — 124 unit tests over math, meshes (incl. cone/torus/terrain), editable
+- **Tests** — 127 unit tests over math, meshes (incl. cone/torus/terrain), editable
   mesh ops, glTF import/export round-trip (incl. animations + hierarchy), scene
   serialization, PBR world state, gizmo picking, frustum planes, native
   culling/transform, animation, state machine, rigging/skinning, particles,

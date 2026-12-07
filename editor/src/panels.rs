@@ -3,8 +3,8 @@
 
 use super::*;
 use crate::{
-    blueprint_panel, gizmo, material_graph, material_presets, palette, profiler, rig_panel, style,
-    timeline, uv_editor, world_panels,
+    blueprint_panel, edit_mode::MeshOp, gizmo, material_graph, material_presets, palette, profiler,
+    rig_panel, style, timeline, uv_editor, world_panels,
 };
 use egui::{Color32, Context, FontId, Rect, RichText, Sense, Stroke};
 use nex_engine::MeshSource;
@@ -446,7 +446,7 @@ impl App {
                 let _ = rig_panel::draw(ui, entity_mut);
 
                 // --- Mesh editing (primitives only) -----------------------------
-                if let Some(_prim) = prim {
+                if prim.is_some() {
                     ui.separator();
                     style::section(ui, "Mesh Edit");
                     let has_edit = self.scene.edit_meshes.contains_key(&index);
@@ -457,64 +457,63 @@ impl App {
                         {
                             if has_edit {
                                 self.scene.edit_meshes.remove(&index);
-                                if let Some(r) = self.renderer.as_mut() {
-                                    r.invalidate_asset(u32::MAX - index as u32)
-                                }
-                            } else {
-                                let data = match _prim {
-                                    nex_engine::scene::Primitive::Sphere => {
-                                        nex_engine::mesh::sphere(0.5, 48, 32, [1.0; 3])
-                                    }
-                                    nex_engine::scene::Primitive::Plane => {
-                                        nex_engine::mesh::plane(1.0, [1.0; 3])
-                                    }
-                                    _ => nex_engine::mesh::cube(0.5, [1.0; 3]),
-                                };
-                                let em = nex_engine::EditableMesh::from_mesh_data(&data);
+                                self.invalidate_edit_mesh(index);
+                            } else if let Some(base) = self.entity_base_mesh(index) {
+                                let em = nex_engine::EditableMesh::from_mesh_data(&base);
                                 self.scene.edit_meshes.insert(index, em);
+                            }
+                        }
+                        if ui.selectable_label(self.edit_mode, "Edit Mode").clicked() {
+                            self.edit_mode = !self.edit_mode;
+                            self.mesh_selection.clear();
+                            if self.edit_mode {
+                                self.ensure_edit_mesh();
                             }
                         }
                     });
                     if has_edit {
                         ui.horizontal(|ui| {
-                            if ui.button("Extrude").clicked()
-                                && let Some(em) = self.scene.edit_meshes.get_mut(&index)
-                            {
-                                em.extrude_face(0, 0.3);
-                                if let Some(r) = self.renderer.as_mut() {
-                                    r.invalidate_asset(u32::MAX - index as u32)
+                            for (mode, label) in [
+                                (SelectMode::Vertex, "Vertex"),
+                                (SelectMode::Edge, "Edge"),
+                                (SelectMode::Face, "Face"),
+                            ] {
+                                if ui
+                                    .selectable_label(self.select_mode == mode, label)
+                                    .clicked()
+                                {
+                                    self.select_mode = mode;
+                                    self.mesh_selection.clear();
                                 }
                             }
-                            if ui.button("Inset").clicked()
-                                && let Some(em) = self.scene.edit_meshes.get_mut(&index)
-                            {
-                                em.inset_face(0, 0.25);
-                                if let Some(r) = self.renderer.as_mut() {
-                                    r.invalidate_asset(u32::MAX - index as u32)
-                                }
+                        });
+                        ui.horizontal(|ui| {
+                            if ui.button("Extrude").clicked() {
+                                self.apply_mesh_op(MeshOp::Extrude);
                             }
-                            if ui.button("Bevel").clicked()
-                                && let Some(em) = self.scene.edit_meshes.get_mut(&index)
-                            {
-                                em.bevel_face(0, 0.04);
-                                if let Some(r) = self.renderer.as_mut() {
-                                    r.invalidate_asset(u32::MAX - index as u32)
-                                }
+                            if ui.button("Inset").clicked() {
+                                self.apply_mesh_op(MeshOp::Inset);
+                            }
+                            if ui.button("Bevel").clicked() {
+                                self.apply_mesh_op(MeshOp::Bevel);
+                            }
+                            if ui.button("Delete").clicked() {
+                                self.delete_mesh_selection();
                             }
                         });
                         if let Some(em) = self.scene.edit_meshes.get(&index) {
                             ui.label(
                                 RichText::new(format!(
-                                    "{} verts · {} faces",
+                                    "{} verts · {} faces · {} selected",
                                     em.vertices.len(),
-                                    em.faces.len()
+                                    em.faces.len(),
+                                    self.mesh_selection.len()
                                 ))
                                 .size(11.0)
                                 .color(Color32::from_gray(150)),
                             );
                         }
                     }
-                    let _ = _prim;
                 }
 
                 ui.separator();
@@ -1939,7 +1938,12 @@ impl App {
                     }
                 } else if response.clicked() && hovered.is_none()
                     && let Some(p) = pointer {
-                        self.pick_entity(viewport, rect, p);
+                        if self.edit_mode {
+                            let additive = ctx.input(|i| i.modifiers.shift);
+                            self.pick_mesh_element(viewport, rect, p, additive);
+                        } else {
+                            self.pick_entity(viewport, rect, p);
+                        }
                     }
 
                 // --- overlays --------------------------------------------------------
@@ -1954,6 +1958,9 @@ impl App {
                         half,
                         Color32::from_rgba_unmultiplied(255, 190, 80, 120),
                     );
+                }
+                if self.edit_mode {
+                    self.draw_edit_overlay(&painter, viewport, rect);
                 }
                 gizmo::draw(
                     &painter,

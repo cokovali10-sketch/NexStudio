@@ -26,6 +26,10 @@ impl App {
             }
         }
         if let Some((i, _)) = best {
+            if self.scene.selected != Some(i) {
+                self.mesh_selection.clear();
+                self.edit_target = None;
+            }
             self.scene.selected = Some(i);
         }
     }
@@ -71,9 +75,15 @@ impl App {
         if redo {
             self.redo();
         }
-        if delete && self.scene.selected.is_some() {
-            self.scene.remove_selected();
-            self.invalidate_edit_meshes();
+        if delete {
+            if self.edit_mode && !self.mesh_selection.is_empty() {
+                if self.delete_mesh_selection() {
+                    self.log(Level::Info, "Deleted mesh selection");
+                }
+            } else if self.scene.selected.is_some() {
+                self.scene.remove_selected();
+                self.invalidate_edit_meshes();
+            }
         }
         if focus {
             self.focus_selected();
@@ -148,31 +158,55 @@ impl App {
         // Blender-style edit-mode hotkeys.
         if ctx.input(|i| i.key_pressed(egui::Key::Tab)) {
             self.edit_mode = !self.edit_mode;
+            self.mesh_selection.clear();
+            if self.edit_mode {
+                self.ensure_edit_mesh();
+            }
             self.log(Level::Info, format!("Edit mode: {}", self.edit_mode));
         }
         if self.edit_mode {
+            let mut mode_changed = false;
             if ctx.input(|i| i.key_pressed(egui::Key::Num1)) {
                 self.select_mode = SelectMode::Vertex;
+                mode_changed = true;
             }
             if ctx.input(|i| i.key_pressed(egui::Key::Num2)) {
                 self.select_mode = SelectMode::Edge;
+                mode_changed = true;
             }
             if ctx.input(|i| i.key_pressed(egui::Key::Num3)) {
                 self.select_mode = SelectMode::Face;
+                mode_changed = true;
+            }
+            if mode_changed {
+                self.mesh_selection.clear();
             }
             if ctx.input(|i| i.key_pressed(egui::Key::A)) {
-                let all = !self.edit_all;
-                self.edit_all = all;
-                if all {
-                    self.scene.selected = if self.scene.entities.is_empty() {
-                        None
-                    } else {
-                        Some(0)
-                    };
-                } else {
-                    self.scene.selected = None;
+                self.edit_all = !self.edit_all;
+                self.mesh_selection.clear();
+                if self.edit_all
+                    && let Some(index) = self.ensure_edit_mesh()
+                {
+                    let count = self
+                        .scene
+                        .edit_meshes
+                        .get(&index)
+                        .map(|em| match self.select_mode {
+                            SelectMode::Vertex => em.vertices.len(),
+                            SelectMode::Edge => Self::edit_edges(em).len(),
+                            SelectMode::Face => em.faces.len(),
+                        })
+                        .unwrap_or(0);
+                    self.mesh_selection.extend(0..count);
                 }
-                self.log(Level::Info, format!("Select all: {}", all));
+                self.log(
+                    Level::Info,
+                    format!(
+                        "Select all: {} ({} elements)",
+                        self.edit_all,
+                        self.mesh_selection.len()
+                    ),
+                );
             }
         }
     }

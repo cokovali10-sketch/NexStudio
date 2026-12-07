@@ -13,6 +13,7 @@
 mod blueprint_panel;
 mod commands;
 mod crashsafe;
+mod edit_mode;
 mod gizmo;
 mod input;
 mod material_graph;
@@ -117,6 +118,8 @@ pub(crate) struct App {
     pub(crate) edit_mode: bool,
     pub(crate) select_mode: SelectMode,
     pub(crate) edit_all: bool,
+    pub(crate) mesh_selection: std::collections::BTreeSet<usize>,
+    pub(crate) edit_target: Option<usize>,
     pub(crate) show_retopo: bool,
     pub(crate) retopo: nex_engine::Retopo,
     pub(crate) show_nla: bool,
@@ -208,6 +211,8 @@ impl App {
             edit_mode: false,
             select_mode: SelectMode::Vertex,
             edit_all: false,
+            mesh_selection: std::collections::BTreeSet::new(),
+            edit_target: None,
             show_retopo: false,
             retopo: nex_engine::Retopo::new(),
             show_nla: false,
@@ -254,6 +259,17 @@ impl App {
             playing: false,
         };
         style::apply(&app.egui_ctx);
+        // Developer/smoke helper: boot straight into face edit mode so the
+        // viewport overlay can be captured and inspected headlessly.
+        if std::env::args().any(|a| a == "--edit") {
+            if let Some(i) = app.scene.entities.iter().position(|e| e.name == "Cube") {
+                app.scene.selected = Some(i);
+            }
+            app.edit_mode = true;
+            app.select_mode = SelectMode::Face;
+            app.ensure_edit_mesh();
+            app.mesh_selection.insert(0);
+        }
         app.log(Level::Info, "Nex Studio 0.1.0 — Phase 1 (editor shell)");
         app.nex_version = nex_scripting::nex_version();
         match &app.nex_version {

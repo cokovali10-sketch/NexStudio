@@ -7,6 +7,7 @@
 
 use crate::math::Vec3;
 use crate::mesh::{MeshData, Vertex};
+use std::collections::BTreeSet;
 
 /// A triangle face as three vertex indices (CCW when viewed from outside).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +76,51 @@ impl EditableMesh {
         let b = Vec3::from_array(self.vertices[face.v[1] as usize].position);
         let c = Vec3::from_array(self.vertices[face.v[2] as usize].position);
         (a + b + c) / 3.0
+    }
+
+    /// Delete the given face indices and drop vertices that become unused.
+    pub fn delete_faces(&mut self, faces: &BTreeSet<usize>) {
+        let mut kept = Vec::with_capacity(self.faces.len());
+        for (i, face) in self.faces.iter().enumerate() {
+            if !faces.contains(&i) {
+                kept.push(*face);
+            }
+        }
+        self.faces = kept;
+        self.compact_vertices();
+    }
+
+    /// Delete every face that uses one of the given vertices, then compact.
+    pub fn delete_vertices(&mut self, vertices: &BTreeSet<u32>) {
+        self.faces
+            .retain(|face| !face.v.iter().any(|v| vertices.contains(v)));
+        self.compact_vertices();
+    }
+
+    /// Remove unreferenced vertices and remap face indices to the new storage.
+    pub fn compact_vertices(&mut self) {
+        let mut used = vec![false; self.vertices.len()];
+        for face in &self.faces {
+            for &v in &face.v {
+                if let Some(slot) = used.get_mut(v as usize) {
+                    *slot = true;
+                }
+            }
+        }
+        let mut remap = vec![u32::MAX; self.vertices.len()];
+        let mut vertices = Vec::with_capacity(used.iter().filter(|u| **u).count());
+        for (i, keep) in used.iter().enumerate() {
+            if *keep {
+                remap[i] = vertices.len() as u32;
+                vertices.push(self.vertices[i]);
+            }
+        }
+        for face in &mut self.faces {
+            for v in &mut face.v {
+                *v = remap[*v as usize];
+            }
+        }
+        self.vertices = vertices;
     }
 
     /// Extrude a face along its normal by `distance`.
@@ -274,5 +320,44 @@ mod tests {
         let data = m.to_mesh_data();
         assert_eq!(data.vertex_count(), 24);
         assert_eq!(data.index_count(), 36);
+    }
+
+    #[test]
+    fn delete_faces_removes_and_compacts() {
+        let mut m = EditableMesh::cube();
+        // Each cube face is 2 triangles; delete both triangles of one side.
+        m.delete_faces(&BTreeSet::from([0, 1]));
+        assert_eq!(m.faces.len(), 10);
+        // Four vertices of the removed side are no longer referenced.
+        assert_eq!(m.vertices.len(), 20);
+    }
+
+    #[test]
+    fn delete_vertices_drops_incident_faces() {
+        let mut m = EditableMesh::cube();
+        let before = m.faces.len();
+        let doomed = m.faces[0].v[0];
+        let incident = m.faces.iter().filter(|f| f.v.contains(&doomed)).count();
+        assert!(incident > 0);
+        m.delete_vertices(&BTreeSet::from([doomed]));
+        assert_eq!(m.faces.len(), before - incident);
+        let data = m.to_mesh_data();
+        assert!(
+            data.indices
+                .iter()
+                .all(|i| (*i as usize) < data.vertices.len())
+        );
+    }
+
+    #[test]
+    fn compact_vertices_keeps_face_indices_valid() {
+        let mut m = EditableMesh::cube();
+        m.delete_faces(&BTreeSet::from([0, 1, 2, 3]));
+        let data = m.to_mesh_data();
+        assert!(
+            data.indices
+                .iter()
+                .all(|i| (*i as usize) < data.vertices.len())
+        );
     }
 }

@@ -1,0 +1,203 @@
+# Nex Studio — Product & Engineering Roadmap
+
+> Goal: grow the current Rust prototype into a focused, fast 3D studio for
+> **modeling, animation and game building** — not a clone of every DCC feature,
+> but a coherent tool where a small team can model a character, rig and animate
+> it, build a level and ship a real game.
+
+This document is the long-range plan. Short-term work lives in issues/commits;
+this file states the destination and the order we get there.
+
+---
+
+## 1. Vision and pillars
+
+**One pipeline, one file format, one runtime.** Everything authored in the
+editor must run in the game runtime without an export roulette.
+
+Pillars, in priority order:
+
+1. **Modeling that feels direct.** Selection, transform, extrude/bevel/loop cut,
+   modifiers, UVs — all with predictable undo and snapping.
+2. **Animation that is usable.** Timeline, graph editor, NLA, constraints,
+   skinning, state machines, root motion, events.
+3. **A real renderer.** Correct PBR, shadows, image-based lighting, post FX,
+   instancing, LOD, and a headless mode for CI and thumbnails.
+4. **A real game runtime.** Scene streaming, physics, gameplay scripting (NEX),
+   audio, input, save/load, packaging for Windows/Linux.
+5. **Fast and stable.** Deterministic builds, golden-image tests, crash-safe
+   saves, profiling budgets, no silent feature stubs.
+
+Non-goals for the near term: sculpting at ZBrush density, VFX compositing,
+video editing, full CAD accuracy.
+
+---
+
+## 2. Baseline (what exists today)
+
+- Rust workspace: `engine`, `editor`, `nex-scripting`, `native` (C++ culling).
+- wgpu renderer: PBR, sun/point/spot, shadows, IBL approximation, fog, particles,
+  GPU skinning, frustum culling, LOD, wireframe, debug views.
+- Editor: hierarchy, inspector, world panel, gizmo, undo/redo, project files,
+  glTF import/export, UV editor, texture paint, command palette, profiler.
+- Modeling: editable triangles, extrude/inset/bevel, modifier stack,
+  sculpt brushes, shape keys, auto-weight rigging.
+- Animation: clips, timeline, Hermite interpolation, state machine, NLA stack.
+- NEX integration: lint/run, scene import, optional FFI.
+- Quality: ~127 unit tests, headless smoke + screenshot, CI.
+
+**Honest gaps:** triangle-only mesh editing, no loop cut/knife, no edge/face
+selection in the viewport yet, normal-map/tangent robustness, shadows are a
+single 1024 map, no post-processing, no audio, no packaging, several features are
+demo-driven rather than general.
+
+---
+
+## 3. Target architecture
+
+```
+crates/
+  nex-math        — vectors, matrices, quaternions, rays, AABB, noise
+  nex-core        — ECS, scene graph, assets, serialization, events
+  nex-mesh        — half-edge mesh, attributes, triangulation, UV, normals
+  nex-render      — wgpu device/queue, passes, pipelines, materials, post FX
+  nex-anim        — clips, curves, blend trees, NLA, constraints, skinning
+  nex-physics     — rigid bodies, colliders, queries, character controller
+  nex-audio       — mixer, spatial sources, streaming
+  nex-runtime     — game loop, scene streaming, input, save/load, packaging
+  nex-script      — NEX bridge, hot reload, FFI, sandbox
+  nex-editor      — UI, tools, viewport, undo, asset browser, panels
+  nex-cli         — build/export/package/CI commands
+```
+
+Key decisions:
+
+- **Half-edge mesh** replaces `EditableMesh` triangles for authoring; triangles
+  remain the render/export form. All tools operate on half-edge topology.
+- **Quaternions** for rotation everywhere; Euler only in UI.
+- **Stable IDs** for entities, meshes, materials, bones and animation targets.
+- **Undo as commands** (not full-scene snapshots) once scenes grow.
+- **Asset database** with content hashes, import settings, dependency graph.
+- **Deterministic runtime**: fixed timestep, seeded RNG, replayable input.
+- **Golden-image + unit + integration tests** gate every milestone.
+
+---
+
+## 4. Milestones
+
+Each milestone has a demo that must work end-to-end before moving on.
+
+### M0 — Stabilize the foundation ✅ (done)
+- Green `fmt` / `clippy -D warnings` / tests / smoke.
+- Correct normal mapping, gamma, shadow direction, screenshots.
+- Remove machine-specific paths; CI runs on a clean checkout.
+
+### M1 — Mesh editing core (current)
+Demo: open a cube, enter Edit Mode, switch Vertex/Edge/Face, box-select with
+Shift, delete, extrude/inset/bevel the selection, undo everything.
+
+- Selection model (vertex/edge/face), screen-space picking, Shift add/remove.
+- Viewport overlay: wireframe, vertex dots, selected faces, hover highlight.
+- X-ray toggle, select all/none/invert, linked select.
+- Delete vertices/edges/faces with topology cleanup.
+- Move/rotate/scale mesh selection with the gizmo (not just the object).
+- Snapping and pivot options (median, individual, cursor).
+- Undo/redo for every mesh op.
+
+### M2 — Modeling suite
+Demo: box-model a chair from a cube, add a mirror + bevel modifier, unwrap it.
+
+- Loop cut, knife, bridge, fill, merge, dissolve, spin, symmetrize.
+- Bevel modifier with width/segments/profile; weighted normals.
+- Edge loops/rings, face islands, connected select.
+- Subdivision surface (Catmull–Clark) preview + apply.
+- Boolean (union/difference/intersect) via a robust backend.
+- Snap-to-vertex/edge/face, measurement overlay, unit grid.
+- Non-destructive modifier stack with reorder + apply/copy.
+
+### M3 — Materials, textures and asset pipeline
+Demo: build a PBR material in the node graph, paint it, save and reuse it.
+
+- Real node graph evaluation → material uniforms + texture bindings.
+- Texture import (PNG/JPEG/KTX2), sRGB/linear handling, mipmaps, compression.
+- Texture painting into image layers with undo.
+- Asset browser with folders, previews, search, drag-and-drop into viewport.
+- Content-addressed asset cache and missing-asset recovery.
+- HDRI environment import and skybox.
+
+### M4 — Animation suite
+Demo: rig a character, skin it, animate a walk cycle, blend idle/walk/run.
+
+- Quaternion animation + proper shortest-path interpolation.
+- Graph editor with tangents, easing, copy/paste, curve modifiers.
+- Dope sheet, markers, loop regions, onion skin.
+- NLA with additive/replace layers and quaternion blending.
+- Constraints: IK, look-at, copy transform, limit.
+- Blend tree / state machine with parameters and transitions.
+- Root motion, animation events, retargeting between skeletons.
+
+### M5 — Rendering and look development
+Demo: a lit interior scene at 60 fps with soft shadows, AO and bloom.
+
+- Cascaded shadow maps, PCF/PCSS, contact shadows.
+- Image-based lighting from HDRI, specular prefiltering.
+- Post FX: bloom, tonemap choices, color grading, FXAA/TAA, SSAO.
+- Material variants, decals, terrain splatting.
+- GPU-driven culling and indirect draws; render graph with explicit barriers.
+- Frame budget profiler and GPU timings.
+
+### M6 — Game runtime and packaging
+Demo: build and run a small playable level with physics, AI and audio.
+
+- Fixed-step game loop, entity prefabs, scene streaming by region.
+- Rigid-body physics + character controller + triggers.
+- Audio mixer, 3D sources, music, ducking.
+- Input mapping (keyboard/mouse/gamepad), rebinding.
+- Save/load, settings, localization hooks.
+- NEX gameplay API: spawn, query, events, timers, coroutines.
+- `nex build` packages a standalone Windows/Linux game.
+
+### M7 — Studio scale
+- Snapshot history, autosave, crash recovery, versioned project format.
+- Multi-scene/prefab workflow and asset references.
+- Plugin/extension API for tools and importers.
+- AI assistant grounded in scene + diagnostics (optional, local-first).
+- Telemetry-free performance dashboards and reproducible benchmarks.
+
+---
+
+## 5. First sprint (M1, in progress)
+
+1. ✅ Selection state + `SelectMode` wired into the editor.
+2. ✅ Engine topology ops: `delete_vertices`, `delete_faces`, vertex compaction.
+3. ✅ Viewport picking for vertices/edges/faces with Shift add/remove.
+4. ✅ Edit-mode overlay: wireframe, dots, highlighted selection.
+5. ✅ Selection-based Extrude / Inset / Bevel and Delete.
+6. ✅ Tests for topology ops; `--edit` smoke screenshot of Edit Mode.
+7. ⏳ Move/rotate/scale the mesh selection with the gizmo.
+8. ⏳ X-ray toggle, linked select, pivot/snapping options.
+
+Acceptance: the demo above works on cube/sphere/plane, undo restores topology,
+`cargo test` and `clippy -D warnings` stay green.
+
+---
+
+## 6. Quality gates (every PR)
+
+- `cargo fmt --all -- --check`
+- `cargo clippy --workspace --all-targets -- -D warnings`
+- `cargo test --workspace`
+- `cargo run -p nex-editor -- --smoke 5 --screenshot <tmp>.png`
+- No machine-specific paths, no `unwrap()` on user input, no silent stubs.
+
+---
+
+## 7. Principles
+
+- **Ship vertical slices.** A small feature that works end-to-end beats five
+  half-wired panels.
+- **Delete stubs or label them.** If a button does nothing, it must say so.
+- **Measure before optimizing.** Keep a benchmark scene and frame budget.
+- **Data > demo.** Features must work on imported and authored content, not only
+  on `Scene::demo()`.
+- **Undo is sacred.** Every mutating action is reversible from day one.
