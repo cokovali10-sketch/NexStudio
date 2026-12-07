@@ -151,6 +151,13 @@ pub fn begin_drag(
 }
 
 impl DragState {
+    /// Signed drag distance in world units along the active axis.
+    pub fn world_delta(&self, pointer: Pos2) -> f32 {
+        let delta = pointer - self.start_mouse;
+        let along = delta.dot(self.screen_dir);
+        along / self.pixels_per_unit.max(1e-3)
+    }
+
     #[allow(dead_code)] // convenience wrapper; editor uses apply_with_snap.
     pub fn apply(&self, pointer: Pos2, transform: &mut Transform) {
         self.apply_with_snap(pointer, transform, None)
@@ -158,9 +165,7 @@ impl DragState {
 
     /// Apply the drag, optionally snapping translation to a grid step.
     pub fn apply_with_snap(&self, pointer: Pos2, transform: &mut Transform, snap: Option<f32>) {
-        let delta = pointer - self.start_mouse;
-        let along = delta.dot(self.screen_dir);
-        let world = along / self.pixels_per_unit.max(1e-3);
+        let world = self.world_delta(pointer);
 
         match self.mode {
             GizmoMode::Translate => {
@@ -205,6 +210,26 @@ impl DragState {
                 transform.rotation = r;
             }
         }
+    }
+}
+
+/// Rotate `p` around `pivot` about a world axis (`0` = X, `1` = Y, `2` = Z).
+///
+/// Rodrigues' rotation formula; used by the Edit Mode gizmo to rotate the
+/// selected mesh elements without converting the whole mesh to quaternions.
+pub fn rotate_around_axis(p: Vec3, pivot: Vec3, axis: usize, radians: f32) -> Vec3 {
+    let k = AXES[axis.min(2)];
+    let v = p - pivot;
+    let (sin, cos) = radians.sin_cos();
+    pivot + v * cos + k.cross(v) * sin + k * (k.dot(v) * (1.0 - cos))
+}
+
+/// Snap `value` to the nearest multiple of `step` (no-op for `step <= 0`).
+pub fn snap_value(value: f32, step: f32) -> f32 {
+    if step > 0.0 {
+        (value / step).round() * step
+    } else {
+        value
     }
 }
 
@@ -395,5 +420,26 @@ mod tests {
         // Snapped to a 0.25 multiple.
         let rem = (t.position.x / 0.25).fract().abs();
         assert!(rem < 1e-4 || (rem - 1.0).abs() < 1e-4, "x={}", t.position.x);
+    }
+
+    #[test]
+    fn rotate_around_axis_is_orthogonal_and_keeps_pivot() {
+        let pivot = Vec3::new(1.0, 2.0, 3.0);
+        let p = pivot + Vec3::new(1.0, 0.0, 0.0);
+        let q = rotate_around_axis(p, pivot, 2, std::f32::consts::FRAC_PI_2);
+        // +90° around Z maps +X to +Y.
+        assert!((q.x - pivot.x).abs() < 1e-4);
+        assert!((q.y - (pivot.y + 1.0)).abs() < 1e-4);
+        assert!((q.z - pivot.z).abs() < 1e-4);
+        // The pivot itself never moves.
+        let same = rotate_around_axis(pivot, pivot, 1, 0.7);
+        assert!((same - pivot).length() < 1e-5);
+    }
+
+    #[test]
+    fn snap_value_rounds_to_step() {
+        assert!((snap_value(0.62, 0.25) - 0.5).abs() < 1e-5);
+        assert!((snap_value(-0.4, 0.25) + 0.5).abs() < 1e-5);
+        assert_eq!(snap_value(1.234, 0.0), 1.234);
     }
 }

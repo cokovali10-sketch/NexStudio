@@ -88,6 +88,7 @@ pub(crate) struct App {
     pub(crate) camera: Camera,
     pub(crate) gizmo_mode: gizmo::GizmoMode,
     pub(crate) drag: Option<gizmo::DragState>,
+    pub(crate) mesh_drag: Option<edit_mode::MeshDrag>,
 
     pub(crate) show_hierarchy: bool,
     pub(crate) show_inspector: bool,
@@ -182,6 +183,7 @@ impl App {
             camera: Camera::default(),
             gizmo_mode: gizmo::GizmoMode::Translate,
             drag: None,
+            mesh_drag: None,
             show_hierarchy: true,
             show_inspector: true,
             show_assets: true,

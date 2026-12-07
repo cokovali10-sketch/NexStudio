@@ -1904,7 +1904,15 @@ impl App {
                 // --- gizmo -----------------------------------------------------------
                 let painter = ui.painter_at(rect);
                 let pointer = ui.input(|i| i.pointer.hover_pos());
-                let origin = self.scene.selected_entity().map(|e| e.transform.position);
+                // In Edit Mode with a selection the gizmo targets the selected
+                // vertices; otherwise it transforms the whole entity.
+                let mesh_pivot = if self.edit_mode {
+                    self.mesh_selection_pivot_world()
+                } else {
+                    None
+                };
+                let origin = mesh_pivot
+                    .or_else(|| self.scene.selected_entity().map(|e| e.transform.position));
                 let handles = origin
                     .map(|o| gizmo::axis_handles(&self.camera, viewport, rect, o))
                     .unwrap_or_default();
@@ -1912,20 +1920,36 @@ impl App {
 
                 if response.drag_started_by(egui::PointerButton::Primary)
                     && let (Some(p), Some(axis)) = (pointer, hovered)
-                        && let Some(entity) = self.scene.selected_entity() {
-                            self.drag = gizmo::begin_drag(
-                                self.gizmo_mode,
-                                axis,
-                                p,
-                                &self.camera,
-                                viewport,
-                                rect,
-                                entity.transform.position,
-                                entity.transform,
-                            );
-                        }
+                {
+                    if mesh_pivot.is_some() {
+                        self.mesh_drag = self.begin_mesh_drag(axis, p, viewport, rect);
+                    } else if let Some(entity) = self.scene.selected_entity() {
+                        self.drag = gizmo::begin_drag(
+                            self.gizmo_mode,
+                            axis,
+                            p,
+                            &self.camera,
+                            viewport,
+                            rect,
+                            entity.transform.position,
+                            entity.transform,
+                        );
+                    }
+                }
 
-                if let Some(drag) = self.drag.clone() {
+                if let Some(md) = self.mesh_drag.clone() {
+                    if response.dragged_by(egui::PointerButton::Primary)
+                        && let Some(p) = pointer
+                    {
+                        let ctrl = ctx.input(|i| i.modifiers.command);
+                        let snap = if ctrl { Some(self.snap_size) } else { None };
+                        self.apply_mesh_drag(&md, p, snap);
+                    }
+                    if response.drag_stopped_by(egui::PointerButton::Primary) {
+                        self.mesh_drag = None;
+                        self.log(Level::Info, "Mesh transform applied");
+                    }
+                } else if let Some(drag) = self.drag.clone() {
                     if response.dragged_by(egui::PointerButton::Primary)
                         && let Some(p) = pointer
                             && let Some(entity) = self.scene.selected_entity_mut() {
@@ -1967,7 +1991,10 @@ impl App {
                     self.gizmo_mode,
                     &handles,
                     hovered,
-                    self.drag.as_ref().map(|d| d.axis),
+                    self.mesh_drag
+                        .as_ref()
+                        .map(|d| d.drag.axis)
+                        .or_else(|| self.drag.as_ref().map(|d| d.axis)),
                 );
 
                 // --- HUD -------------------------------------------------------------

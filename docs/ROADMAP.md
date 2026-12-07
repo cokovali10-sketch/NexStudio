@@ -44,7 +44,7 @@ video editing, full CAD accuracy.
   sculpt brushes, shape keys, auto-weight rigging.
 - Animation: clips, timeline, Hermite interpolation, state machine, NLA stack.
 - NEX integration: lint/run, scene import, optional FFI.
-- Quality: ~127 unit tests, headless smoke + screenshot, CI.
+- Quality: ~135 unit tests, headless smoke + screenshot, CI.
 
 **Honest gaps:** triangle-only mesh editing, no loop cut/knife, no edge/face
 selection in the viewport yet, normal-map/tangent robustness, shadows are a
@@ -174,8 +174,9 @@ Demo: build and run a small playable level with physics, AI and audio.
 4. ✅ Edit-mode overlay: wireframe, dots, highlighted selection.
 5. ✅ Selection-based Extrude / Inset / Bevel and Delete.
 6. ✅ Tests for topology ops; `--edit` smoke screenshot of Edit Mode.
-7. ⏳ Move/rotate/scale the mesh selection with the gizmo.
-8. ⏳ X-ray toggle, linked select, pivot/snapping options.
+7. ✅ Move/rotate/scale the mesh selection with the gizmo (median pivot,
+   world-space axes mapped through the object matrix, `Ctrl` snapping).
+8. ⏳ X-ray toggle, linked select, explicit pivot options.
 
 Acceptance: the demo above works on cube/sphere/plane, undo restores topology,
 `cargo test` and `clippy -D warnings` stay green.

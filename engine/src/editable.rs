@@ -123,6 +123,35 @@ impl EditableMesh {
         self.vertices = vertices;
     }
 
+    /// Recompute smooth vertex normals from the current face set.
+    ///
+    /// Called after vertex-level edits (gizmo transforms) so lighting follows
+    /// the new geometry instead of the stale normals copied from the source.
+    pub fn recompute_normals(&mut self) {
+        for v in &mut self.vertices {
+            v.normal = [0.0; 3];
+        }
+        for face in &self.faces {
+            let n = self.face_normal(face);
+            for &vi in &face.v {
+                if let Some(v) = self.vertices.get_mut(vi as usize) {
+                    v.normal[0] += n.x;
+                    v.normal[1] += n.y;
+                    v.normal[2] += n.z;
+                }
+            }
+        }
+        for v in &mut self.vertices {
+            let [x, y, z] = v.normal;
+            let len = (x * x + y * y + z * z).sqrt();
+            v.normal = if len > 1e-8 {
+                [x / len, y / len, z / len]
+            } else {
+                [0.0, 1.0, 0.0]
+            };
+        }
+    }
+
     /// Extrude a face along its normal by `distance`.
     ///
     /// Creates 4 new vertices (offset copy of the face) and 5 new faces:
@@ -347,6 +376,29 @@ mod tests {
                 .iter()
                 .all(|i| (*i as usize) < data.vertices.len())
         );
+    }
+
+    #[test]
+    fn recompute_normals_is_unit_and_face_aligned() {
+        let mut m = EditableMesh::cube();
+        for v in &mut m.vertices {
+            v.normal = [0.0; 3];
+        }
+        m.recompute_normals();
+        for v in &m.vertices {
+            let [x, y, z] = v.normal;
+            let len = (x * x + y * y + z * z).sqrt();
+            assert!((len - 1.0).abs() < 1e-4, "normal not unit: {:?}", v.normal);
+        }
+        // Cube vertices are split per face, so every vertex normal must match
+        // its face normal exactly.
+        for face in &m.faces {
+            let n = m.face_normal(face);
+            for vi in face.v {
+                let vn = Vec3::from_array(m.vertices[vi as usize].normal);
+                assert!(vn.dot(n) > 0.99, "vertex normal {vn:?} vs face {n:?}");
+            }
+        }
     }
 
     #[test]

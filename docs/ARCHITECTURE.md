@@ -29,6 +29,7 @@ NexStudio/
     input.rs       Keyboard shortcuts + viewport entity picking
     render.rs      Per-frame update + GPU frame rendering (scene/egui/smoke)
     crashsafe.rs   Atomic, backup-preserving file writes (.tmp/.bak)
+    edit_mode.rs   Edit-mode selection, picking, topology ops, overlay, mesh gizmo
     gizmo.rs       Translate/rotate/scale gizmo + snap
     material_graph.rs  Node graph (PBR + texture)
     uv_editor.rs   UV layout viewer
@@ -75,7 +76,7 @@ NexStudio/
 
 ## Testing
 
-- 127 unit tests across engine and scripting.
+- 135 unit tests across engine and scripting.
 - Crash-safe project writes (`.tmp` + `.bak`) guard against corruption on save.
 - Headless smoke mode: `nex-editor --smoke N [--asset file.gltf]` renders N
   frames and prints stats (CI-friendly, no window).
