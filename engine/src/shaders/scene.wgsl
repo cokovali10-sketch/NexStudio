@@ -86,15 +86,36 @@ fn geometry_schlick(n_dot_v: f32, roughness: f32) -> f32 {
 }
 
 // Cotangent-frame normal mapping (no tangents needed).
+// Based on Mikkelsen's screen-space derivative method; keeps the geometric
+// normal as the +Z axis so a neutral map (0.5, 0.5, 1) leaves the normal intact.
 fn apply_normal_map(n: vec3<f32>, uv: vec2<f32>, pos: vec3<f32>, sampled: vec3<f32>) -> vec3<f32> {
     let q0 = dpdx(pos);
     let q1 = dpdy(pos);
-    let st0 = dpdx(vec3<f32>(uv, 0.0));
-    let st1 = dpdy(vec3<f32>(uv, 0.0));
-    let t = normalize(q1 * st0.y - q0 * st1.y);
-    let b = normalize(-q1 * st0.x + q0 * st1.x);
+    let st0 = dpdx(uv);
+    let st1 = dpdy(uv);
+
+    let q1perp = cross(q1, n);
+    let q0perp = cross(n, q0);
+    var t = q1perp * st0.x + q0perp * st1.x;
+    var b = q1perp * st0.y + q0perp * st1.y;
+    let denom = max(dot(t, t), dot(b, b));
+    if (!(denom > 1e-12)) {
+        return n;
+    }
+    let invmax = inverseSqrt(denom);
+    t = t * invmax;
+    b = b * invmax;
+
     let tbn = mat3x3<f32>(t, b, n);
-    return normalize(tbn * (sampled * 2.0 - vec3<f32>(1.0)));
+    var mapped = tbn * (sampled * 2.0 - vec3<f32>(1.0));
+    // Never let a normal map flip the surface inside-out.
+    if (dot(mapped, mapped) < 1e-12) {
+        return n;
+    }
+    if (dot(mapped, n) < 0.0) {
+        mapped = -mapped;
+    }
+    return normalize(mapped);
 }
 
 fn shadow_factor(sp: vec4<f32>, n_dot_l: f32) -> f32 {
@@ -184,8 +205,12 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let aces_a = 2.51; let aces_b = 0.03; let aces_c = 2.43; let aces_d = 0.59; let aces_e = 0.14;
     color = clamp((color * (aces_a * color + aces_b)) / (color * (aces_c * color + aces_d) + aces_e), vec3<f32>(0.0), vec3<f32>(1.0));
 
-    // Gamma correction (linear -> sRGB).
-    color = pow(color, vec3<f32>(1.0 / 2.2));
+    // Gamma correction only for linear (non-sRGB) targets. When the swapchain
+    // is an sRGB format the hardware already encodes, so encoding twice would
+    // wash the image out.
+    if (globals.camera_pos.w > 0.5) {
+        color = pow(color, vec3<f32>(1.0 / 2.2));
+    }
 
     // Debug views: 1=albedo, 2=normal, 3=roughness, 4=metallic, 5=emission.
     let dbg = globals.point_pos.w;

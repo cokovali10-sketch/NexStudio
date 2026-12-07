@@ -336,7 +336,9 @@ mod tests {
         assert_eq!(edges.len(), 10);
         // Each edge appears exactly once.
         let mut pairs: Vec<(u32, u32)> = edges
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|c| {
                 if c[0] < c[1] {
                     (c[0], c[1])

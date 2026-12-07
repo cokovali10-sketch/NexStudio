@@ -255,7 +255,7 @@ mod tests {
         let mut c = AnimationClip::new("move");
         c.add_keyframe(0.0, trs(0.0, 0.0, 0.0));
         c.add_keyframe(1.0, trs(10.0, 0.0, 0.0));
-        assert!(c.remove_keyframe(0.5) == false); // not present
+        assert!(!c.remove_keyframe(0.5)); // not present
         assert!(c.remove_keyframe(1.0));
         assert_eq!(c.keyframes.len(), 1);
         assert_eq!(c.duration, 0.0);

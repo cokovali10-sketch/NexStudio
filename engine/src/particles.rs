@@ -151,9 +151,11 @@ mod tests {
 
     #[test]
     fn particles_die_after_lifetime() {
-        let mut e = Emitter::default();
-        e.rate = 0.0;
-        e.start_life = 0.1;
+        let e = Emitter {
+            rate: 0.0,
+            start_life: 0.1,
+            ..Default::default()
+        };
         let mut ps = ParticleSystem::new(e);
         ps.particles.push(Particle {
             position: Vec3::ZERO,
@@ -169,9 +171,11 @@ mod tests {
 
     #[test]
     fn gravity_pulls_down() {
-        let mut e = Emitter::default();
-        e.rate = 0.0;
-        e.gravity = -10.0;
+        let e = Emitter {
+            rate: 0.0,
+            gravity: -10.0,
+            ..Default::default()
+        };
         let mut ps = ParticleSystem::new(e);
         ps.particles.push(Particle {
             position: Vec3::splat(5.0),

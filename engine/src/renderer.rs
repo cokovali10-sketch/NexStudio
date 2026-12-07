@@ -1316,7 +1316,14 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             view_proj: camera.view_projection(aspect),
             camera_pos: {
                 let p = camera.position();
-                [p.x, p.y, p.z, 1.0]
+                // w = 1 means the target is linear and needs manual gamma;
+                // 0 means an sRGB target that encodes in hardware.
+                let gamma = if self.config.format.is_srgb() {
+                    0.0
+                } else {
+                    1.0
+                };
+                [p.x, p.y, p.z, gamma]
             },
             light_dir: [sun.x, sun.y, sun.z, 1.0],
             light_color: [
@@ -1489,24 +1496,18 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             draws.push((*gkey, start, list.len() as u32));
         }
 
-        // --- Shadow pass (WIP: wgpu usage-scope conflict, disabled) ---------
-        let light_dir = Vec3::new(-0.4, -0.5, -0.6).normalize();
+        // --- Shadow pass: render scene depth from the sun --------------------
+        // `sun` points *towards* the light, so place the shadow camera that way.
         let center = scene
             .entities
             .iter()
             .filter(|e| e.visible)
             .fold(Vec3::ZERO, |acc, e| acc + e.transform.position)
             / scene.entities.iter().filter(|e| e.visible).count().max(1) as f32;
-        let light_pos = center - light_dir * 30.0;
+        let light_pos = center + sun * 30.0;
         let light_view = crate::math::mat_look_at(light_pos, center, Vec3::Y);
         let light_proj = crate::math::mat_ortho(-20.0, 20.0, -20.0, 20.0, 0.1, 80.0);
         let light_view_proj = crate::math::mat_mul(light_proj, light_view);
-        self.queue.write_buffer(
-            &self.shadow_uniform_buffer,
-            0,
-            bytemuck::cast_slice(&light_view_proj),
-        );
-        // --- Shadow pass: render scene depth from the light ------------------
         self.queue.write_buffer(
             &self.shadow_uniform_buffer,
             0,
@@ -1759,6 +1760,17 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
         }
         drop(data);
         out.unmap();
+
+        // The swapchain is commonly BGRA on Windows, while PNG consumers expect
+        // RGBA. Normalise channel order so `--screenshot` output has correct colors.
+        if matches!(
+            self.config.format,
+            wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Bgra8UnormSrgb
+        ) {
+            for px in buf.as_chunks_mut::<4>().0 {
+                px.swap(0, 2);
+            }
+        }
         (w, h)
     }
 

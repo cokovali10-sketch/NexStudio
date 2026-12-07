@@ -5,9 +5,9 @@
 [![Rust](https://img.shields.io/badge/rust-2024-orange.svg)](Cargo.toml)
 
 A game development studio written in Rust, with **NEX** as the scripting language,
-C++ for performance-critical paths, and a modern UI. Phase 1 ships a working
-editor: a real 3D viewport, scene graph, transform gizmo, project files and
-NEX-powered diagnostics.
+C++ for performance-critical paths, and a modern UI. Phase 2 adds a modeling and
+animation toolset on top of the working editor: a real 3D viewport, scene graph,
+transform gizmo, project files and NEX-powered diagnostics.
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the crate layout and data
 flow, and [CONTRIBUTING.md](CONTRIBUTING.md) for development workflow.
@@ -32,7 +32,7 @@ cargo test --workspace
 
 Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
 
-## What works today (Phase 1)
+## What works today (Phase 2)
 
 - **Studio UX** — custom dark theme, top toolbar (New/Open/Save/Play/Wireframe/
   Add/Export), bottom status bar (live fps/draws/tris/particles/bodies + dirty
@@ -62,7 +62,7 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
 - **Play mode** — `Ctrl+P` runs the NEX project (`nex run`), streams output.
 - **NEX FFI** — `nex build --emit sharedlib` produces a `.dll`/`.so`/`.dylib`
   exporting `nex_main`; `nex_scripting::NexLibrary` loads it in-process and
-  resolves the entry point (tested against the NEX hello example).
+  resolves the entry point (opt-in test via `NEX_TEST_LIB`).
 - **Import NEX scene** — `File > Import NEX scene` runs the script, parses
   `NEXSCENE <name> <kind> <x> <y> <z>` lines and adds them as entities. The
   bundled `scripts/src/main.nex` generates Hero/Ball/Ground.
@@ -146,13 +146,12 @@ NexStudio/
   material node graph, UV editor, texture node) — done
 - Phase 2: Modeling + animation (UV coords, UV editor, texture node, animation
   system, timeline, NEX scene generator + import) — done
-  - next: in-process NEX scripting (FFI), rigging, UV transform tools
-- Phase 2: Modeling tools (mesh editing, UV, rigging, animation)
-  - done: Smart UV Project (unwrap + island packing), non-destructive modifier
-    stack (Subdivide/Mirror/Array/Solidify), sculpt brushes (Draw/Crease/Grab/
-    Smooth), shape keys (morph authoring + blend), auto-weight rigging
-    (bone-proximity skinning, 2-bone preview), texture paint (vertex colors),
-    Blender hotkeys (Tab/1/2/3/A)
+- Phase 2b: Modeling tools (mesh editing, UV, rigging, animation) — done:
+  Smart UV Project (unwrap + island packing), non-destructive modifier stack
+  (Subdivide/Mirror/Array/Solidify), sculpt brushes (Draw/Crease/Grab/Smooth),
+  shape keys (morph authoring + blend), auto-weight rigging (bone-proximity
+  skinning, 2-bone preview), texture paint (vertex colors), Blender hotkeys
+  (Tab/1/2/3/A)
   - remaining: retopo, texture-paint viewport brush, animation pro, procedural
     materials
 - Phase 3: AI integration (MCP tools, auto-error detection, patching)

@@ -310,7 +310,7 @@ mod tests {
         let json = export_scene(&scene).unwrap();
         let v: Value = serde_json::from_str(&json).unwrap();
         assert_eq!(v["asset"]["version"], "2.0");
-        assert!(v["nodes"].as_array().unwrap().len() >= 1);
+        assert!(!v["nodes"].as_array().unwrap().is_empty());
         assert!(
             v["buffers"][0]["uri"]
                 .as_str()

@@ -170,11 +170,11 @@ impl App {
                                 if entity.visible { "◉" } else { "○" },
                                 entity.name
                             );
-                            let rect = ui.available_rect_before_wrap();
                             let response = ui.allocate_response(
                                 egui::vec2(ui.available_width(), 22.0),
                                 egui::Sense::click(),
                             );
+                            let rect = response.rect;
                             if selected {
                                 ui.painter().rect_filled(rect, 3.0, style::SELECTION);
                                 ui.painter().rect_filled(
@@ -892,6 +892,8 @@ impl App {
                     ui.checkbox(&mut self.show_sculpt, "Sculpt");
                     ui.checkbox(&mut self.show_shapekeys, "Shape Keys");
                     ui.checkbox(&mut self.show_paint, "Paint");
+                    ui.checkbox(&mut self.show_retopo, "Retopo");
+                    ui.checkbox(&mut self.show_nla, "NLA / Animation");
                     ui.checkbox(&mut self.show_materials, "Material Graph");
                     ui.checkbox(&mut self.show_uv, "UV Editor");
                     ui.separator();
@@ -1259,6 +1261,128 @@ impl App {
                 }
             });
         self.show_shapekeys = open;
+    }
+
+    pub(crate) fn ui_nla(&mut self, ctx: &Context) {
+        if !self.show_nla {
+            return;
+        }
+        let mut open = self.show_nla;
+        egui::Window::new("NLA / Animation")
+            .open(&mut open)
+            .default_width(340.0)
+            .show(ctx, |ui| {
+                ui.horizontal(|ui| {
+                    if ui.button("Add track from clip").clicked() {
+                        self.nla.add_track(nex_engine::NlaTrack::new(
+                            format!("Track {}", self.nla.tracks.len() + 1),
+                            self.anim_clip.clone(),
+                        ));
+                    }
+                    if ui.button("Clear").clicked() {
+                        self.nla = nex_engine::NlaStack::new();
+                    }
+                });
+                ui.separator();
+                let mut remove: Option<usize> = None;
+                for (i, track) in self.nla.tracks.iter_mut().enumerate() {
+                    ui.horizontal(|ui| {
+                        ui.label(format!("{}. {}", i + 1, track.name));
+                        let mut w = track.weight;
+                        if ui.add(egui::Slider::new(&mut w, 0.0..=1.0)).changed() {
+                            track.weight = w;
+                        }
+                        let mut s = track.start;
+                        if ui
+                            .add(egui::Slider::new(&mut s, 0.0..=100.0).text("Start"))
+                            .changed()
+                        {
+                            track.start = s;
+                        }
+                        if ui.small_button("✕").clicked() {
+                            remove = Some(i);
+                        }
+                    });
+                }
+                if let Some(i) = remove {
+                    self.nla.remove_track(i);
+                }
+                ui.separator();
+                ui.horizontal(|ui| {
+                    let mut t = self.anim_state.time;
+                    if ui
+                        .add(egui::Slider::new(&mut t, 0.0..=100.0).text("Time"))
+                        .changed()
+                    {
+                        self.anim_state.time = t;
+                    }
+                    if let Some(blended) = self.nla.evaluate(self.anim_state.time) {
+                        ui.label(format!(
+                            "Blend: {:.2} {:.2} {:.2}",
+                            blended.position.x, blended.position.y, blended.position.z
+                        ));
+                    } else {
+                        ui.label("Blend: (no active tracks)");
+                    }
+                });
+            });
+        self.show_nla = open;
+    }
+
+    pub(crate) fn ui_retopo(&mut self, ctx: &Context) {
+        if !self.show_retopo {
+            return;
+        }
+        let mut open = self.show_retopo;
+        egui::Window::new("Retopo")
+            .open(&mut open)
+            .default_width(300.0)
+            .show(ctx, |ui| {
+                let target = self
+                    .scene
+                    .selected
+                    .and_then(|i| self.scene.entities.get(i))
+                    .map(|e| e.name.clone())
+                    .unwrap_or_else(|| "No selection".to_string());
+                ui.label(format!("Target: {target}"));
+                ui.horizontal(|ui| {
+                    if ui.button("Add vertex").clicked()
+                        && let Some(i) = self.scene.selected
+                    {
+                        let p = self.scene.entities[i].transform.position;
+                        self.retopo.add_vertex(p);
+                    }
+                    if ui.button("Snap vertex to surface").clicked()
+                        && let Some(i) = self.scene.selected
+                        && let Some(last) = self.retopo.vertices.last().cloned()
+                        && let Some(base) = self.entity_base_mesh(i)
+                        && let Some(snapped) = nex_engine::snap_to_surface(&base, last)
+                        && let Some(v) = self.retopo.vertices.last_mut()
+                    {
+                        *v = snapped;
+                    }
+                });
+                ui.label(format!("Vertices: {}", self.retopo.vertices.len()));
+                ui.label(format!("Quads: {}", self.retopo.quads.len()));
+                if ui.button("Add quad (last 4)").clicked() {
+                    let n = self.retopo.vertices.len() as u32;
+                    if n >= 4 {
+                        self.retopo.add_quad(n - 4, n - 3, n - 2, n - 1);
+                    }
+                }
+                if ui.button("Convert to mesh").clicked()
+                    && let Some(i) = self.scene.selected
+                {
+                    let data = self.retopo.to_mesh_data();
+                    let em = nex_engine::EditableMesh::from_mesh_data(&data);
+                    self.scene.edit_meshes.insert(i, em);
+                    if let Some(r) = self.renderer.as_mut() {
+                        r.invalidate_asset(u32::MAX - i as u32);
+                    }
+                    self.dirty = true;
+                }
+            });
+        self.show_retopo = open;
     }
 
     pub(crate) fn ui_paint(&mut self, ctx: &Context) {

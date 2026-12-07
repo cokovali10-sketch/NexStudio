@@ -12,16 +12,23 @@ fn main() {
     build.flag_if_supported("-fno-rtti");
     build.flag_if_supported("-fno-strict-aliasing");
 
-    // Prefer an MSVC-compatible compiler. Fall back gracefully.
-    let compiler = env::var("NEX_NATIVE_CXX").ok();
-    if let Some(c) = compiler {
-        build.compiler(c);
-    } else if let Ok(c) = env::var("CXX") {
+    // Prefer an explicitly configured compiler. Fall back gracefully.
+    let compiler = env::var("NEX_NATIVE_CXX")
+        .ok()
+        .or_else(|| env::var("CXX").ok());
+    if let Some(c) = &compiler {
         build.compiler(c);
     }
-    // Target the host triple so clang++ emits MSVC-compatible objects.
-    // `flag_if_supported` skips this under MSVC `cl`, which rejects `--target`.
-    build.flag_if_supported("--target=x86_64-pc-windows-msvc");
+    // clang on Windows needs the explicit MSVC target triple. Never pass this
+    // to other hosts/compilers (on Linux it would try a cross-compile and fail).
+    let target = env::var("TARGET").unwrap_or_default();
+    if target.ends_with("pc-windows-msvc")
+        && compiler
+            .as_deref()
+            .is_some_and(|c| c.to_ascii_lowercase().contains("clang"))
+    {
+        build.flag(format!("--target={target}"));
+    }
 
     match build.try_compile("nex_native") {
         Ok(_) => {

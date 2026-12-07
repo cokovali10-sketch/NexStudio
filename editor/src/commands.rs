@@ -473,7 +473,7 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
     }
 
     /// Build the base `MeshData` for an entity (primitive or asset).
-    fn entity_base_mesh(&self, index: usize) -> Option<nex_engine::mesh::MeshData> {
+    pub(crate) fn entity_base_mesh(&self, index: usize) -> Option<nex_engine::mesh::MeshData> {
         match self.scene.entities.get(index)?.mesh {
             MeshSource::Primitive(p) => Some(match p {
                 Primitive::Cube => nex_engine::mesh::cube(0.5, [1.0; 3]),

@@ -93,6 +93,8 @@ impl App {
             self.ui_sculpt(ctx);
             self.ui_shapekeys(ctx);
             self.ui_paint(ctx);
+            self.ui_retopo(ctx);
+            self.ui_nla(ctx);
             self.ui_profiler(ctx);
             self.ui_particles(ctx);
             self.ui_physics(ctx);

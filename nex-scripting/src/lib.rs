@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::SystemTime;
 
-/// Locate the NEX CLI: `$NEX_BIN`, then `nex` on `PATH`, then the dev build.
+/// Locate the NEX CLI: `$NEX_BIN`, `nex` on `PATH`, then a nearby dev checkout.
 pub fn nex_executable() -> Option<PathBuf> {
     if let Ok(p) = std::env::var("NEX_BIN") {
         let path = PathBuf::from(p);
@@ -26,8 +26,33 @@ pub fn nex_executable() -> Option<PathBuf> {
         return Some(PathBuf::from("nex"));
     }
 
-    let dev = PathBuf::from(r"D:\NEXproject\NEX\target\debug\nex.exe");
-    dev.is_file().then_some(dev)
+    // Dev convenience: walk up from the working directory looking for a
+    // neighbouring NEX checkout (e.g. D:\NEXproject\NEX or ./NEX).
+    let exe_name = if cfg!(windows) { "nex.exe" } else { "nex" };
+    let mut roots: Vec<PathBuf> = Vec::new();
+    if let Ok(cwd) = std::env::current_dir() {
+        roots.extend(cwd.ancestors().take(6).map(Path::to_path_buf));
+    }
+    if let Ok(exe_dir) = std::env::current_exe()
+        && let Some(dir) = exe_dir.parent()
+    {
+        roots.extend(dir.ancestors().take(6).map(Path::to_path_buf));
+    }
+    for root in roots {
+        for rel in [
+            "NEXproject/NEX/target/debug",
+            "NEXproject/NEX/target/release",
+            "NEX/target/debug",
+            "NEX/target/release",
+        ] {
+            let candidate = root.join(rel).join(exe_name);
+            if candidate.is_file() {
+                return Some(candidate);
+            }
+        }
+    }
+
+    None
 }
 
 pub fn nex_available() -> bool {
@@ -269,22 +294,16 @@ mod tests {
 
     #[test]
     fn loads_nex_shared_library_if_present() {
-        // The NEX hello example built with `--emit sharedlib`.
-        let dll = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("..")
-            .join("NEXproject")
-            .join("NEX")
-            .join("examples")
-            .join("hello")
-            .join("build")
-            .join("debug")
-            .join("main.dll");
+        // Optional: point NEX_TEST_LIB at a `nex build --emit sharedlib` output.
+        let Ok(dll) = std::env::var("NEX_TEST_LIB") else {
+            return;
+        };
+        let dll = Path::new(&dll);
         if !dll.exists() {
-            // Not built yet — skip (the FFI path is exercised manually).
+            // Not built / not configured — the FFI path is exercised manually.
             return;
         }
-        let lib = unsafe { NexLibrary::load(&dll) }.expect("load dll");
+        let lib = unsafe { NexLibrary::load(dll) }.expect("load dll");
         assert!(lib.nex_main().is_some(), "nex_main symbol exported");
     }
 }
