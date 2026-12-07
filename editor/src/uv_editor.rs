@@ -74,7 +74,7 @@ pub fn draw(ui: &mut egui::Ui, scene: &Scene) -> bool {
     painter.rect_stroke(
         canvas_rect,
         0.0,
-        Stroke::new(1.5, Color32::from_rgb(120, 130, 150)),
+        Stroke::new(1.5_f32, Color32::from_rgb(120, 130, 150)),
     );
 
     // UV triangles.
@@ -88,13 +88,13 @@ pub fn draw(ui: &mut egui::Ui, scene: &Scene) -> bool {
     let verts = &mesh_data.vertices;
     let indices = &mesh_data.indices;
     let mesh_color = Color32::from_rgba_unmultiplied(120, 200, 255, 220);
-    for tri in indices.chunks_exact(3) {
+    for tri in indices.as_chunks::<3>().0 {
         let a = to_screen(verts[tri[0] as usize].uv);
         let b = to_screen(verts[tri[1] as usize].uv);
         let c = to_screen(verts[tri[2] as usize].uv);
-        painter.line_segment([a, b], Stroke::new(1.0, mesh_color));
-        painter.line_segment([b, c], Stroke::new(1.0, mesh_color));
-        painter.line_segment([c, a], Stroke::new(1.0, mesh_color));
+        painter.line_segment([a, b], Stroke::new(1.0_f32, mesh_color));
+        painter.line_segment([b, c], Stroke::new(1.0_f32, mesh_color));
+        painter.line_segment([c, a], Stroke::new(1.0_f32, mesh_color));
     }
 
     // UV vertices as small dots.

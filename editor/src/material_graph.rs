@@ -108,7 +108,8 @@ impl Default for MaterialGraph {
 
 impl MaterialGraph {
     /// Apply the graph's current values to an entity's material.
-    pub fn apply_to(&self, entity: &mut Entity) {
+    #[allow(dead_code)] // overlay only in Phase 1; wired up in Phase 2.
+    pub fn apply_to(&self, _entity: &mut Entity) {
         for node in &self.nodes {
             match node.kind {
                 NodeKind::BaseColor => {} // color edited inline, not via node
@@ -168,7 +169,7 @@ pub fn draw(ui: &mut egui::Ui, graph: &mut MaterialGraph, entity: Option<&mut En
                 canvas_rect.min + Vec2::new(x as f32, 0.0),
                 canvas_rect.min + Vec2::new(x as f32, canvas_rect.height()),
             ],
-            Stroke::new(0.5, grid_color),
+            Stroke::new(0.5_f32, grid_color),
         );
     }
     for y in (0..canvas_rect.height() as i32).step_by(24) {
@@ -177,7 +178,7 @@ pub fn draw(ui: &mut egui::Ui, graph: &mut MaterialGraph, entity: Option<&mut En
                 canvas_rect.min + Vec2::new(0.0, y as f32),
                 canvas_rect.min + Vec2::new(canvas_rect.width(), y as f32),
             ],
-            Stroke::new(0.5, grid_color),
+            Stroke::new(0.5_f32, grid_color),
         );
     }
 
@@ -186,7 +187,10 @@ pub fn draw(ui: &mut egui::Ui, graph: &mut MaterialGraph, entity: Option<&mut En
         if let (Some(na), Some(nb)) = (graph.nodes.get(a), graph.nodes.get(b)) {
             let pa = na.pos + Vec2::new(NODE_W, NODE_H * 0.5);
             let pb = nb.pos + Vec2::new(0.0, NODE_H * 0.5);
-            painter.line_segment([pa, pb], Stroke::new(2.0, Color32::from_rgb(180, 200, 220)));
+            painter.line_segment(
+                [pa, pb],
+                Stroke::new(2.0_f32, Color32::from_rgb(180, 200, 220)),
+            );
         }
     }
 
@@ -202,9 +206,9 @@ pub fn draw(ui: &mut egui::Ui, graph: &mut MaterialGraph, entity: Option<&mut En
             Color32::from_rgb(32, 36, 44)
         };
         let stroke = if selected {
-            Stroke::new(2.0, node.kind.color())
+            Stroke::new(2.0_f32, node.kind.color())
         } else {
-            Stroke::new(1.0, Color32::from_rgb(70, 76, 88))
+            Stroke::new(1.0_f32, Color32::from_rgb(70, 76, 88))
         };
         painter.rect_filled(rect, 4.0, fill);
         painter.rect_stroke(rect, 4.0, stroke);
@@ -223,7 +227,7 @@ pub fn draw(ui: &mut egui::Ui, graph: &mut MaterialGraph, entity: Option<&mut En
         // Output port (right side).
         let out_port = node.pos + Vec2::new(NODE_W, NODE_H * 0.5);
         painter.circle_filled(out_port, PORT_R, node.kind.color());
-        painter.circle_stroke(out_port, PORT_R, Stroke::new(1.0, Color32::WHITE));
+        painter.circle_stroke(out_port, PORT_R, Stroke::new(1.0_f32, Color32::WHITE));
 
         // Inline value preview.
         if let Some(entity) = entity.as_deref() {
@@ -256,39 +260,36 @@ pub fn draw(ui: &mut egui::Ui, graph: &mut MaterialGraph, entity: Option<&mut En
         }
 
         // Texture preview thumbnail.
-        if node.kind == NodeKind::Texture {
-            if let Some(tex) = &node.texture {
-                let thumb_rect =
-                    Rect::from_min_size(node.pos + Vec2::new(8.0, 52.0), Vec2::new(64.0, 24.0));
-                let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
-                painter.image(tex.id(), thumb_rect, uv, Color32::WHITE);
-            }
+        if node.kind == NodeKind::Texture
+            && let Some(tex) = &node.texture
+        {
+            let thumb_rect =
+                Rect::from_min_size(node.pos + Vec2::new(8.0, 52.0), Vec2::new(64.0, 24.0));
+            let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
+            painter.image(tex.id(), thumb_rect, uv, Color32::WHITE);
         }
 
         // Hit test for dragging.
-        if response.clicked()
-            && canvas_rect.contains(response.interact_pointer_pos().unwrap_or(Pos2::ZERO))
-        {
-            let click = response.interact_pointer_pos().unwrap();
-            if rect.contains(click) {
-                graph.selected = Some(i);
-                if node.kind == NodeKind::Texture {
-                    load_texture = Some(i);
-                }
+        let click = response.interact_pointer_pos().unwrap_or(Pos2::ZERO);
+        if response.clicked() && canvas_rect.contains(click) && rect.contains(click) {
+            graph.selected = Some(i);
+            if node.kind == NodeKind::Texture {
+                load_texture = Some(i);
             }
         }
-        if response.dragged() {
-            if let Some(pointer) = response.interact_pointer_pos() {
-                if rect.contains(pointer) && graph.selected == Some(i) {
-                    drag_node = Some(i);
-                }
-            }
+        if response.dragged()
+            && let Some(pointer) = response.interact_pointer_pos()
+            && rect.contains(pointer)
+            && graph.selected == Some(i)
+        {
+            drag_node = Some(i);
         }
         // Capture the grab offset on drag start so the node doesn't jump.
-        if response.drag_started() && rect.contains(pointer_pos(&response)) {
-            if graph.selected == Some(i) {
-                graph.drag_offset = Some(pointer_pos(&response) - node.pos);
-            }
+        if response.drag_started()
+            && rect.contains(pointer_pos(&response))
+            && graph.selected == Some(i)
+        {
+            graph.drag_offset = Some(pointer_pos(&response) - node.pos);
         }
     }
 
@@ -305,21 +306,20 @@ pub fn draw(ui: &mut egui::Ui, graph: &mut MaterialGraph, entity: Option<&mut En
     }
 
     // Texture loading: open file dialog, decode, upload to egui.
-    if let Some(i) = load_texture {
-        if let Some(path) = rfd::FileDialog::new()
+    if let Some(i) = load_texture
+        && let Some(path) = rfd::FileDialog::new()
             .add_filter("Image", &["png", "jpg", "jpeg", "bmp"])
             .set_title("Load texture")
             .pick_file()
-        {
-            match load_texture_file(&path, ui.ctx()) {
-                Ok(tex) => {
-                    graph.nodes[i].texture = Some(tex);
-                    graph.nodes[i].texture_path = Some(path.display().to_string());
-                    changed = true;
-                }
-                Err(e) => {
-                    graph.nodes[i].texture_path = Some(format!("error: {e}"));
-                }
+    {
+        match load_texture_file(&path, ui.ctx()) {
+            Ok(tex) => {
+                graph.nodes[i].texture = Some(tex);
+                graph.nodes[i].texture_path = Some(path.display().to_string());
+                changed = true;
+            }
+            Err(e) => {
+                graph.nodes[i].texture_path = Some(format!("error: {e}"));
             }
         }
     }
@@ -331,7 +331,7 @@ pub fn draw(ui: &mut egui::Ui, graph: &mut MaterialGraph, entity: Option<&mut En
     painter.rect_stroke(
         viewer_rect,
         4.0,
-        Stroke::new(1.5, Color32::from_rgb(100, 200, 120)),
+        Stroke::new(1.5_f32, Color32::from_rgb(100, 200, 120)),
     );
     painter.text(
         viewer_pos + Vec2::new(8.0, 5.0),
@@ -342,7 +342,7 @@ pub fn draw(ui: &mut egui::Ui, graph: &mut MaterialGraph, entity: Option<&mut En
     );
     let in_port = viewer_pos + Vec2::new(0.0, NODE_H * 0.5);
     painter.circle_filled(in_port, PORT_R, Color32::from_rgb(100, 200, 120));
-    painter.circle_stroke(in_port, PORT_R, Stroke::new(1.0, Color32::WHITE));
+    painter.circle_stroke(in_port, PORT_R, Stroke::new(1.0_f32, Color32::WHITE));
 
     changed
 }

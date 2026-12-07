@@ -538,8 +538,16 @@ mod tests {
     #[test]
     fn world_transform_composes_parent() {
         let mut scene = Scene::default();
-        let parent = scene.add(Entity::new("Parent", Primitive::Cube, Vec3::new(10.0, 0.0, 0.0)));
-        let child = scene.add(Entity::new("Child", Primitive::Cube, Vec3::new(5.0, 0.0, 0.0)));
+        let parent = scene.add(Entity::new(
+            "Parent",
+            Primitive::Cube,
+            Vec3::new(10.0, 0.0, 0.0),
+        ));
+        let child = scene.add(Entity::new(
+            "Child",
+            Primitive::Cube,
+            Vec3::new(5.0, 0.0, 0.0),
+        ));
         scene.entities[child].parent = Some(parent);
         let wt = scene.world_transform(child);
         assert!((wt.position.x - 15.0).abs() < 1e-4);
@@ -598,7 +606,13 @@ mod tests {
         let mut scene = Scene::demo();
         let mut clip = crate::animation::AnimationClip::new("walk");
         clip.add_keyframe(0.0, Transform::default());
-        clip.add_keyframe(1.0, Transform { position: Vec3::new(1.0, 0.0, 0.0), ..Default::default() });
+        clip.add_keyframe(
+            1.0,
+            Transform {
+                position: Vec3::new(1.0, 0.0, 0.0),
+                ..Default::default()
+            },
+        );
         scene.animations.push(clip);
         let json = scene.save_json();
         let loaded = Scene::load_json(&json).unwrap();

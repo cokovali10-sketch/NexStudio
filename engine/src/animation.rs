@@ -5,7 +5,6 @@
 //! arc for rotation). The player is driven by the editor timeline or, later, by
 //! NEX scripts calling `play(clip)`.
 
-use crate::math::Vec3;
 use crate::scene::Transform;
 use serde::{Deserialize, Serialize};
 
@@ -52,8 +51,7 @@ impl AnimationClip {
             return false;
         }
         self.keyframes.push(Keyframe { t, transform });
-        self.keyframes
-            .sort_by(|a, b| a.t.partial_cmp(&b.t).unwrap());
+        self.keyframes.sort_by(|a, b| a.t.total_cmp(&b.t));
         self.recompute_duration();
         true
     }
@@ -200,6 +198,7 @@ impl AnimationState {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::math::Vec3;
 
     fn trs(x: f32, y: f32, z: f32) -> Transform {
         Transform {

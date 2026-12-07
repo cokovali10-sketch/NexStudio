@@ -96,11 +96,15 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
   turntable (T), view presets (F1–F6), frame all (Home).
 - **Smoke mode** — `nex-editor --smoke 60 --asset assets/test_cube.gltf` renders
   a fixed number of frames, prints render stats and exits (CI-friendly).
-- **Tests** - 83 unit tests over math, meshes (incl. cone/torus/terrain), editable
+- **Tests** — 124 unit tests over math, meshes (incl. cone/torus/terrain), editable
   mesh ops, glTF import/export round-trip (incl. animations + hierarchy), scene
   serialization, PBR world state, gizmo picking, frustum planes, native
   culling/transform, animation, state machine, rigging/skinning, particles,
-  physics, ECS, NEX scene parsing/FFI.
+  physics, ECS (translate/rotate/scale systems + query filter), UV smart-project
+  unwrap + island packing, non-destructive modifier stack (subdivide/mirror/
+  array/solidify), sculpt brushes (draw/crease/grab/smooth), shape keys (morph
+  blend), auto-weight rigging (bone proximity), NEX scene parsing/FFI, and
+  crash-safe atomic project writes.
 
 ## Controls
 
@@ -144,6 +148,13 @@ NexStudio/
   system, timeline, NEX scene generator + import) — done
   - next: in-process NEX scripting (FFI), rigging, UV transform tools
 - Phase 2: Modeling tools (mesh editing, UV, rigging, animation)
+  - done: Smart UV Project (unwrap + island packing), non-destructive modifier
+    stack (Subdivide/Mirror/Array/Solidify), sculpt brushes (Draw/Crease/Grab/
+    Smooth), shape keys (morph authoring + blend), auto-weight rigging
+    (bone-proximity skinning, 2-bone preview), texture paint (vertex colors),
+    Blender hotkeys (Tab/1/2/3/A)
+  - remaining: retopo, texture-paint viewport brush, animation pro, procedural
+    materials
 - Phase 3: AI integration (MCP tools, auto-error detection, patching)
 - Phase 4: AAA realism (PBR, GI, physics, audio, optimization)
 - Phase 5: Polish and release

@@ -239,8 +239,7 @@ pub fn draw(
                 activated = Some(filtered[palette.selected].id);
             }
             ui.separator();
-            let mut row = 0;
-            for cmd in &filtered {
+            for (row, cmd) in filtered.iter().enumerate() {
                 let selected = row == palette.selected;
                 let text = if cmd.shortcut.is_empty() {
                     cmd.label.to_string()
@@ -272,7 +271,6 @@ pub fn draw(
                         Color32::from_gray(200)
                     },
                 );
-                row += 1;
             }
             if filtered.is_empty() {
                 ui.label("No matching commands");

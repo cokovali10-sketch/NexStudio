@@ -51,8 +51,8 @@ pub fn export_scene(scene: &Scene) -> Result<String, String> {
 
     // Build parent/children hierarchy.
     let mut roots: Vec<u32> = Vec::new();
-    for i in 0..nodes.len() {
-        let parent = scene.entities[i].parent;
+    for (i, entity) in scene.entities.iter().enumerate() {
+        let parent = entity.parent;
         match parent {
             Some(p) if p < nodes.len() && p != i => {
                 nodes[p]["children"]
@@ -85,10 +85,18 @@ pub fn export_scene(scene: &Scene) -> Result<String, String> {
                 .collect();
             let time_bytes = pack_f32_slice(&times);
             let time_view = add_buffer_view(&mut bin, &mut buffer_views, &time_bytes);
-            let time_acc = add_accessor(&mut accessors, time_view, 1, 5126, times.len() as u32, None);
+            let time_acc =
+                add_accessor(&mut accessors, time_view, 1, 5126, times.len() as u32, None);
             let trans_bytes = pack_f32_slice(&trans);
             let trans_view = add_buffer_view(&mut bin, &mut buffer_views, &trans_bytes);
-            let trans_acc = add_accessor(&mut accessors, trans_view, 3, 5126, clip.keyframes.len() as u32, None);
+            let trans_acc = add_accessor(
+                &mut accessors,
+                trans_view,
+                3,
+                5126,
+                clip.keyframes.len() as u32,
+                None,
+            );
             animations.push(json!({
                 "name": clip.name,
                 "channels": [{ "sampler": 0, "target": { "node": 0, "path": "translation" } }],
@@ -196,7 +204,7 @@ fn add_mesh(
 fn add_buffer_view(bin: &mut Vec<u8>, views: &mut Vec<Value>, bytes: &[u8]) -> u32 {
     // glTF requires accessor byteOffset to be a multiple of the component size
     // (4 bytes here); pad the buffer to a 4-byte boundary before each view.
-    while bin.len() % 4 != 0 {
+    while !bin.len().is_multiple_of(4) {
         bin.push(0);
     }
     let offset = bin.len();
@@ -323,7 +331,13 @@ mod tests {
         scene.add(Entity::new("A", Primitive::Cube, Vec3::ZERO));
         let mut clip = AnimationClip::new("walk");
         clip.add_keyframe(0.0, Default::default());
-        clip.add_keyframe(1.0, Transform { position: Vec3::new(1.0, 0.0, 0.0), ..Default::default() });
+        clip.add_keyframe(
+            1.0,
+            Transform {
+                position: Vec3::new(1.0, 0.0, 0.0),
+                ..Default::default()
+            },
+        );
         scene.animations.push(clip);
         let json = export_scene(&scene).unwrap();
         let v: Value = serde_json::from_str(&json).unwrap();
@@ -335,7 +349,11 @@ mod tests {
     fn exports_hierarchy() {
         let mut scene = Scene::default();
         let p = scene.add(Entity::new("Parent", Primitive::Cube, Vec3::ZERO));
-        let c = scene.add(Entity::new("Child", Primitive::Cube, Vec3::new(1.0, 0.0, 0.0)));
+        let c = scene.add(Entity::new(
+            "Child",
+            Primitive::Cube,
+            Vec3::new(1.0, 0.0, 0.0),
+        ));
         scene.entities[c].parent = Some(p);
         let json = export_scene(&scene).unwrap();
         let v: Value = serde_json::from_str(&json).unwrap();

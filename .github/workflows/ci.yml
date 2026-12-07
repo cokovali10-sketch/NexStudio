@@ -41,11 +41,14 @@ jobs:
             target
           key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.toml') }}
 
+      - name: Format check
+        run: cargo fmt --all -- --check
+
       - name: Build
         run: cargo build --workspace
 
       - name: Test
         run: cargo test --workspace
 
-      - name: Clippy
-        run: cargo clippy --workspace -- -D warnings || true
+      - name: Clippy (deny warnings)
+        run: cargo clippy --workspace -- -D warnings

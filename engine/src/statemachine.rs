@@ -45,7 +45,11 @@ impl StateMachine {
     pub fn add_state(&mut self, name: impl Into<String>, clip: AnimationClip) {
         self.states.insert(
             name.into(),
-            State { clip, transitions: Vec::new(), speed: 1.0 },
+            State {
+                clip,
+                transitions: Vec::new(),
+                speed: 1.0,
+            },
         );
     }
 
@@ -124,11 +128,17 @@ mod tests {
         let mut c = AnimationClip::new(name);
         c.add_keyframe(
             0.0,
-            Transform { position: Vec3::new(from, 0.0, 0.0), ..Default::default() },
+            Transform {
+                position: Vec3::new(from, 0.0, 0.0),
+                ..Default::default()
+            },
         );
         c.add_keyframe(
             1.0,
-            Transform { position: Vec3::new(to, 0.0, 0.0), ..Default::default() },
+            Transform {
+                position: Vec3::new(to, 0.0, 0.0),
+                ..Default::default()
+            },
         );
         c
     }
@@ -160,7 +170,10 @@ mod tests {
         sm.add_state("a", clip("a", 0.0, 0.0));
         sm.add_state("b", clip("b", 10.0, 10.0));
         // Start in b with a fade from pose at 0.
-        let from = Transform { position: Vec3::ZERO, ..Default::default() };
+        let from = Transform {
+            position: Vec3::ZERO,
+            ..Default::default()
+        };
         sm.enter("b", 1.0, Some(from));
         let mid = sm.update(0.5).unwrap();
         // Halfway between 0 and 10.

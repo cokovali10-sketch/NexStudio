@@ -16,14 +16,20 @@ pub fn draw(ui: &mut egui::Ui, bp: &mut Blueprint) -> bool {
     let grid = Color32::from_rgba_unmultiplied(40, 44, 54, 160);
     for x in (0..rect.width() as i32).step_by(24) {
         painter.line_segment(
-            [rect.min + Vec2::new(x as f32, 0.0), rect.min + Vec2::new(x as f32, rect.height())],
-            Stroke::new(0.5, grid),
+            [
+                rect.min + Vec2::new(x as f32, 0.0),
+                rect.min + Vec2::new(x as f32, rect.height()),
+            ],
+            Stroke::new(0.5_f32, grid),
         );
     }
     for y in (0..rect.height() as i32).step_by(24) {
         painter.line_segment(
-            [rect.min + Vec2::new(0.0, y as f32), rect.min + Vec2::new(rect.width(), y as f32)],
-            Stroke::new(0.5, grid),
+            [
+                rect.min + Vec2::new(0.0, y as f32),
+                rect.min + Vec2::new(rect.width(), y as f32),
+            ],
+            Stroke::new(0.5_f32, grid),
         );
     }
 
@@ -39,7 +45,7 @@ pub fn draw(ui: &mut egui::Ui, bp: &mut Blueprint) -> bool {
             } else {
                 Color32::from_rgb(230, 120, 120)
             };
-            painter.line_segment([pa, pb], Stroke::new(2.0, col));
+            painter.line_segment([pa, pb], Stroke::new(2.0_f32, col));
         }
     }
 
@@ -55,7 +61,7 @@ pub fn draw(ui: &mut egui::Ui, bp: &mut Blueprint) -> bool {
             NodeKind::Spawn => Color32::from_rgb(120, 180, 200),
         };
         painter.rect_filled(r, 4.0, Color32::from_rgb(32, 36, 44));
-        painter.rect_stroke(r, 4.0, Stroke::new(1.5, color));
+        painter.rect_stroke(r, 4.0, Stroke::new(1.5_f32, color));
         painter.rect_filled(Rect::from_min_size(r.min, Vec2::new(NW, 20.0)), 4.0, color);
         painter.text(
             r.min + Vec2::new(8.0, 4.0),
@@ -74,35 +80,33 @@ pub fn draw(ui: &mut egui::Ui, bp: &mut Blueprint) -> bool {
         // Output port.
         painter.circle_filled(Pos2::new(n.x + NW, n.y + NH * 0.5), 5.0, color);
 
-        if response.dragged() {
-            if let Some(p) = response.interact_pointer_pos() {
-                if r.contains(p) {
-                    drag = Some(i);
-                }
-            }
+        if response.dragged()
+            && let Some(p) = response.interact_pointer_pos()
+            && r.contains(p)
+        {
+            drag = Some(i);
         }
         // Click node to select; if another is already selected, connect them.
-        if response.clicked() {
-            if let Some(p) = response.interact_pointer_pos() {
-                if r.contains(p) {
-                    let sel = bp.selected;
-                    bp.selected = Some(i);
-                    if let Some(from) = sel {
-                        if from != i {
-                            bp.edges.push((from, 0, i));
-                            changed = true;
-                        }
-                    }
-                }
+        if response.clicked()
+            && let Some(p) = response.interact_pointer_pos()
+            && r.contains(p)
+        {
+            let sel = bp.selected;
+            bp.selected = Some(i);
+            if let Some(from) = sel
+                && from != i
+            {
+                bp.edges.push((from, 0, i));
+                changed = true;
             }
         }
     }
-    if let Some(i) = drag {
-        if let Some(p) = response.interact_pointer_pos() {
-            bp.nodes[i].x = p.x - NW * 0.5;
-            bp.nodes[i].y = p.y - NH * 0.5;
-            changed = true;
-        }
+    if let Some(i) = drag
+        && let Some(p) = response.interact_pointer_pos()
+    {
+        bp.nodes[i].x = p.x - NW * 0.5;
+        bp.nodes[i].y = p.y - NH * 0.5;
+        changed = true;
     }
 
     let _ = response;

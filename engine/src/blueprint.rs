@@ -4,8 +4,6 @@
 //! graph from the Event node and emits a NEX `main` that the studio can run via
 //! `nex run`. This is the Phase 3 "visual scripting" foundation (Unreal-like).
 
-use std::collections::HashMap;
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodeKind {
     /// Entry point (one per graph).

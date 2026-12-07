@@ -1,0 +1,743 @@
+//! Project lifecycle, file I/O, import/export and command dispatch.
+//!
+//! These are `App` methods split out of `main.rs` to keep the editor shell
+//! small. Child modules can access the crate-root `App` private fields.
+
+use super::*;
+use crate::gizmo;
+use nex_engine::math::Vec3;
+use nex_engine::{Entity, MeshSource, Primitive, Scene, World};
+
+impl App {
+    pub(crate) fn undo(&mut self) {
+        if let Some(prev) = self.undo.pop() {
+            let current = std::mem::replace(&mut self.scene, prev);
+            self.redo.push(current);
+            self.invalidate_edit_meshes();
+            self.dirty = true;
+            self.log(Level::Info, "Undo");
+        }
+    }
+
+    pub(crate) fn redo(&mut self) {
+        if let Some(next) = self.redo.pop() {
+            let current = std::mem::replace(&mut self.scene, next);
+            self.undo.push(current);
+            self.invalidate_edit_meshes();
+            self.dirty = true;
+            self.log(Level::Info, "Redo");
+        }
+    }
+
+    /// Drop cached GPU meshes for edited entities so the next draw re-uploads.
+    pub(crate) fn invalidate_edit_meshes(&mut self) {
+        if let Some(r) = self.renderer.as_mut() {
+            for i in 0..self.scene.entities.len() {
+                r.invalidate_asset(u32::MAX - i as u32);
+            }
+        }
+    }
+
+    pub(crate) fn save_as(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("Nex Project", &["nexproj"])
+            .set_file_name("project.nexproj")
+            .set_title("Save project as")
+            .save_file()
+        {
+            self.project_path = path.clone();
+            self.save_project();
+        }
+    }
+
+    pub(crate) fn save_project(&mut self) {
+        let json = self.scene.save_json();
+        if let Err(e) = crate::crashsafe::write_atomic(&self.project_path, json.as_bytes()) {
+            self.log(Level::Error, format!("Save failed: {e}"));
+            return;
+        }
+        self.dirty = false;
+        self.log(
+            Level::Info,
+            format!("Saved {}", self.project_path.display()),
+        );
+    }
+
+    pub(crate) fn open_project(&mut self) {
+        match std::fs::read_to_string(&self.project_path) {
+            Ok(json) => match Scene::load_json(&json) {
+                Ok(scene) => {
+                    self.scene = scene;
+                    self.dirty = false;
+                    self.undo.clear();
+                    self.redo.clear();
+                    self.anim_clip = nex_engine::AnimationClip::new("New Clip");
+                    self.anim_state = nex_engine::AnimationState::default();
+                    self.log(
+                        Level::Info,
+                        format!("Opened {}", self.project_path.display()),
+                    );
+                }
+                Err(e) => self.log(Level::Error, format!("Invalid project file: {e}")),
+            },
+            Err(e) => self.log(Level::Error, format!("Open failed: {e}")),
+        }
+    }
+
+    pub(crate) fn new_project_template(&mut self, kind: &str) {
+        self.scene = Scene {
+            name: format!("Untitled ({kind})"),
+            entities: Vec::new(),
+            assets: Vec::new(),
+            world: World::default(),
+            selected: None,
+            edit_meshes: std::collections::HashMap::new(),
+            animations: Vec::new(),
+        };
+        match kind {
+            "Basic" => {
+                self.scene.add(Entity::new(
+                    "Cube",
+                    Primitive::Cube,
+                    Vec3::new(0.0, 0.5, 0.0),
+                ));
+                self.scene.add(Entity::new(
+                    "Plane",
+                    Primitive::Plane,
+                    Vec3::new(0.0, -0.5, 0.0),
+                ));
+                self.scene.selected = Some(0);
+            }
+            "Terrain" => {
+                self.scene
+                    .add(Entity::new("Terrain", Primitive::Terrain, Vec3::ZERO));
+                self.scene.selected = Some(0);
+            }
+            _ => {}
+        }
+        self.dirty = true;
+        self.undo.clear();
+        self.redo.clear();
+        self.anim_clip = nex_engine::AnimationClip::new("New Clip");
+        self.anim_state = nex_engine::AnimationState::default();
+        self.log(Level::Info, format!("New {kind} project"));
+    }
+
+    pub(crate) fn new_project(&mut self) {
+        self.scene = Scene {
+            name: "Untitled".to_string(),
+            entities: Vec::new(),
+            assets: Vec::new(),
+            world: World::default(),
+            selected: None,
+            edit_meshes: std::collections::HashMap::new(),
+            animations: Vec::new(),
+        };
+        self.scene
+            .add(Entity::new("Cube", Primitive::Cube, Vec3::ZERO));
+        self.scene.selected = Some(0);
+        self.dirty = true;
+        self.undo.clear();
+        self.redo.clear();
+        self.anim_clip = nex_engine::AnimationClip::new("New Clip");
+        self.anim_state = nex_engine::AnimationState::default();
+        self.log(Level::Info, "New project");
+    }
+
+    pub(crate) fn create_sample_script(&mut self) {
+        let path = PathBuf::from(SCRIPT_FILE);
+        if let Some(dir) = path.parent()
+            && let Err(e) = std::fs::create_dir_all(dir)
+        {
+            self.log(Level::Error, format!("Cannot create scripts/: {e}"));
+            return;
+        }
+        let sample = "// Nex Studio gameplay script (hot-reloaded)\n\
+fn on_start() {\n    print(\"Nex Studio: script loaded\");\n}\n\
+fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase 4.\n}\n";
+        match std::fs::write(&path, sample) {
+            Ok(()) => {
+                self.watcher.set_path(&path);
+                self.log(Level::Info, format!("Created {}", path.display()));
+                self.poll_script(true);
+            }
+            Err(e) => self.log(Level::Error, format!("Cannot write script: {e}")),
+        }
+    }
+
+    pub(crate) fn import_gltf(&mut self, path: PathBuf) {
+        let display = path.display().to_string();
+        match nex_engine::gltf_import::load(&path) {
+            Ok(data) => {
+                let name = path
+                    .file_stem()
+                    .map(|s| s.to_string_lossy().to_string())
+                    .unwrap_or_else(|| "mesh".to_string());
+                let (min, max) = nex_engine::gltf_import::bounds(&data);
+                let size = [
+                    (max[0] - min[0]).abs(),
+                    (max[1] - min[1]).abs(),
+                    (max[2] - min[2]).abs(),
+                ];
+                let asset = self.scene.add_asset(name.clone(), display.clone());
+                if let Some(renderer) = self.renderer.as_mut() {
+                    renderer.preload_asset(asset, &data);
+                }
+                let entity = Entity::from_asset(name.clone(), asset, Vec3::new(0.0, -min[1], 0.0));
+                let idx = self.scene.add(entity);
+                self.scene.selected = Some(idx);
+                self.camera.focus(
+                    Vec3::new(
+                        (min[0] + max[0]) * 0.5,
+                        (min[1] + max[1]) * 0.5,
+                        (min[2] + max[2]) * 0.5,
+                    ),
+                    size.iter().fold(0.0f32, |a, b| a.max(*b)) * 0.5,
+                );
+                self.log(
+                    Level::Info,
+                    format!(
+                        "Imported {name}: {} vertices, {} triangles ({} × {} × {})",
+                        data.vertex_count(),
+                        data.index_count() / 3,
+                        size[0],
+                        size[1],
+                        size[2]
+                    ),
+                );
+            }
+            Err(e) => self.log(Level::Error, format!("Import failed for {display}: {e}")),
+        }
+    }
+
+    pub(crate) fn poll_script(&mut self, force: bool) {
+        if !force && self.script_poll < 0.5 {
+            return;
+        }
+        self.script_poll = 0.0;
+        if let Some(report) = self.watcher.poll() {
+            let level = if report.ok { Level::Info } else { Level::Error };
+            let header = if report.ok {
+                "script lint: ok"
+            } else {
+                "script lint: errors"
+            };
+            self.log(level, format!("{header}\n{}", report.output));
+            self.ai_context = report.output;
+        }
+    }
+
+    pub(crate) fn focus_selected(&mut self) {
+        if let Some(entity) = self.scene.selected_entity() {
+            let radius = entity
+                .transform
+                .scale
+                .to_array()
+                .iter()
+                .fold(0.0f32, |a, b| a.max(b.abs()));
+            self.camera
+                .focus(entity.transform.position, radius.max(0.5));
+        }
+    }
+
+    /// Frame the whole scene: center the camera on the AABB of all entities.
+    pub(crate) fn frame_all(&mut self) {
+        if self.scene.entities.is_empty() {
+            self.camera.focus(Vec3::ZERO, 1.0);
+            return;
+        }
+        let mut min = Vec3::splat(f32::INFINITY);
+        let mut max = Vec3::splat(f32::NEG_INFINITY);
+        for e in &self.scene.entities {
+            let p = e.transform.position;
+            let r = e.transform.scale.length() * 0.5;
+            min = Vec3::new(min.x.min(p.x - r), min.y.min(p.y - r), min.z.min(p.z - r));
+            max = Vec3::new(max.x.max(p.x + r), max.y.max(p.y + r), max.z.max(p.z + r));
+        }
+        let center = (min + max) * 0.5;
+        let radius = (max - min).length() * 0.5;
+        self.camera.focus(center, radius.max(0.5));
+    }
+
+    pub(crate) fn load_map_texture(&mut self, kind: &str) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("Image", &["png", "jpg", "jpeg", "bmp"])
+            .set_title(format!("Load {kind} map"))
+            .pick_file()
+        {
+            match image::open(&path) {
+                Ok(img) => {
+                    let rgba = img.to_rgba8();
+                    let (w, h) = rgba.dimensions();
+                    if let Some(r) = self.renderer.as_mut() {
+                        match kind {
+                            "ORM" => r.set_orm_texture(&rgba.into_raw(), w, h),
+                            "emissive" => r.set_emissive_texture(&rgba.into_raw(), w, h),
+                            _ => {}
+                        }
+                        self.log(Level::Info, format!("Loaded {kind} map {w}x{h}"));
+                    }
+                }
+                Err(e) => self.log(Level::Error, format!("{kind} map load failed: {e}")),
+            }
+        }
+    }
+
+    pub(crate) fn load_normal_texture(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("Image", &["png", "jpg", "jpeg", "bmp"])
+            .set_title("Load normal map")
+            .pick_file()
+        {
+            match image::open(&path) {
+                Ok(img) => {
+                    let rgba = img.to_rgba8();
+                    let (w, h) = rgba.dimensions();
+                    if let Some(r) = self.renderer.as_mut() {
+                        r.set_normal_texture(&rgba.into_raw(), w, h);
+                        self.log(Level::Info, format!("Loaded normal map {}x{}", w, h));
+                    }
+                }
+                Err(e) => self.log(Level::Error, format!("Normal map load failed: {e}")),
+            }
+        }
+    }
+
+    pub(crate) fn load_texture(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("Image", &["png", "jpg", "jpeg", "bmp"])
+            .set_title("Load base-color texture")
+            .pick_file()
+        {
+            match image::open(&path) {
+                Ok(img) => {
+                    let rgba = img.to_rgba8();
+                    let (w, h) = rgba.dimensions();
+                    if let Some(r) = self.renderer.as_mut() {
+                        r.set_texture(&rgba.into_raw(), w, h);
+                        self.log(Level::Info, format!("Loaded texture {}x{}", w, h));
+                    }
+                }
+                Err(e) => self.log(Level::Error, format!("Texture load failed: {e}")),
+            }
+        }
+    }
+
+    pub(crate) fn export_gltf(&mut self) {
+        if let Some(path) = rfd::FileDialog::new()
+            .add_filter("glTF", &["gltf"])
+            .set_file_name("scene.gltf")
+            .set_title("Export glTF")
+            .save_file()
+        {
+            match nex_engine::gltf_export::export_scene(&self.scene) {
+                Ok(json) => match std::fs::write(&path, json) {
+                    Ok(()) => self.log(Level::Info, format!("Exported {}", path.display())),
+                    Err(e) => self.log(Level::Error, format!("Export failed: {e}")),
+                },
+                Err(e) => self.log(Level::Error, format!("Export failed: {e}")),
+            }
+        }
+    }
+
+    pub(crate) fn execute_command(&mut self, id: &str) {
+        match id {
+            "new" => self.new_project(),
+            "open" => self.open_project(),
+            "save" => self.save_project(),
+            "export_gltf" => self.export_gltf(),
+            "load_texture" => self.load_texture(),
+            "load_normal_texture" => self.load_normal_texture(),
+            "import_nex" => self.import_nex_scene(),
+            "play" => self.toggle_play(),
+            "undo" => self.undo(),
+            "redo" => self.redo(),
+            "paint" => self.apply_paint(),
+            "delete" => {
+                if self.scene.selected.is_some() {
+                    self.scene.remove_selected();
+                    self.invalidate_edit_meshes();
+                }
+            }
+            "duplicate" => {
+                self.scene.duplicate_selected();
+            }
+            "focus" => self.focus_selected(),
+            "frame_all" => self.frame_all(),
+            "gizmo_translate" => self.gizmo_mode = gizmo::GizmoMode::Translate,
+            "gizmo_rotate" => self.gizmo_mode = gizmo::GizmoMode::Rotate,
+            "gizmo_scale" => self.gizmo_mode = gizmo::GizmoMode::Scale,
+            "wireframe" => {
+                self.wireframe = !self.wireframe;
+                if let Some(r) = self.renderer.as_mut() {
+                    r.set_wireframe(self.wireframe);
+                }
+            }
+            "panel_hierarchy" => self.show_hierarchy = !self.show_hierarchy,
+            "panel_inspector" => self.show_inspector = !self.show_inspector,
+            "panel_assets" => self.show_assets = !self.show_assets,
+            "panel_console" => self.show_console = !self.show_console,
+            "panel_profiler" => self.show_profiler = !self.show_profiler,
+            "panel_particles" => self.show_particles = !self.show_particles,
+            "panel_physics" => self.show_physics = !self.show_physics,
+            "panel_timeline" => self.show_timeline = !self.show_timeline,
+            "panel_materials" => self.show_materials = !self.show_materials,
+            "panel_uv" => self.show_uv = !self.show_uv,
+            "add_cube" => {
+                self.scene.add(Entity::new(
+                    "Cube",
+                    nex_engine::scene::Primitive::Cube,
+                    Vec3::ZERO,
+                ));
+            }
+            "add_sphere" => {
+                self.scene.add(Entity::new(
+                    "Sphere",
+                    nex_engine::scene::Primitive::Sphere,
+                    Vec3::ZERO,
+                ));
+            }
+            "add_plane" => {
+                self.scene.add(Entity::new(
+                    "Plane",
+                    nex_engine::scene::Primitive::Plane,
+                    Vec3::ZERO,
+                ));
+            }
+            "add_skinned" => {
+                self.skinned_demo = Some(nex_engine::SkinnedMesh::demo_cube());
+                self.show_skinned = true;
+            }
+            "add_skinned_auto" => self.add_skinned_auto(),
+            _ => {}
+        }
+    }
+
+    pub(crate) fn import_nex_scene(&mut self) {
+        let project = PathBuf::from("scripts");
+        let report = nex_scripting::run_script(&project);
+        if !report.ok {
+            self.log(Level::Error, format!("NEX run failed:\n{}", report.output));
+            return;
+        }
+        let entities = nex_scripting::parse_scene_output(&report.output);
+        if entities.is_empty() {
+            self.log(Level::Warn, "No NEXSCENE lines in script output");
+            return;
+        }
+        let mut added = 0;
+        for e in entities {
+            let primitive = match e.kind.as_str() {
+                "sphere" => nex_engine::scene::Primitive::Sphere,
+                "plane" => nex_engine::scene::Primitive::Plane,
+                _ => nex_engine::scene::Primitive::Cube,
+            };
+            let mut entity = nex_engine::scene::Entity::new(
+                e.name.clone(),
+                primitive,
+                nex_engine::math::Vec3::new(e.x, e.y, e.z),
+            );
+            entity.name = e.name;
+            self.scene.entities.push(entity);
+            added += 1;
+        }
+        self.scene.selected = Some(self.scene.entities.len() - added);
+        self.log(
+            Level::Info,
+            format!("Imported {added} entities from NEX scene"),
+        );
+        self.ai_context = report.output;
+    }
+
+    pub(crate) fn toggle_play(&mut self) {
+        let project = PathBuf::from("scripts");
+        let script = PathBuf::from(SCRIPT_FILE);
+        if !script.exists() {
+            self.log(
+                Level::Warn,
+                "No script to run — create scripts/src/main.nex first",
+            );
+            return;
+        }
+        if self.playing {
+            self.playing = false;
+            self.log(Level::Info, "Play mode stopped");
+        } else {
+            self.playing = true;
+            self.log(Level::Info, "Play mode: running NEX project (scripts)");
+            let report = nex_scripting::run_script(&project);
+            let level = if report.ok { Level::Info } else { Level::Error };
+            self.log(level, format!("nex run\n{}", report.output));
+            self.ai_context = report.output;
+        }
+    }
+
+    /// Build the base `MeshData` for an entity (primitive or asset).
+    fn entity_base_mesh(&self, index: usize) -> Option<nex_engine::mesh::MeshData> {
+        match self.scene.entities.get(index)?.mesh {
+            MeshSource::Primitive(p) => Some(match p {
+                Primitive::Cube => nex_engine::mesh::cube(0.5, [1.0; 3]),
+                Primitive::Sphere => nex_engine::mesh::sphere(0.5, 48, 32, [1.0; 3]),
+                Primitive::Plane => nex_engine::mesh::plane(1.0, [1.0; 3]),
+                Primitive::Cone => nex_engine::mesh::cone(0.5, 1.0, 32, [1.0; 3]),
+                Primitive::Torus => nex_engine::mesh::torus(0.7, 0.2, 32, 12, [1.0; 3]),
+                Primitive::Terrain => nex_engine::mesh::terrain(4.0, 16, 0.8, 7, [1.0; 3]),
+            }),
+            MeshSource::Asset(ai) => {
+                let asset = self.scene.assets.get(ai as usize)?;
+                nex_engine::gltf_import::load(std::path::Path::new(&asset.path)).ok()
+            }
+        }
+    }
+
+    /// Apply the active sculpt brush to the selected entity at its origin.
+    pub(crate) fn apply_sculpt_brush(&mut self) {
+        let Some(index) = self.scene.selected else {
+            self.log(Level::Warn, "Sculpt: no selection");
+            return;
+        };
+        let center = self.scene.entities[index].transform.position;
+        if !self.scene.edit_meshes.contains_key(&index) {
+            let Some(base) = self.entity_base_mesh(index) else {
+                self.log(Level::Error, "Sculpt: cannot build base mesh");
+                return;
+            };
+            let em = nex_engine::EditableMesh::from_mesh_data(&base);
+            self.scene.edit_meshes.insert(index, em);
+        }
+        let brush = self.sculpt_brush;
+        let radius = self.sculpt_radius;
+        let strength = self.sculpt_strength;
+        let affected = if let Some(em) = self.scene.edit_meshes.get_mut(&index) {
+            nex_engine::sculpt(
+                em,
+                brush,
+                center,
+                radius,
+                strength,
+                Vec3::new(strength, 0.0, 0.0),
+            )
+        } else {
+            0
+        };
+        if affected > 0 {
+            if let Some(r) = self.renderer.as_mut() {
+                r.invalidate_asset(u32::MAX - index as u32);
+            }
+            self.dirty = true;
+        }
+        self.log(
+            Level::Info,
+            format!("Sculpt {}: {affected} vertices", brush.label()),
+        );
+    }
+
+    /// Capture the current edit mesh (vs base) as a new shape key.
+    pub(crate) fn add_shape_key_from_current(&mut self) {
+        let Some(index) = self.scene.selected else {
+            self.log(Level::Warn, "Shape key: no selection");
+            return;
+        };
+        let Some(base) = self.entity_base_mesh(index) else {
+            self.log(Level::Error, "Shape key: cannot build base mesh");
+            return;
+        };
+        let current = self
+            .scene
+            .edit_meshes
+            .get(&index)
+            .cloned()
+            .unwrap_or_else(|| nex_engine::EditableMesh::from_mesh_data(&base));
+        if current.vertices.len() != base.vertices.len() {
+            self.log(
+                Level::Error,
+                "Shape key: vertex count differs from base — apply modifiers first",
+            );
+            return;
+        }
+        let mut set = std::mem::take(&mut self.shapekeys);
+        let name = format!("Key {}", set.keys.len() + 1);
+        let kidx = set.add_key(name, &current);
+        for (i, v) in current.vertices.iter().enumerate() {
+            let bp = Vec3::from_array(base.vertices[i].position);
+            let cp = Vec3::from_array(v.position);
+            set.set_delta(kidx, i, cp - bp);
+        }
+        self.shapekeys = set;
+        self.log(Level::Info, "Shape key added from current mesh");
+    }
+
+    /// Blend all shape keys onto the base mesh and store the result.
+    pub(crate) fn apply_shape_keys(&mut self) {
+        let Some(index) = self.scene.selected else {
+            self.log(Level::Warn, "Shape keys: no selection");
+            return;
+        };
+        if self.shapekeys.keys.is_empty() {
+            self.log(Level::Warn, "Shape keys: empty");
+            return;
+        }
+        let Some(base) = self.entity_base_mesh(index) else {
+            self.log(Level::Error, "Shape keys: cannot build base mesh");
+            return;
+        };
+        let base = nex_engine::EditableMesh::from_mesh_data(&base);
+        let blended = self.shapekeys.blend(&base);
+        self.scene.edit_meshes.insert(index, blended);
+        if let Some(r) = self.renderer.as_mut() {
+            r.invalidate_asset(u32::MAX - index as u32);
+        }
+        self.dirty = true;
+        self.log(Level::Info, "Shape keys blended onto mesh");
+    }
+
+    /// Build a 2-bone skeleton over the selected mesh and auto-weight it.
+    pub(crate) fn add_skinned_auto(&mut self) {
+        let base = match self.scene.selected.and_then(|i| self.entity_base_mesh(i)) {
+            Some(b) => b,
+            None => nex_engine::mesh::cube(0.5, [1.0; 3]),
+        };
+        // Height bounds for a lower/upper 2-bone rig.
+        let mut lo = f32::INFINITY;
+        let mut hi = f32::NEG_INFINITY;
+        for v in &base.vertices {
+            lo = lo.min(v.position[1]);
+            hi = hi.max(v.position[1]);
+        }
+        let mid = (lo + hi) * 0.5;
+        let skeleton = nex_engine::Skeleton {
+            bones: vec![
+                nex_engine::Bone {
+                    name: "lower".into(),
+                    parent: None,
+                    local: nex_engine::rig::Transform {
+                        position: Vec3::new(0.0, lo, 0.0),
+                        ..Default::default()
+                    },
+                    inverse_bind: [
+                        [1.0, 0.0, 0.0, 0.0],
+                        [0.0, 1.0, 0.0, 0.0],
+                        [0.0, 0.0, 1.0, 0.0],
+                        [0.0, 0.0, 0.0, 1.0],
+                    ],
+                },
+                nex_engine::Bone {
+                    name: "upper".into(),
+                    parent: Some(0),
+                    local: nex_engine::rig::Transform {
+                        position: Vec3::new(0.0, mid - lo, 0.0),
+                        ..Default::default()
+                    },
+                    inverse_bind: [
+                        [1.0, 0.0, 0.0, 0.0],
+                        [0.0, 1.0, 0.0, 0.0],
+                        [0.0, 0.0, 1.0, 0.0],
+                        [0.0, -mid, 0.0, 1.0],
+                    ],
+                },
+            ],
+        };
+        let skin = nex_engine::auto_weights(&base, &skeleton);
+        self.skinned_demo = Some((nex_engine::SkinnedMesh { mesh: base, skin }, skeleton));
+        self.show_skinned = true;
+        self.log(Level::Info, "Auto-weighted skinned preview (2 bones)");
+    }
+
+    /// Apply the current modifier stack to the selected entity's mesh.
+    pub(crate) fn apply_modifier_stack(&mut self) {
+        let Some(index) = self.scene.selected else {
+            self.log(Level::Warn, "Modifier stack: no selection");
+            return;
+        };
+        if self.modifiers.is_empty() {
+            self.log(Level::Warn, "Modifier stack is empty");
+            return;
+        }
+        let base = match self.scene.entities[index].mesh {
+            MeshSource::Primitive(p) => match p {
+                Primitive::Cube => nex_engine::mesh::cube(0.5, [1.0; 3]),
+                Primitive::Sphere => nex_engine::mesh::sphere(0.5, 48, 32, [1.0; 3]),
+                Primitive::Plane => nex_engine::mesh::plane(1.0, [1.0; 3]),
+                Primitive::Cone => nex_engine::mesh::cone(0.5, 1.0, 32, [1.0; 3]),
+                Primitive::Torus => nex_engine::mesh::torus(0.7, 0.2, 32, 12, [1.0; 3]),
+                Primitive::Terrain => nex_engine::mesh::terrain(4.0, 16, 0.8, 7, [1.0; 3]),
+            },
+            MeshSource::Asset(ai) => match self.scene.assets.get(ai as usize) {
+                Some(asset) => {
+                    match nex_engine::gltf_import::load(std::path::Path::new(&asset.path)) {
+                        Ok(d) => d,
+                        Err(e) => {
+                            self.log(Level::Error, format!("Modifier apply: load failed: {e}"));
+                            return;
+                        }
+                    }
+                }
+                None => {
+                    self.log(Level::Error, "Modifier apply: missing asset");
+                    return;
+                }
+            },
+        };
+        let editable = nex_engine::EditableMesh::from_mesh_data(&base);
+        let result = nex_engine::apply_stack(&editable, &self.modifiers);
+        self.scene.edit_meshes.insert(index, result);
+        if let Some(r) = self.renderer.as_mut() {
+            r.invalidate_asset(u32::MAX - index as u32);
+        }
+        self.dirty = true;
+        self.log(
+            Level::Info,
+            format!(
+                "Applied {} modifier(s) to {}",
+                self.modifiers.len(),
+                self.scene.entities[index].name
+            ),
+        );
+    }
+
+    /// Paint the active brush onto the selected entity's vertex colors.
+    pub(crate) fn apply_paint(&mut self) {
+        let Some(index) = self.scene.selected else {
+            self.log(Level::Warn, "Paint: no selection");
+            return;
+        };
+        let base = match self.entity_base_mesh(index) {
+            Some(b) => b,
+            None => {
+                self.log(Level::Error, "Paint: cannot build base mesh");
+                return;
+            }
+        };
+        let mut paintable = self
+            .paint_meshes
+            .remove(&index)
+            .unwrap_or_else(|| nex_engine::PaintableMesh::from_mesh(base.clone()));
+        if paintable.mesh.vertex_count() != base.vertex_count() {
+            paintable = nex_engine::PaintableMesh::from_mesh(base.clone());
+        }
+        let center = self.scene.entities[index].transform.position;
+        let affected = nex_engine::paint(
+            &mut paintable,
+            self.paint_mode,
+            center,
+            self.paint_radius,
+            self.paint_strength,
+            self.paint_color,
+        );
+        self.paint_meshes.insert(index, paintable);
+        if affected > 0 {
+            if let Some(r) = self.renderer.as_mut() {
+                r.invalidate_asset(u32::MAX - index as u32);
+            }
+            self.dirty = true;
+        }
+        self.log(
+            Level::Info,
+            format!("Paint {}: {affected} vertices", self.paint_mode.label()),
+        );
+    }
+
+    /// Keep imports used by command paths referenced.
+    #[allow(dead_code)]
+    fn _keep_types(_: Option<MeshSource>) {}
+}

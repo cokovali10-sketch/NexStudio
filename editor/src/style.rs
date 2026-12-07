@@ -3,11 +3,13 @@
 use egui::{Color32, FontId, TextStyle, Visuals};
 
 /// Palette (Unreal/Blender-inspired dark studio).
+#[allow(dead_code)] // BG/ACCENT_HOVER reserved for Phase 2 theming.
 pub const BG: Color32 = Color32::from_rgb(24, 26, 32);
 pub const PANEL: Color32 = Color32::from_rgb(30, 33, 40);
 pub const PANEL_ALT: Color32 = Color32::from_rgb(36, 40, 48);
 pub const BORDER: Color32 = Color32::from_rgb(52, 57, 68);
 pub const ACCENT: Color32 = Color32::from_rgb(90, 150, 255);
+#[allow(dead_code)] // reserved for Phase 2 theming.
 pub const ACCENT_HOVER: Color32 = Color32::from_rgb(120, 175, 255);
 pub const TEXT: Color32 = Color32::from_rgb(220, 224, 232);
 pub const TEXT_DIM: Color32 = Color32::from_rgb(150, 156, 168);
@@ -22,7 +24,7 @@ pub fn apply(ctx: &egui::Context) {
         override_text_color: Some(TEXT),
         panel_fill: PANEL,
         window_fill: PANEL,
-        window_stroke: egui::Stroke::new(1.0, BORDER),
+        window_stroke: egui::Stroke::new(1.0_f32, BORDER),
         window_rounding: egui::Rounding::same(6.0),
         widgets: egui::style::Widgets {
             noninteractive: widget(PANEL_ALT, TEXT, BORDER, 4.0, 0.0),
@@ -39,7 +41,7 @@ pub fn apply(ctx: &egui::Context) {
         },
         selection: egui::style::Selection {
             bg_fill: ACCENT,
-            stroke: egui::Stroke::new(1.5, Color32::WHITE),
+            stroke: egui::Stroke::new(1.5_f32, Color32::WHITE),
         },
         hyperlink_color: ACCENT,
         faint_bg_color: Color32::from_rgb(28, 31, 37),
@@ -75,8 +77,8 @@ fn widget(
     egui::style::WidgetVisuals {
         bg_fill: bg,
         weak_bg_fill: bg,
-        fg_stroke: egui::Stroke::new(1.0, fg),
-        bg_stroke: egui::Stroke::new(1.0, border),
+        fg_stroke: egui::Stroke::new(1.0_f32, fg),
+        bg_stroke: egui::Stroke::new(1.0_f32, border),
         rounding: egui::Rounding::same(rounding),
         expansion,
     }

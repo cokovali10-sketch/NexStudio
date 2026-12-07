@@ -152,6 +152,48 @@ fn translate_matrix(x: f32, y: f32, z: f32) -> Mat4 {
     ]
 }
 
+/// Compute per-vertex skin weights from bone proximity (auto-skinning).
+///
+/// Each vertex is influenced by up to 4 nearest bone heads (bind pose), weighted
+/// by inverse distance and normalized. This is the rigging-workflow first pass;
+/// weight painting refines it later.
+pub fn auto_weights(mesh: &MeshData, skeleton: &Skeleton) -> Vec<SkinVertex> {
+    let world = skeleton.world_matrices();
+    let heads: Vec<Vec3> = world
+        .iter()
+        .map(|m| Vec3::new(m[3][0], m[3][1], m[3][2]))
+        .collect();
+    mesh.vertices
+        .iter()
+        .map(|v| {
+            let p = Vec3::from_array(v.position);
+            let mut ds: Vec<(usize, f32)> = heads
+                .iter()
+                .enumerate()
+                .map(|(i, h)| (i, p.distance(*h)))
+                .collect();
+            ds.sort_by(|a, b| a.1.total_cmp(&b.1));
+            let mut joints = [0u16; 4];
+            let mut weights = [0.0f32; 4];
+            let n = ds.len().min(4);
+            let mut sum = 0.0;
+            for k in 0..n {
+                let (bi, d) = ds[k];
+                let w = 1.0 / d.max(1e-4);
+                joints[k] = bi as u16;
+                weights[k] = w;
+                sum += w;
+            }
+            if sum > 0.0 {
+                for w in weights.iter_mut().take(n) {
+                    *w /= sum;
+                }
+            }
+            SkinVertex { joints, weights }
+        })
+        .collect()
+}
+
 /// CPU skinning: transform a mesh's vertices by the skeleton's skinning matrices.
 pub fn skin_mesh(mesh: &MeshData, skin: &[SkinVertex], skeleton: &Skeleton) -> MeshData {
     let mats = skeleton.skinning_matrices();
@@ -174,7 +216,7 @@ pub fn skin_mesh(mesh: &MeshData, skin: &[SkinVertex], skeleton: &Skeleton) -> M
             let x = m[0][0] * p.x + m[1][0] * p.y + m[2][0] * p.z + m[3][0];
             let y = m[0][1] * p.x + m[1][1] * p.y + m[2][1] * p.z + m[3][1];
             let z = m[0][2] * p.x + m[1][2] * p.y + m[2][2] * p.z + m[3][2];
-            pos = pos + Vec3::new(x, y, z) * w;
+            pos += Vec3::new(x, y, z) * w;
             total += w;
         }
         if total > 1e-6 {
@@ -298,7 +340,10 @@ mod tests {
         let out = skin_mesh(&mesh.mesh, &mesh.skin, &skel);
         for (a, b) in out.vertices.iter().zip(mesh.mesh.vertices.iter()) {
             assert!(
-                a.position.iter().zip(b.position.iter()).all(|(x, y)| (x - y).abs() < 1e-4),
+                a.position
+                    .iter()
+                    .zip(b.position.iter())
+                    .all(|(x, y)| (x - y).abs() < 1e-4),
                 "bind pose deformed vertex"
             );
         }
@@ -342,5 +387,42 @@ mod tests {
         }];
         let out = skin_mesh(&mesh, &skin, &sk);
         assert!((out.vertices[0].position[0] - 5.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn auto_weights_near_bone_dominates() {
+        let sk = Skeleton {
+            bones: vec![
+                Bone {
+                    name: "a".into(),
+                    parent: None,
+                    local: Transform::default(),
+                    inverse_bind: ident(),
+                },
+                Bone {
+                    name: "b".into(),
+                    parent: None,
+                    local: Transform {
+                        position: Vec3::new(100.0, 0.0, 0.0),
+                        ..Default::default()
+                    },
+                    inverse_bind: ident(),
+                },
+            ],
+        };
+        // A vertex at the origin is nearest bone a.
+        let mesh = MeshData {
+            vertices: vec![crate::mesh::Vertex::new(
+                [0.0, 0.0, 0.0],
+                [0.0, 1.0, 0.0],
+                [1.0; 3],
+            )],
+            indices: vec![],
+        };
+        let skin = auto_weights(&mesh, &sk);
+        assert_eq!(skin[0].joints[0], 0);
+        assert!(skin[0].weights[0] > 0.9, "nearest bone should dominate");
+        let sum: f32 = skin[0].weights.iter().sum();
+        assert!((sum - 1.0).abs() < 1e-4, "weights must normalize to 1");
     }
 }

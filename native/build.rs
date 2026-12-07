@@ -20,7 +20,8 @@ fn main() {
         build.compiler(c);
     }
     // Target the host triple so clang++ emits MSVC-compatible objects.
-    build.flag("--target=x86_64-pc-windows-msvc");
+    // `flag_if_supported` skips this under MSVC `cl`, which rejects `--target`.
+    build.flag_if_supported("--target=x86_64-pc-windows-msvc");
 
     match build.try_compile("nex_native") {
         Ok(_) => {

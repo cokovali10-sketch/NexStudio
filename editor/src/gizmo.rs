@@ -120,6 +120,7 @@ pub struct DragState {
     pub pixels_per_unit: f32,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub fn begin_drag(
     mode: GizmoMode,
     axis: usize,
@@ -150,6 +151,7 @@ pub fn begin_drag(
 }
 
 impl DragState {
+    #[allow(dead_code)] // convenience wrapper; editor uses apply_with_snap.
     pub fn apply(&self, pointer: Pos2, transform: &mut Transform) {
         self.apply_with_snap(pointer, transform, None)
     }

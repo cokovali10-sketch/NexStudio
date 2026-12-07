@@ -1,8 +1,8 @@
 //! Orbit camera used by the editor viewport.
 
 use crate::math::{
-    Mat4, Projected, Vec3, mat_inverse, mat_look_at, mat_mul, mat_ortho, mat_perspective, mat_transform_point,
-    project,
+    Mat4, Projected, Vec3, mat_inverse, mat_look_at, mat_mul, mat_ortho, mat_perspective,
+    mat_transform_point, project,
 };
 use serde::{Deserialize, Serialize};
 
@@ -106,10 +106,14 @@ impl Camera {
         let speed = 10.0 * dt;
         let yaw = self.yaw.to_radians();
         let pitch = self.pitch.to_radians();
-        let fwd = Vec3::new(yaw.sin() * pitch.cos(), pitch.sin(), yaw.cos() * pitch.cos());
+        let fwd = Vec3::new(
+            yaw.sin() * pitch.cos(),
+            pitch.sin(),
+            yaw.cos() * pitch.cos(),
+        );
         let rgt = Vec3::new(yaw.cos(), 0.0, -yaw.sin());
         let delta = fwd * forward + rgt * right + Vec3::Y * up;
-        self.target = self.target + delta * speed;
+        self.target += delta * speed;
     }
 
     pub fn orbit(&mut self, delta_x: f32, delta_y: f32) {

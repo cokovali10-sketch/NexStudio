@@ -157,9 +157,11 @@ impl NexLibrary {
     /// The caller must ensure `path` points to a valid NEX shared library built
     /// with `--emit sharedlib` (exporting `nex_main`).
     pub unsafe fn load(path: &Path) -> Result<Self, String> {
-        let lib = libloading::Library::new(path)
-            .map_err(|e| format!("failed to load NEX library: {e}"))?;
-        Ok(Self { lib })
+        unsafe {
+            let lib = libloading::Library::new(path)
+                .map_err(|e| format!("failed to load NEX library: {e}"))?;
+            Ok(Self { lib })
+        }
     }
 
     /// Resolve the `nex_main` symbol. Returns `None` if not exported.

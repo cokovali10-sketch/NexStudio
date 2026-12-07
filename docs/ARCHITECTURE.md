@@ -23,7 +23,12 @@ NexStudio/
     camera.rs      Orbit camera
 
   editor/        egui + winit editor binary
-    main.rs        App state, panels, shortcuts, play mode
+    main.rs        App state, construction, logging, winit ApplicationHandler
+    commands.rs    Project lifecycle, file I/O, import/export, command dispatch
+    panels.rs      Every egui panel and window (menu, hierarchy, inspector, …)
+    input.rs       Keyboard shortcuts + viewport entity picking
+    render.rs      Per-frame update + GPU frame rendering (scene/egui/smoke)
+    crashsafe.rs   Atomic, backup-preserving file writes (.tmp/.bak)
     gizmo.rs       Translate/rotate/scale gizmo + snap
     material_graph.rs  Node graph (PBR + texture)
     uv_editor.rs   UV layout viewer
@@ -34,6 +39,10 @@ NexStudio/
     palette.rs     Command palette (Ctrl+K)
     style.rs       Dark studio theme
     toasts.rs      Toast notifications
+
+  engine/ (renderer shaders)
+    src/shaders/scene.wgsl   PBR scene shader (include_str!)
+    src/shaders/line.wgsl    Wireframe/line shader (include_str!)
 
   nex-scripting/ NEX toolchain bridge (lint, run, scene parse, FFI loader)
   native/        C++ hot paths (frustum culling, point transform)
@@ -66,6 +75,9 @@ NexStudio/
 
 ## Testing
 
-- 65 unit tests across engine and scripting.
+- 87 unit tests across engine and scripting.
+- Crash-safe project writes (`.tmp` + `.bak`) guard against corruption on save.
 - Headless smoke mode: `nex-editor --smoke N [--asset file.gltf]` renders N
   frames and prints stats (CI-friendly, no window).
+- CI gate (`.github/workflows/ci.yml`): `cargo fmt --check`, `cargo build`,
+  `cargo test`, and `cargo clippy -- -D warnings` block the merge.

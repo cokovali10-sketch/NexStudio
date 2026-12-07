@@ -27,7 +27,9 @@ impl EditableMesh {
             vertices: data.vertices.clone(),
             faces: data
                 .indices
-                .chunks_exact(3)
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .map(|c| Face {
                     v: [c[0], c[1], c[2]],
                 })
@@ -44,6 +46,14 @@ impl EditableMesh {
             vertices: self.vertices.clone(),
             indices,
         }
+    }
+
+    /// Replace this mesh's UVs with a Smart UV Project unwrap.
+    ///
+    /// Splits vertices per triangle (seam-safe) and packs islands into 0..1.
+    pub fn smart_uv_project(&mut self, margin: f32) {
+        let unwrapped = crate::uv::smart_project(&self.to_mesh_data(), margin);
+        *self = EditableMesh::from_mesh_data(&unwrapped);
     }
 
     /// Build a unit cube centered on the origin (half-extent 0.5).

@@ -4,6 +4,7 @@ use egui::{Color32, FontId, Vec2};
 use std::time::Instant;
 
 #[derive(Clone, Copy, PartialEq)]
+#[allow(dead_code)] // Info/Success are part of the toast API; Phase 1 only raises Warn/Error.
 pub enum ToastKind {
     Info,
     Success,
@@ -18,15 +19,10 @@ struct Toast {
     created: Instant,
 }
 
+#[derive(Default)]
 pub struct Toasts {
     items: Vec<Toast>,
     next_id: u64,
-}
-
-impl Default for Toasts {
-    fn default() -> Self {
-        Self { items: Vec::new(), next_id: 0 }
-    }
 }
 
 impl Toasts {
@@ -44,9 +40,11 @@ impl Toasts {
         }
     }
 
+    #[allow(dead_code)]
     pub fn info(&mut self, t: impl Into<String>) {
         self.push(t, ToastKind::Info);
     }
+    #[allow(dead_code)]
     pub fn success(&mut self, t: impl Into<String>) {
         self.push(t, ToastKind::Success);
     }
@@ -91,7 +89,7 @@ impl Toasts {
                         .inner_margin(egui::Margin::same(10.0))
                         .rounding(egui::Rounding::same(6.0))
                         .stroke(egui::Stroke::new(
-                            1.5,
+                            1.5_f32,
                             Color32::from_rgba_unmultiplied(
                                 color.r(),
                                 color.g(),

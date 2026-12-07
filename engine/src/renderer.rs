@@ -68,241 +68,9 @@ struct LineVertex {
     color: [f32; 3],
 }
 
-const SCENE_SHADER: &str = r#"
-struct Globals {
-    view_proj: mat4x4<f32>,
-    camera_pos: vec4<f32>,
-    light_dir: vec4<f32>,
-    light_color: vec4<f32>,
-    ambient_sky: vec4<f32>,
-    ambient_ground: vec4<f32>,
-    point_pos: vec4<f32>,
-    point_color: vec4<f32>,
-    spot_dir: vec4<f32>,
-    spot_color: vec4<f32>,
-    fog: vec4<f32>,
-};
-@group(0) @binding(0) var<uniform> globals: Globals;
+const SCENE_SHADER: &str = include_str!("shaders/scene.wgsl");
 
-struct Light { light_view_proj: mat4x4<f32> };
-@group(1) @binding(0) var<uniform> light: Light;
-@group(1) @binding(1) var shadow_map: texture_depth_2d;
-@group(1) @binding(2) var shadow_sampler: sampler_comparison;
-@group(2) @binding(0) var base_tex: texture_2d<f32>;
-@group(2) @binding(1) var base_samp: sampler;
-@group(2) @binding(2) var normal_tex: texture_2d<f32>;
-@group(2) @binding(3) var normal_samp: sampler;
-@group(2) @binding(4) var orm_tex: texture_2d<f32>;
-@group(2) @binding(5) var orm_samp: sampler;
-@group(2) @binding(6) var emissive_tex: texture_2d<f32>;
-@group(2) @binding(7) var emissive_samp: sampler;
-
-struct VsIn {
-    @location(0) position: vec3<f32>,
-    @location(1) normal: vec3<f32>,
-    @location(2) color: vec3<f32>,
-    @location(3) uv: vec2<f32>,
-    // Per-instance attributes (locations 4..12).
-    @location(4) i0: vec4<f32>,
-    @location(5) i1: vec4<f32>,
-    @location(6) i2: vec4<f32>,
-    @location(7) i3: vec4<f32>,
-    @location(8) icolor: vec4<f32>,
-    @location(9) iparams: vec4<f32>,
-    @location(10) iemit: vec4<f32>,
-    @location(11) iuv: vec4<f32>,
-};
-
-struct VsOut {
-    @builtin(position) clip_position: vec4<f32>,
-    @location(0) world_pos: vec3<f32>,
-    @location(1) normal: vec3<f32>,
-    @location(2) color: vec3<f32>,
-    @location(3) uv: vec2<f32>,
-    @location(4) params: vec4<f32>,
-    @location(5) emission: vec4<f32>,
-    @location(6) shadow_pos: vec4<f32>,
-};
-
-@vertex
-fn vs_main(in: VsIn) -> VsOut {
-    let model = mat4x4<f32>(in.i0, in.i1, in.i2, in.i3);
-    var out: VsOut;
-    let world = model * vec4<f32>(in.position, 1.0);
-    out.clip_position = globals.view_proj * world;
-    out.world_pos = world.xyz;
-    // Non-uniform scale: use the cofactor-ish approximation via the model's upper 3x3.
-    out.normal = normalize((model * vec4<f32>(in.normal, 0.0)).xyz);
-    out.color = in.color * in.icolor.rgb;
-    out.uv = in.uv * in.iuv.xy + in.iuv.zw;
-    if (globals.spot_dir.w > 0.5) { out.uv = fract(out.uv); }
-    out.params = in.iparams;
-    out.emission = in.iemit;
-    out.shadow_pos = light.light_view_proj * world;
-    return out;
-}
-
-// GGX specular distribution.
-fn distribution_ggx(n_dot_h: f32, roughness: f32) -> f32 {
-    let a = roughness * roughness;
-    let a2 = a * a;
-    let d = n_dot_h * n_dot_h * (a2 - 1.0) + 1.0;
-    return a2 / max(3.14159265 * d * d, 1e-5);
-}
-
-fn geometry_schlick(n_dot_v: f32, roughness: f32) -> f32 {
-    let r = roughness + 1.0;
-    let k = (r * r) / 8.0;
-    return n_dot_v / max(n_dot_v * (1.0 - k) + k, 1e-5);
-}
-
-// Cotangent-frame normal mapping (no tangents needed).
-fn apply_normal_map(n: vec3<f32>, uv: vec2<f32>, pos: vec3<f32>, sampled: vec3<f32>) -> vec3<f32> {
-    let q0 = dpdx(pos);
-    let q1 = dpdy(pos);
-    let st0 = dpdx(vec3<f32>(uv, 0.0));
-    let st1 = dpdy(vec3<f32>(uv, 0.0));
-    let t = normalize(q1 * st0.y - q0 * st1.y);
-    let b = normalize(-q1 * st0.x + q0 * st1.x);
-    let tbn = mat3x3<f32>(t, b, n);
-    return normalize(tbn * (sampled * 2.0 - vec3<f32>(1.0)));
-}
-
-fn shadow_factor(sp: vec4<f32>, n_dot_l: f32) -> f32 {
-    // Project to [0,1] first, then bounds-check.
-    let proj = sp.xyz / sp.w;
-    if proj.x <= 0.0 || proj.x >= 1.0 || proj.y <= 0.0 || proj.y >= 1.0 || proj.z >= 1.0 {
-        return 1.0;
-    }
-    let bias = max(0.0015 * (1.0 - n_dot_l), 0.0004);
-    var sum = 0.0;
-    let texel = 1.0 / 1024.0;
-    for (var x = -1; x <= 1; x++) {
-        for (var y = -1; y <= 1; y++) {
-            let uv = proj.xy + vec2<f32>(f32(x), f32(y)) * texel;
-            sum += textureSampleCompare(shadow_map, shadow_sampler, uv, proj.z - bias);
-        }
-    }
-    return sum / 9.0;
-}
-
-@fragment
-fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    let n_geo = normalize(in.normal);
-    let nmap = textureSample(normal_tex, normal_samp, in.uv).rgb;
-    let n = apply_normal_map(n_geo, in.uv, in.world_pos, nmap);
-    let l = normalize(globals.light_dir.xyz);
-    let view_dir = normalize(globals.camera_pos.xyz - in.world_pos);
-    let half_vec = normalize(l + view_dir);
-
-    let n_dot_l = max(dot(n, l), 0.0);
-    let n_dot_v = max(dot(n, view_dir), 1e-4);
-    let n_dot_h = max(dot(n, half_vec), 0.0);
-    let v_dot_h = max(dot(view_dir, half_vec), 0.0);
-
-    let tex = textureSample(base_tex, base_samp, in.uv).rgb;
-    let albedo = in.color * tex;
-    let orm = textureSample(orm_tex, orm_samp, in.uv).rgb;
-    let ao = clamp(in.params.w, 0.0, 1.0) * orm.r;
-    let roughness = clamp(in.params.y * orm.g, 0.045, 1.0);
-    let metallic = clamp(in.params.x * orm.b, 0.0, 1.0);
-
-    let f0 = mix(vec3<f32>(0.04), albedo, metallic);
-    let fresnel = f0 + (vec3<f32>(1.0) - f0) * pow(1.0 - v_dot_h, 5.0);
-    let d = distribution_ggx(n_dot_h, roughness);
-    let g = geometry_schlick(n_dot_v, roughness) * geometry_schlick(n_dot_l, roughness);
-    let specular = (d * g * fresnel) / max(4.0 * n_dot_v * n_dot_l, 1e-4);
-
-    let light = globals.light_color.rgb * globals.light_color.w;
-    let hemi = mix(globals.ambient_ground.rgb, globals.ambient_sky.rgb, n.y * 0.5 + 0.5);
-
-    let kd = (vec3<f32>(1.0) - fresnel) * (1.0 - metallic);
-    let shadow = shadow_factor(in.shadow_pos, n_dot_l);
-    let direct = (kd * albedo / 3.14159265 + specular) * light * n_dot_l * shadow;
-    // Point light.
-    let pv = globals.point_pos.xyz - in.world_pos;
-    let pd = length(pv);
-    let pl = pv / max(pd, 1e-4);
-    let pn = max(dot(n, pl), 0.0);
-    let patt = globals.point_color.w / (1.0 + pd * pd * 0.1);
-    let pdirect = (kd * albedo / 3.14159265 + specular) * globals.point_color.rgb * pn * patt;
-    // Spot light (shares point_pos as position).
-    let sv = normalize(globals.spot_dir.xyz);
-    let spv = globals.point_pos.xyz - in.world_pos;
-    let spd = length(spv);
-    let spl = spv / max(spd, 1e-4);
-    let cone = max(dot(-spl, sv), 0.0);
-    let spotf = smoothstep(0.85, 0.95, cone);
-    let sn = max(dot(n, spl), 0.0);
-    let satt = globals.spot_color.w / (1.0 + spd * spd * 0.1);
-    let sdirect = (kd * albedo / 3.14159265 + specular) * globals.spot_color.rgb * sn * spotf * satt;
-    let ambient = albedo * hemi * (1.0 - metallic * 0.6) * ao;
-    let rim = pow(1.0 - n_dot_v, 3.0) * 0.10 * hemi;
-    let emit = in.emission.rgb + textureSample(emissive_tex, emissive_samp, in.uv).rgb;
-    // Cheap IBL specular: reflect view, sample sky/ground gradient.
-    let refl = reflect(-view_dir, n);
-    let env = mix(globals.ambient_ground.rgb, globals.ambient_sky.rgb, refl.y * 0.5 + 0.5);
-    let spec_ibl = env * fresnel * (1.0 - roughness * 0.85);
-
-    var color = direct + pdirect + sdirect + ambient + rim + emit + spec_ibl;
-
-    // Atmospheric distance fog toward the sky colour.
-    let dist = length(globals.camera_pos.xyz - in.world_pos);
-    let fog_factor = 1.0 - exp(-dist * globals.fog.w);
-    color = mix(color, globals.fog.rgb, clamp(fog_factor, 0.0, 0.85));
-
-    // ACES filmic tone mapping.
-    let aces_a = 2.51; let aces_b = 0.03; let aces_c = 2.43; let aces_d = 0.59; let aces_e = 0.14;
-    color = clamp((color * (aces_a * color + aces_b)) / (color * (aces_c * color + aces_d) + aces_e), vec3<f32>(0.0), vec3<f32>(1.0));
-
-    // Gamma correction (linear -> sRGB).
-    color = pow(color, vec3<f32>(1.0 / 2.2));
-
-    // Debug views: 1=albedo, 2=normal, 3=roughness, 4=metallic, 5=emission.
-    let dbg = globals.point_pos.w;
-    if (dbg > 0.5) {
-        if (dbg < 1.5) { return vec4<f32>(albedo, 1.0); }
-        if (dbg < 2.5) { return vec4<f32>(n * 0.5 + 0.5, 1.0); }
-        if (dbg < 3.5) { return vec4<f32>(vec3<f32>(roughness), 1.0); }
-        if (dbg < 4.5) { return vec4<f32>(vec3<f32>(metallic), 1.0); }
-        return vec4<f32>(emit, 1.0);
-    }
-
-    return vec4<f32>(color, 1.0);
-}
-"#;
-
-const LINE_SHADER: &str = r#"
-struct Globals {
-    view_proj: mat4x4<f32>,
-    camera_pos: vec4<f32>,
-    light_dir: vec4<f32>,
-};
-@group(0) @binding(0) var<uniform> globals: Globals;
-
-struct VsIn {
-    @location(0) position: vec3<f32>,
-    @location(1) color: vec3<f32>,
-};
-
-struct VsOut {
-    @builtin(position) clip_position: vec4<f32>,
-    @location(0) color: vec3<f32>,
-};
-
-@vertex
-fn vs_main(in: VsIn) -> VsOut {
-    var out: VsOut;
-    out.clip_position = globals.view_proj * vec4<f32>(in.position, 1.0);
-    out.color = in.color;
-    return out;
-}
-
-@fragment
-fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    return vec4<f32>(in.color, 1.0);
-}
-"#;
+const LINE_SHADER: &str = include_str!("shaders/line.wgsl");
 
 /// Identifies a GPU mesh: an analytic primitive or a scene asset index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -348,8 +116,10 @@ pub struct Renderer {
     skin_index_count: u32,
     skin_capacity: u32,
     shadow_pipeline: wgpu::RenderPipeline,
+    #[allow(dead_code)] // shadow pass wired up in Phase 3.
     shadow_texture: wgpu::Texture,
     shadow_view: wgpu::TextureView,
+    #[allow(dead_code)]
     shadow_sampler: wgpu::Sampler,
     shadow_uniform_buffer: wgpu::Buffer,
     shadow_bind_group: wgpu::BindGroup,
@@ -365,6 +135,7 @@ pub struct Renderer {
     debug_view: u32,
     tex_wrap: bool,
     indirect_buffer: wgpu::Buffer,
+    #[allow(dead_code)] // GPU-driven indirect draw lands in Phase 3.
     indirect_capacity: u32,
 
     meshes: HashMap<MeshKey, Vec<GpuMesh>>,
@@ -456,20 +227,38 @@ impl Renderer {
                 world.point_color[0],
                 world.point_color[1],
                 world.point_color[2],
-                if world.point_enabled { world.point_power } else { 0.0 },
+                if world.point_enabled {
+                    world.point_power
+                } else {
+                    0.0
+                },
             ],
             spot_dir: {
                 let yaw = world.spot_yaw.to_radians();
                 let pitch = world.spot_pitch.to_radians();
-                [yaw.sin() * pitch.cos(), pitch.sin(), -yaw.cos() * pitch.cos(), 1.0]
+                [
+                    yaw.sin() * pitch.cos(),
+                    pitch.sin(),
+                    -yaw.cos() * pitch.cos(),
+                    1.0,
+                ]
             },
             spot_color: [
                 world.spot_color[0],
                 world.spot_color[1],
                 world.spot_color[2],
-                if world.spot_enabled { world.spot_power } else { 0.0 },
+                if world.spot_enabled {
+                    world.spot_power
+                } else {
+                    0.0
+                },
             ],
-            fog: [world.fog_color[0], world.fog_color[1], world.fog_color[2], world.fog_density],
+            fog: [
+                world.fog_color[0],
+                world.fog_color[1],
+                world.fog_color[2],
+                world.fog_density,
+            ],
         };
         let globals_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("globals"),
@@ -526,7 +315,11 @@ impl Renderer {
                 wgpu::BindGroupLayoutEntry {
                     binding: 1,
                     visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Depth, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
                     count: None,
                 },
                 wgpu::BindGroupLayoutEntry {
@@ -553,7 +346,11 @@ impl Renderer {
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
                     visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
                     count: None,
                 },
                 wgpu::BindGroupLayoutEntry {
@@ -565,7 +362,11 @@ impl Renderer {
                 wgpu::BindGroupLayoutEntry {
                     binding: 2,
                     visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
                     count: None,
                 },
                 wgpu::BindGroupLayoutEntry {
@@ -577,7 +378,11 @@ impl Renderer {
                 wgpu::BindGroupLayoutEntry {
                     binding: 4,
                     visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
                     count: None,
                 },
                 wgpu::BindGroupLayoutEntry {
@@ -589,7 +394,11 @@ impl Renderer {
                 wgpu::BindGroupLayoutEntry {
                     binding: 6,
                     visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
                     count: None,
                 },
                 wgpu::BindGroupLayoutEntry {
@@ -606,7 +415,7 @@ impl Renderer {
             push_constant_ranges: &[],
         });
 
-        let scene_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let _scene_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("scene pipeline layout"),
             bind_group_layouts: &[&globals_layout, &shadow_layout],
             push_constant_ranges: &[],
@@ -973,7 +782,11 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) nrm: vec3<f32>, @
         let shadow_size = 1024u32;
         let shadow_texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("shadow map"),
-            size: wgpu::Extent3d { width: shadow_size, height: shadow_size, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: shadow_size,
+                height: shadow_size,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -999,9 +812,18 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) nrm: vec3<f32>, @
             label: Some("shadow bind group"),
             layout: &shadow_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: shadow_uniform_buffer.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::TextureView(&shadow_view) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::Sampler(&shadow_sampler) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: shadow_uniform_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(&shadow_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&shadow_sampler),
+                },
             ],
         });
         let shadow_pass_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
@@ -1034,11 +856,12 @@ struct VsIn {
                 .into(),
             ),
         });
-        let shadow_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-            label: Some("shadow pipeline layout"),
-            bind_group_layouts: &[&globals_layout],
-            push_constant_ranges: &[],
-        });
+        let shadow_pipeline_layout =
+            device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("shadow pipeline layout"),
+                bind_group_layouts: &[&globals_layout],
+                push_constant_ranges: &[],
+            });
         let shadow_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("shadow pipeline"),
             layout: Some(&shadow_pipeline_layout),
@@ -1155,7 +978,11 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
         // 1x1 white default texture.
         let default_tex = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("default white"),
-            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -1164,16 +991,33 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             view_formats: &[],
         });
         queue.write_texture(
-            wgpu::ImageCopyTexture { texture: &default_tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::ImageCopyTexture {
+                texture: &default_tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
             &[255, 255, 255, 255],
-            wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(4), rows_per_image: Some(1) },
-            wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(4),
+                rows_per_image: Some(1),
+            },
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
         );
         let default_tex_view = default_tex.create_view(&wgpu::TextureViewDescriptor::default());
         // Flat normal map (128,128,255).
         let default_normal = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("default normal"),
-            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -1182,58 +1026,135 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             view_formats: &[],
         });
         queue.write_texture(
-            wgpu::ImageCopyTexture { texture: &default_normal, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::ImageCopyTexture {
+                texture: &default_normal,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
             &[128, 128, 255, 255],
-            wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(4), rows_per_image: Some(1) },
-            wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(4),
+                rows_per_image: Some(1),
+            },
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
         );
-        let default_normal_view = default_normal.create_view(&wgpu::TextureViewDescriptor::default());
+        let default_normal_view =
+            default_normal.create_view(&wgpu::TextureViewDescriptor::default());
         // Default ORM (255,255,0) and emissive (0,0,0).
         let default_orm = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("default orm"),
-            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
-            mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         queue.write_texture(
-            wgpu::ImageCopyTexture { texture: &default_orm, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::ImageCopyTexture {
+                texture: &default_orm,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
             &[255, 255, 0, 255],
-            wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(4), rows_per_image: Some(1) },
-            wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(4),
+                rows_per_image: Some(1),
+            },
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
         );
         let default_orm_view = default_orm.create_view(&wgpu::TextureViewDescriptor::default());
         let default_emissive = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("default emissive"),
-            size: wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
-            mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+            size: wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         queue.write_texture(
-            wgpu::ImageCopyTexture { texture: &default_emissive, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::ImageCopyTexture {
+                texture: &default_emissive,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
             &[0, 0, 0, 255],
-            wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(4), rows_per_image: Some(1) },
-            wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(4),
+                rows_per_image: Some(1),
+            },
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
         );
-        let default_emissive_view = default_emissive.create_view(&wgpu::TextureViewDescriptor::default());
+        let default_emissive_view =
+            default_emissive.create_view(&wgpu::TextureViewDescriptor::default());
         let tex_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("tex bind group"),
             layout: &tex_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&default_tex_view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&tex_sampler) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&default_normal_view) },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&tex_sampler) },
-                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&default_orm_view) },
-                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&tex_sampler) },
-                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&default_emissive_view) },
-                wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::Sampler(&tex_sampler) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&default_tex_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&tex_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&default_normal_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(&tex_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&default_orm_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::Sampler(&tex_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(&default_emissive_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: wgpu::BindingResource::Sampler(&tex_sampler),
+                },
             ],
         });
-        let tex_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+        let _tex_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("scene tex layout"),
             bind_group_layouts: &[&globals_layout, &shadow_layout, &tex_layout],
             push_constant_ranges: &[],
@@ -1421,20 +1342,38 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
                 world.point_color[0],
                 world.point_color[1],
                 world.point_color[2],
-                if world.point_enabled { world.point_power } else { 0.0 },
+                if world.point_enabled {
+                    world.point_power
+                } else {
+                    0.0
+                },
             ],
             spot_dir: {
                 let yaw = world.spot_yaw.to_radians();
                 let pitch = world.spot_pitch.to_radians();
-                [yaw.sin() * pitch.cos(), pitch.sin(), -yaw.cos() * pitch.cos(), if self.tex_wrap { 1.0 } else { 0.0 }]
+                [
+                    yaw.sin() * pitch.cos(),
+                    pitch.sin(),
+                    -yaw.cos() * pitch.cos(),
+                    if self.tex_wrap { 1.0 } else { 0.0 },
+                ]
             },
             spot_color: [
                 world.spot_color[0],
                 world.spot_color[1],
                 world.spot_color[2],
-                if world.spot_enabled { world.spot_power } else { 0.0 },
+                if world.spot_enabled {
+                    world.spot_power
+                } else {
+                    0.0
+                },
             ],
-            fog: [world.fog_color[0], world.fog_color[1], world.fog_color[2], world.fog_density],
+            fog: [
+                world.fog_color[0],
+                world.fog_color[1],
+                world.fog_color[2],
+                world.fog_density,
+            ],
         };
         self.queue
             .write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
@@ -1450,7 +1389,7 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             .enumerate()
             .filter(|(_, e)| e.visible)
             .take(self.max_objects as usize)
-            .map(|(i, e)| {
+            .map(|(i, _e)| {
                 let wt = scene.world_transform(i);
                 let c = wt.position;
                 let s = wt.scale;
@@ -1490,7 +1429,12 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
                         color: [e.color[0], e.color[1], e.color[2], 1.0],
                         params: [e.metallic, e.roughness, e.normal_scale, e.ao],
                         emission: [e.emission[0], e.emission[1], e.emission[2], 1.0],
-                        uv_transform: [e.uv_scale[0], e.uv_scale[1], e.uv_offset[0], e.uv_offset[1]],
+                        uv_transform: [
+                            e.uv_scale[0],
+                            e.uv_scale[1],
+                            e.uv_offset[0],
+                            e.uv_offset[1],
+                        ],
                     },
                 )
             })
@@ -1596,8 +1540,10 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
                 shadow_pass.set_vertex_buffer(0, vbuf);
                 shadow_pass.set_vertex_buffer(
                     1,
-                    self.object_buffer
-                        .slice(*start as u64 * self.object_stride..(*start + *count) as u64 * self.object_stride),
+                    self.object_buffer.slice(
+                        *start as u64 * self.object_stride
+                            ..(*start + *count) as u64 * self.object_stride,
+                    ),
                 );
                 shadow_pass.set_index_buffer(ibuf, wgpu::IndexFormat::Uint32);
                 shadow_pass.draw_indexed(0..ic, 0, 0..*count);
@@ -1700,7 +1646,7 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
         if self.wireframe {
             pass.set_pipeline(&self.wireframe_pipeline);
             pass.set_bind_group(0, &self.globals_bind_group, &[]);
-            for (_, (entity_index, _)) in visible.iter().enumerate() {
+            for (entity_index, _) in visible.iter() {
                 let Some(entity) = scene.entities.get(*entity_index) else {
                     continue;
                 };
@@ -1726,7 +1672,7 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
 
         // --- Particles -------------------------------------------------------
         if !particles.is_empty() {
-            let cam = camera.position();
+            let _cam = camera.position();
             let right = camera.right();
             let up = camera.up();
             let mut verts: Vec<[f32; 7]> = Vec::with_capacity(particles.len() * 6);
@@ -1769,13 +1715,31 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
             mapped_at_creation: false,
         });
-        let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("readback enc"),
-        });
+        let mut enc = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("readback enc"),
+            });
         enc.copy_texture_to_buffer(
-            wgpu::ImageCopyTexture { texture, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
-            wgpu::ImageCopyBuffer { buffer: &out, layout: wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(bpr), rows_per_image: Some(h) } },
-            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            wgpu::ImageCopyTexture {
+                texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            wgpu::ImageCopyBuffer {
+                buffer: &out,
+                layout: wgpu::ImageDataLayout {
+                    offset: 0,
+                    bytes_per_row: Some(bpr),
+                    rows_per_image: Some(h),
+                },
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
         );
         self.queue.submit(Some(enc.finish()));
         let slice = out.slice(..);
@@ -1813,17 +1777,36 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
         let h = h.max(1);
         let tex = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some(if is_orm { "orm map" } else { "emissive map" }),
-            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-            mip_level_count: 1, sample_count: 1, dimension: wgpu::TextureDimension::D2,
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Rgba8Unorm,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
         self.queue.write_texture(
-            wgpu::ImageCopyTexture { texture: &tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::ImageCopyTexture {
+                texture: &tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
             rgba,
-            wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(4 * w), rows_per_image: Some(h) },
-            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(4 * w),
+                rows_per_image: Some(h),
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
         );
         let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
         let (orm_view, em_view) = if is_orm {
@@ -1835,14 +1818,38 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             label: Some("tex bind group"),
             layout: &self.tex_bind_group_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&self.default_tex_view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.tex_sampler) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&self.default_normal_view) },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.tex_sampler) },
-                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(orm_view) },
-                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&self.tex_sampler) },
-                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(em_view) },
-                wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::Sampler(&self.tex_sampler) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&self.default_tex_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.tex_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&self.default_normal_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(&self.tex_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(orm_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::Sampler(&self.tex_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(em_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: wgpu::BindingResource::Sampler(&self.tex_sampler),
+                },
             ],
         });
         self.tex_bind_group = new_bind_group;
@@ -1860,7 +1867,11 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
         let mips = (w.max(h) as f32).log2().floor() as u32 + 1;
         let tex = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("base color"),
-            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: mips,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -1870,10 +1881,23 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
         });
         // Write mip 0.
         self.queue.write_texture(
-            wgpu::ImageCopyTexture { texture: &tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::ImageCopyTexture {
+                texture: &tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
             rgba,
-            wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(4 * w), rows_per_image: Some(h) },
-            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(4 * w),
+                rows_per_image: Some(h),
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
         );
         // Generate lower mips by 2x box downsample.
         let mut cur_w = w as usize;
@@ -1899,10 +1923,23 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
                 }
             }
             self.queue.write_texture(
-                wgpu::ImageCopyTexture { texture: &tex, mip_level: mip, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+                wgpu::ImageCopyTexture {
+                    texture: &tex,
+                    mip_level: mip,
+                    origin: wgpu::Origin3d::ZERO,
+                    aspect: wgpu::TextureAspect::All,
+                },
                 &next,
-                wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(4 * nw as u32), rows_per_image: Some(nh as u32) },
-                wgpu::Extent3d { width: nw as u32, height: nh as u32, depth_or_array_layers: 1 },
+                wgpu::ImageDataLayout {
+                    offset: 0,
+                    bytes_per_row: Some(4 * nw as u32),
+                    rows_per_image: Some(nh as u32),
+                },
+                wgpu::Extent3d {
+                    width: nw as u32,
+                    height: nh as u32,
+                    depth_or_array_layers: 1,
+                },
             );
             cur = next;
             cur_w = nw;
@@ -1913,14 +1950,38 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             label: Some("tex bind group"),
             layout: &self.tex_bind_group_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.tex_sampler) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&self.default_normal_view) },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.tex_sampler) },
-                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&self.default_orm_view) },
-                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&self.tex_sampler) },
-                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&self.default_emissive_view) },
-                wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::Sampler(&self.tex_sampler) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.tex_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&self.default_normal_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(&self.tex_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&self.default_orm_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::Sampler(&self.tex_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(&self.default_emissive_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: wgpu::BindingResource::Sampler(&self.tex_sampler),
+                },
             ],
         });
         self.tex_bind_group = new_bind_group;
@@ -1933,7 +1994,11 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
         let h = h.max(1);
         let tex = self.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("normal map"),
-            size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
@@ -1942,24 +2007,61 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             view_formats: &[],
         });
         self.queue.write_texture(
-            wgpu::ImageCopyTexture { texture: &tex, mip_level: 0, origin: wgpu::Origin3d::ZERO, aspect: wgpu::TextureAspect::All },
+            wgpu::ImageCopyTexture {
+                texture: &tex,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
             rgba,
-            wgpu::ImageDataLayout { offset: 0, bytes_per_row: Some(4 * w), rows_per_image: Some(h) },
-            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(4 * w),
+                rows_per_image: Some(h),
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
         );
         let view = tex.create_view(&wgpu::TextureViewDescriptor::default());
         let new_bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("tex bind group"),
             layout: &self.tex_bind_group_layout,
             entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&self.default_tex_view) },
-                wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.tex_sampler) },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&view) },
-                wgpu::BindGroupEntry { binding: 3, resource: wgpu::BindingResource::Sampler(&self.tex_sampler) },
-                wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::TextureView(&self.default_orm_view) },
-                wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::Sampler(&self.tex_sampler) },
-                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&self.default_emissive_view) },
-                wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::Sampler(&self.tex_sampler) },
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: wgpu::BindingResource::TextureView(&self.default_tex_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::Sampler(&self.tex_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::TextureView(&view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 3,
+                    resource: wgpu::BindingResource::Sampler(&self.tex_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 4,
+                    resource: wgpu::BindingResource::TextureView(&self.default_orm_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 5,
+                    resource: wgpu::BindingResource::Sampler(&self.tex_sampler),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 6,
+                    resource: wgpu::BindingResource::TextureView(&self.default_emissive_view),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 7,
+                    resource: wgpu::BindingResource::Sampler(&self.tex_sampler),
+                },
             ],
         });
         self.tex_bind_group = new_bind_group;
@@ -2043,16 +2145,10 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             .copied()
             .take(self.skin_capacity as usize)
             .collect();
-        self.queue.write_buffer(
-            &self.skin_vertex_buffer,
-            0,
-            bytemuck::cast_slice(&verts),
-        );
-        self.queue.write_buffer(
-            &self.skin_index_buffer,
-            0,
-            bytemuck::cast_slice(&indices),
-        );
+        self.queue
+            .write_buffer(&self.skin_vertex_buffer, 0, bytemuck::cast_slice(&verts));
+        self.queue
+            .write_buffer(&self.skin_index_buffer, 0, bytemuck::cast_slice(&indices));
         self.skin_index_count = indices.len() as u32;
 
         let depth = self.depth_view.as_ref().unwrap();
@@ -2134,7 +2230,7 @@ fn upload_mesh(device: &wgpu::Device, data: &MeshData) -> GpuMesh {
         vertex_buffer,
         index_buffer,
         index_count: data.index_count(),
-        vertex_count: data.vertex_count() as u32,
+        vertex_count: data.vertex_count(),
         edge_buffer,
         edge_count,
     }
@@ -2144,11 +2240,13 @@ impl Renderer {
     /// Rebuild the ground grid with a new half-extent.
     pub fn set_grid_step(&mut self, step: i32) {
         let grid = mesh::grid_lines(step, 1.0);
-        self.grid_buffer = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: Some("grid"),
-            contents: bytemuck::cast_slice(&grid),
-            usage: wgpu::BufferUsages::VERTEX,
-        });
+        self.grid_buffer = self
+            .device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("grid"),
+                contents: bytemuck::cast_slice(&grid),
+                usage: wgpu::BufferUsages::VERTEX,
+            });
         self.grid_vertices = grid.len() as u32;
     }
 
@@ -2218,10 +2316,7 @@ impl Renderer {
                 }
             }
         };
-        let chain: Vec<GpuMesh> = lods
-            .iter()
-            .map(|d| upload_mesh(&self.device, d))
-            .collect();
+        let chain: Vec<GpuMesh> = lods.iter().map(|d| upload_mesh(&self.device, d)).collect();
         self.meshes.insert(key, chain);
         true
     }

@@ -64,7 +64,7 @@ pub fn draw(ui: &mut egui::Ui, hist: &ProfilerHistory) {
     painter.rect_stroke(
         graph_rect,
         2.0,
-        Stroke::new(1.0, Color32::from_rgb(50, 55, 65)),
+        Stroke::new(1.0_f32, Color32::from_rgb(50, 55, 65)),
     );
 
     if hist.fps.len() < 2 {
@@ -93,7 +93,7 @@ pub fn draw(ui: &mut egui::Ui, hist: &ProfilerHistory) {
                 Pos2::new(graph_rect.min.x, y60),
                 Pos2::new(graph_rect.max.x, y60),
             ],
-            Stroke::new(0.5, Color32::from_rgba_unmultiplied(80, 80, 90, 120)),
+            Stroke::new(0.5_f32, Color32::from_rgba_unmultiplied(80, 80, 90, 120)),
         );
     }
 
@@ -106,7 +106,7 @@ pub fn draw(ui: &mut egui::Ui, hist: &ProfilerHistory) {
         .collect();
     painter.add(egui::Shape::line(
         points,
-        Stroke::new(1.5, Color32::from_rgb(120, 220, 140)),
+        Stroke::new(1.5_f32, Color32::from_rgb(120, 220, 140)),
     ));
 
     // Stats text.

@@ -14,6 +14,7 @@ pub struct MaterialPreset {
 }
 
 impl MaterialPreset {
+    #[allow(dead_code)] // capture API; preset UI lands in Phase 2.
     pub fn capture(name: impl Into<String>, e: &Entity) -> Self {
         Self {
             name: name.into(),
@@ -36,10 +37,38 @@ impl MaterialPreset {
 
 pub fn builtin() -> Vec<MaterialPreset> {
     vec![
-        MaterialPreset { name: "Gold".into(), color: [1.0, 0.76, 0.33], metallic: 1.0, roughness: 0.15, emission: [0.0; 3], ao: 1.0 },
-        MaterialPreset { name: "Plastic".into(), color: [0.8, 0.2, 0.2], metallic: 0.0, roughness: 0.4, emission: [0.0; 3], ao: 1.0 },
-        MaterialPreset { name: "Rubber".into(), color: [0.1, 0.1, 0.1], metallic: 0.0, roughness: 0.9, emission: [0.0; 3], ao: 1.0 },
-        MaterialPreset { name: "Neon".into(), color: [0.1, 0.8, 1.0], metallic: 0.0, roughness: 0.3, emission: [0.1, 0.8, 1.0], ao: 1.0 },
+        MaterialPreset {
+            name: "Gold".into(),
+            color: [1.0, 0.76, 0.33],
+            metallic: 1.0,
+            roughness: 0.15,
+            emission: [0.0; 3],
+            ao: 1.0,
+        },
+        MaterialPreset {
+            name: "Plastic".into(),
+            color: [0.8, 0.2, 0.2],
+            metallic: 0.0,
+            roughness: 0.4,
+            emission: [0.0; 3],
+            ao: 1.0,
+        },
+        MaterialPreset {
+            name: "Rubber".into(),
+            color: [0.1, 0.1, 0.1],
+            metallic: 0.0,
+            roughness: 0.9,
+            emission: [0.0; 3],
+            ao: 1.0,
+        },
+        MaterialPreset {
+            name: "Neon".into(),
+            color: [0.1, 0.8, 1.0],
+            metallic: 0.0,
+            roughness: 0.3,
+            emission: [0.1, 0.8, 1.0],
+            ao: 1.0,
+        },
     ]
 }
 

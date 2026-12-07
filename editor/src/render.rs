@@ -1,0 +1,240 @@
+//! Per-frame update + GPU frame rendering (scene, skinned meshes, egui overlay,
+//! screenshot readback, smoke-mode exit).
+
+use super::*;
+use nex_engine::ViewportRect;
+use std::time::Instant;
+
+impl App {
+    pub(crate) fn fps(&self) -> f32 {
+        if self.fps_samples.is_empty() {
+            return 0.0;
+        }
+        let sum: f32 = self.fps_samples.iter().sum();
+        sum / self.fps_samples.len() as f32
+    }
+
+    pub(crate) fn render_frame(&mut self) {
+        let now = Instant::now();
+        let dt = now.duration_since(self.last_frame).as_secs_f32();
+        self.last_frame = now;
+        if dt > 0.0 {
+            self.fps_samples.push_back(1.0 / dt);
+            if self.fps_samples.len() > 90 {
+                self.fps_samples.pop_front();
+            }
+        }
+        self.script_poll += dt;
+        self.poll_script(false);
+
+        // --- Fly camera (WASD + QE + Shift) -------------------------------
+        let fly = self.egui_ctx.input(|i| {
+            let f = (i.key_down(egui::Key::W) as i32 - i.key_down(egui::Key::S) as i32) as f32;
+            let r = (i.key_down(egui::Key::D) as i32 - i.key_down(egui::Key::A) as i32) as f32;
+            let u = (i.key_down(egui::Key::E) as i32 - i.key_down(egui::Key::Q) as i32) as f32;
+            (f, r, u, i.modifiers.shift)
+        });
+        if fly.0 != 0.0 || fly.1 != 0.0 || fly.2 != 0.0 {
+            let boost = if fly.3 { 3.0 } else { 1.0 };
+            self.camera.fly(fly.0, fly.1, fly.2, dt * boost);
+        }
+
+        // --- Particles + animation ----------------------------------------
+        self.particles.update(dt);
+        self.physics.step(dt);
+        if self.anim_state.playing
+            && self.anim_state.advance(dt)
+            && let Some(t) = self.anim_state.sample()
+            && let Some(idx) = self.anim_state.target
+            && let Some(entity) = self.scene.entities.get_mut(idx)
+        {
+            entity.transform = t;
+        }
+
+        let mut viewport = None;
+        // Snapshot before the UI runs so a frame of edits is a single undo step.
+        // Skip while an animation is playing so playback doesn't flood undo.
+        if !self.anim_state.playing {
+            self.pending_snapshot = Some(self.scene.clone());
+        } else {
+            self.pending_snapshot = None;
+        }
+
+        let ctx = self.egui_ctx.clone();
+        let raw_input = self
+            .egui_state
+            .as_mut()
+            .unwrap()
+            .take_egui_input(self.window.as_ref().unwrap());
+        let full_output = ctx.run(raw_input, |ctx| {
+            egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
+                self.ui_menu(ctx, ui);
+            });
+            self.handle_shortcuts(ctx);
+            if self.show_hierarchy {
+                self.ui_hierarchy(ctx);
+            }
+            if self.show_inspector {
+                self.ui_inspector(ctx);
+            }
+            self.ui_world(ctx);
+            self.ui_bottom(ctx);
+            self.ui_menu_bar(ctx);
+            self.ui_toolbar(ctx);
+            self.ui_statusbar(ctx);
+            viewport = self.ui_viewport(ctx);
+            self.ui_ai_window(ctx);
+            self.ui_material_graph(ctx);
+            self.ui_uv_editor(ctx);
+            self.ui_timeline(ctx);
+            self.ui_statemachine(ctx);
+            self.ui_blueprint(ctx);
+            self.ui_modifiers(ctx);
+            self.ui_sculpt(ctx);
+            self.ui_shapekeys(ctx);
+            self.ui_paint(ctx);
+            self.ui_profiler(ctx);
+            self.ui_particles(ctx);
+            self.ui_physics(ctx);
+            self.ui_palette(ctx);
+            self.toasts.draw(ctx);
+        });
+
+        let changed = self
+            .pending_snapshot
+            .as_ref()
+            .map(|before| !before.content_eq(&self.scene))
+            .unwrap_or(false);
+        if changed {
+            if let Some(snapshot) = self.pending_snapshot.take() {
+                self.undo.push(snapshot);
+                if self.undo.len() > 64 {
+                    self.undo.remove(0);
+                }
+                self.redo.clear();
+            }
+            self.dirty = true;
+        }
+        self.pending_snapshot = None;
+
+        let window = match self.window.clone() {
+            Some(w) => w,
+            None => return,
+        };
+        let renderer = match self.renderer.as_mut() {
+            Some(r) => r,
+            None => return,
+        };
+
+        let output = match renderer.surface.get_current_texture() {
+            Ok(t) => t,
+            Err(_) => return,
+        };
+        let view = output
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = renderer
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("frame"),
+            });
+
+        let vp_rect = viewport.map(|(vp, _)| vp).unwrap_or(ViewportRect {
+            x: 0.0,
+            y: 0.0,
+            width: renderer.config.width as f32,
+            height: renderer.config.height as f32,
+        });
+        renderer.draw_scene(
+            &mut encoder,
+            &view,
+            &self.scene,
+            &self.camera,
+            vp_rect,
+            &self.particles.particles,
+        );
+        if self.show_skinned
+            && let Some((mesh, skel)) = &self.skinned_demo
+        {
+            renderer.draw_skinned(&mut encoder, &view, &self.camera, vp_rect, mesh, skel);
+        }
+
+        let clipped_primitives = self
+            .egui_ctx
+            .tessellate(full_output.shapes, full_output.pixels_per_point);
+        let screen_descriptor = egui_wgpu::ScreenDescriptor {
+            size_in_pixels: [window.inner_size().width, window.inner_size().height],
+            pixels_per_point: full_output.pixels_per_point,
+        };
+        let egui_renderer = self.egui_renderer.as_mut().unwrap();
+        for (id, image_delta) in &full_output.textures_delta.set {
+            egui_renderer.update_texture(&renderer.device, &renderer.queue, *id, image_delta);
+        }
+        egui_renderer.update_buffers(
+            &renderer.device,
+            &renderer.queue,
+            &mut encoder,
+            &clipped_primitives,
+            &screen_descriptor,
+        );
+        {
+            let mut pass = encoder
+                .begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("egui pass"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Load,
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    depth_stencil_attachment: None,
+                    occlusion_query_set: None,
+                    timestamp_writes: None,
+                })
+                .forget_lifetime();
+            egui_renderer.render(&mut pass, &clipped_primitives, &screen_descriptor);
+        }
+        for id in &full_output.textures_delta.free {
+            egui_renderer.free_texture(id);
+        }
+
+        renderer.queue.submit(std::iter::once(encoder.finish()));
+
+        // Screenshot: read back the frame before present.
+        if let Some(path) = self.screenshot_path.clone()
+            && self.frames == 0
+        {
+            let mut buf = Vec::new();
+            let (w, h) = renderer.read_texture(&output.texture, &mut buf);
+            if let Some(img) = image::RgbaImage::from_raw(w, h, buf) {
+                let _ = img.save(&path);
+                println!("screenshot: {}", path.display());
+            }
+        }
+
+        output.present();
+
+        if let Some(limit) = self.smoke_frames {
+            self.frames += 1;
+            if self.frames >= limit {
+                let stats = renderer.stats;
+                println!(
+                    "smoke: {} frames, {} draws, {} triangles, {} entities, {} assets",
+                    self.frames,
+                    stats.draw_calls,
+                    stats.triangles,
+                    self.scene.entities.len(),
+                    self.scene.assets.len()
+                );
+                std::process::exit(0);
+            }
+        }
+
+        self.egui_state
+            .as_mut()
+            .unwrap()
+            .handle_platform_output(&window, full_output.platform_output);
+    }
+}

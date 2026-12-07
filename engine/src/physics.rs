@@ -85,7 +85,7 @@ impl PhysicsWorld {
 
 fn step_body(body: &mut RigidBody, dt: f32, gravity: f32, colliders: &[Collider]) {
     body.velocity.y += gravity * dt;
-    body.position = body.position + body.velocity * dt;
+    body.position += body.velocity * dt;
     body.grounded = false;
 
     // Ground plane y=0.

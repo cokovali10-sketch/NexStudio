@@ -35,7 +35,7 @@ pub fn draw(
     painter.rect_stroke(
         track_rect,
         2.0,
-        Stroke::new(1.0, Color32::from_rgb(60, 66, 78)),
+        Stroke::new(1.0_f32, Color32::from_rgb(60, 66, 78)),
     );
 
     let duration = clip.duration.max(1.0);
@@ -51,7 +51,7 @@ pub fn draw(
         let x = time_to_x(t);
         painter.line_segment(
             [Pos2::new(x, track_y), Pos2::new(x, track_y + 4.0)],
-            Stroke::new(1.0, Color32::from_gray(90)),
+            Stroke::new(1.0_f32, Color32::from_gray(90)),
         );
         if i % 2 == 0 {
             painter.text(
@@ -82,7 +82,7 @@ pub fn draw(
                 center + Vec2::new(-KEY_R, 0.0),
             ],
             color,
-            Stroke::new(1.0, Color32::WHITE),
+            Stroke::new(1.0_f32, Color32::WHITE),
         ));
 
         // Right-click to remove.
@@ -105,7 +105,7 @@ pub fn draw(
             Pos2::new(px, canvas_rect.min.y),
             Pos2::new(px, canvas_rect.max.y),
         ],
-        Stroke::new(2.0, Color32::from_rgb(255, 120, 120)),
+        Stroke::new(2.0_f32, Color32::from_rgb(255, 120, 120)),
     );
     painter.circle_filled(
         Pos2::new(px, canvas_rect.min.y + 3.0),
@@ -114,30 +114,30 @@ pub fn draw(
     );
 
     // Click to scrub.
-    if response.clicked() {
-        if let Some(p) = response.interact_pointer_pos() {
-            if canvas_rect.contains(p) {
-                state.time = x_to_time(p.x);
-                changed = true;
-            }
-        }
+    if response.clicked()
+        && let Some(p) = response.interact_pointer_pos()
+        && canvas_rect.contains(p)
+    {
+        state.time = x_to_time(p.x);
+        changed = true;
     }
 
     // Drag playhead.
-    if response.dragged() {
-        if let Some(p) = response.interact_pointer_pos() {
-            state.time = x_to_time(p.x);
-            changed = true;
-        }
+    if response.dragged()
+        && let Some(p) = response.interact_pointer_pos()
+    {
+        state.time = x_to_time(p.x);
+        changed = true;
     }
 
     // Add keyframe button (Space) — only when the timeline is focused.
     let timeline_focused = response.has_focus() || canvas_rect.contains(pointer_pos(&response));
-    if timeline_focused && ui.input(|i| i.key_pressed(egui::Key::Space)) {
-        if let Some(t) = current_transform {
-            clip.add_keyframe(state.time, t);
-            changed = true;
-        }
+    if timeline_focused
+        && ui.input(|i| i.key_pressed(egui::Key::Space))
+        && let Some(t) = current_transform
+    {
+        clip.add_keyframe(state.time, t);
+        changed = true;
     }
 
     // Animation curve preview (position.x over the clip).
@@ -171,7 +171,7 @@ pub fn draw(
             .collect();
         painter.add(egui::Shape::line(
             pts,
-            Stroke::new(1.5, Color32::from_rgb(120, 220, 140)),
+            Stroke::new(1.5_f32, Color32::from_rgb(120, 220, 140)),
         ));
     }
 

@@ -39,7 +39,7 @@ impl Vertex {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct MeshData {
     pub vertices: Vec<Vertex>,
     pub indices: Vec<u32>,
@@ -81,7 +81,7 @@ pub fn cube(half_extent: f32, color: [f32; 3]) -> MeshData {
         let uvs: [[f32; 2]; 4] = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
         for (su, sv) in [(-1.0f32, -1.0f32), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)] {
             let p = center + uu * (su * h) + vv * (sv * h);
-            let idx = vertices.len() as u32 - base as u32;
+            let idx = vertices.len() as u32 - base;
             vertices.push(Vertex::with_uv(
                 p.to_array(),
                 normal,
@@ -155,15 +155,25 @@ pub fn cone(radius: f32, height: f32, segments: u32, color: [f32; 3]) -> MeshDat
     let mut indices = Vec::new();
     let seg = segments.max(3);
     let half = height * 0.5;
-    vertices.push(Vertex::with_uv([0.0, half, 0.0], [0.0, 1.0, 0.0], color, [0.5, 1.0]));
+    vertices.push(Vertex::with_uv(
+        [0.0, half, 0.0],
+        [0.0, 1.0, 0.0],
+        color,
+        [0.5, 1.0],
+    ));
     for i in 0..=seg {
         let u = i as f32 / seg as f32;
         let a = u * std::f32::consts::TAU;
         let (s, c) = a.sin_cos();
-        vertices.push(Vertex::with_uv([radius * c, -half, radius * s], [c, 0.3, s], color, [u, 0.0]));
+        vertices.push(Vertex::with_uv(
+            [radius * c, -half, radius * s],
+            [c, 0.3, s],
+            color,
+            [u, 0.0],
+        ));
     }
     for i in 0..seg {
-        indices.extend_from_slice(&[0, i as u32 + 1, i as u32 + 2]);
+        indices.extend_from_slice(&[0, i + 1, i + 2]);
     }
     MeshData { vertices, indices }
 }
@@ -193,7 +203,7 @@ pub fn torus(major: f32, minor: f32, seg: u32, sides: u32, color: [f32; 3]) -> M
     let row = sides + 1;
     for i in 0..seg {
         for j in 0..sides {
-            let a = i as u32 * row + j as u32;
+            let a = i * row + j;
             let b = a + row;
             indices.extend_from_slice(&[a, b, a + 1, a + 1, b, b + 1]);
         }
@@ -229,7 +239,7 @@ pub fn terrain(size: f32, res: u32, height: f32, seed: u32, color: [f32; 3]) -> 
     let row = res + 1;
     for z in 0..res {
         for x in 0..res {
-            let a = z as u32 * row + x as u32;
+            let a = z * row + x;
             let b = a + row;
             indices.extend_from_slice(&[a, b, a + 1, a + 1, b, b + 1]);
         }
@@ -265,7 +275,7 @@ pub fn edge_indices(indices: &[u32]) -> Vec<u32> {
     use std::collections::HashSet;
     let mut seen = HashSet::new();
     let mut out = Vec::with_capacity(indices.len() * 2);
-    for tri in indices.chunks_exact(3) {
+    for tri in indices.as_chunks::<3>().0 {
         let (a, b, c) = (tri[0], tri[1], tri[2]);
         for (u, v) in [(a, b), (b, c), (c, a)] {
             let key = if u < v { (u, v) } else { (v, u) };

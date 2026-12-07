@@ -126,7 +126,7 @@ impl ParticleSystem {
             p.life -= dt;
             p.velocity.y += gravity * dt;
             p.velocity = p.velocity * drag_factor;
-            p.position = p.position + p.velocity * dt;
+            p.position += p.velocity * dt;
         }
         self.particles.retain(|p| p.life > 0.0);
     }
