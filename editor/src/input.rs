@@ -191,7 +191,7 @@ impl App {
             if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::L)) {
                 self.select_linked();
             }
-            if ctx.input(|i| i.key_pressed(egui::Key::A)) {
+            if ctx.input(|i| i.key_pressed(egui::Key::A) && !i.modifiers.alt) {
                 self.edit_all = !self.edit_all;
                 self.mesh_selection.clear();
                 if self.edit_all
@@ -217,6 +217,12 @@ impl App {
                         self.mesh_selection.len()
                     ),
                 );
+            }
+            if ctx.input(|i| i.modifiers.alt && i.key_pressed(egui::Key::A)) {
+                self.mesh_select_none();
+            }
+            if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::I)) {
+                self.mesh_select_invert();
             }
         }
     }

@@ -68,14 +68,16 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
   bundled `scripts/src/main.nex` generates Hero/Ball/Ground.
 - **Wireframe overlay** — `Z` toggles a depth-tested edge overlay (unique edge
   list generated from triangle indices).
-- **Mesh editing** — `EditableMesh` with extrude/inset/bevel on primitive faces;
-  inspector buttons edit the selected cube live (verts/faces count shown).
+- **Mesh editing** — `EditableMesh` with extrude/inset/bevel, merge (weld to
+  centroid), face subdivide (1→4), Catmull–Clark subdivision surface and a
+  knife plane cut; inspector buttons edit the selected cube live.
 - **Edit Mode** — `Tab` toggles vertex/edge/face editing (`1`/`2`/`3`) with
-  viewport picking, Shift multi-select, `A` select-all, `Ctrl+L` linked select,
-  selected-face extrude/inset/bevel and topology-aware delete, plus a live
-  wireframe overlay. Non-X-ray mode culls back-facing geometry; `Alt+Z` enables
-  X-ray selection. The transform gizmo targets the selected vertices with
-  median / individual / cursor pivots for move/rotate/scale, and normals are
+  viewport picking, Shift multi-select, `A`/`Alt+A`/`Ctrl+I` select
+  all/none/invert, `Ctrl+L` linked select, selected-face extrude/inset/bevel
+  and topology-aware delete, plus a live wireframe overlay. Non-X-ray mode
+  culls back-facing geometry; `Alt+Z` enables X-ray selection. The transform
+  gizmo targets the selected vertices with median / individual / cursor pivots
+  for move/rotate/scale (with optional persistent snapping), and normals are
   recomputed after each edit.
 - **Material node graph** — `View > Material graph` opens a draggable node
   canvas with 7 PBR nodes (base colour, metallic, roughness, emission, AO,
@@ -103,7 +105,9 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
   turntable (T), view presets (F1–F6), frame all (Home).
 - **Smoke mode** — `nex-editor --smoke 60 --asset assets/test_cube.gltf` renders
   a fixed number of frames, prints render stats and exits (CI-friendly).
-- **Tests** — 140 unit tests over math, meshes (incl. cone/torus/terrain), editable
+  `--edit` boots into face Edit Mode; `--subsurf` applies a Catmull–Clark level
+  so the subdivision pipeline can be captured headlessly.
+- **Tests** — 145 unit tests over math, meshes (incl. cone/torus/terrain), editable
   mesh ops, glTF import/export round-trip (incl. animations + hierarchy), scene
   serialization, PBR world state, gizmo picking, frustum planes, native
   culling/transform, animation, state machine, rigging/skinning, particles,
@@ -135,6 +139,7 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
 | `Tab` | Toggle Edit Mode |
 | `1` / `2` / `3` | Edit Mode: vertex / edge / face select |
 | `A` | Edit Mode: select all |
+| `Alt+A` / `Ctrl+I` | Edit Mode: select none / invert |
 | `Alt+Z` | Edit Mode: toggle X-ray |
 | `Ctrl+L` | Edit Mode: select linked |
 | `Home` | Frame all (camera frames whole scene) |

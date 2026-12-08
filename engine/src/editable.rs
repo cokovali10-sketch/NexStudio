@@ -7,7 +7,7 @@
 
 use crate::math::Vec3;
 use crate::mesh::{MeshData, Vertex};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// A triangle face as three vertex indices (CCW when viewed from outside).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -278,6 +278,335 @@ impl EditableMesh {
         self.faces[face_index] = inner;
         self.faces.extend_from_slice(&ring);
     }
+
+    /// Merge every vertex in `set` into their shared centroid.
+    ///
+    /// Faces that collapse to a line or point are dropped. Returns the number
+    /// of vertices removed (set size minus one), or 0 when nothing merged.
+    pub fn merge_vertices(&mut self, set: &BTreeSet<u32>) -> usize {
+        if set.len() < 2 {
+            return 0;
+        }
+        let mut centroid = Vec3::ZERO;
+        let mut count = 0.0;
+        for &vi in set {
+            if let Some(v) = self.vertices.get(vi as usize) {
+                centroid += Vec3::from_array(v.position);
+                count += 1.0;
+            }
+        }
+        if count < 2.0 {
+            return 0;
+        }
+        let centroid = centroid / count;
+        let survivor = *set.iter().next().expect("non-empty");
+        let mut remap: Vec<u32> = (0..self.vertices.len() as u32).collect();
+        for &vi in set {
+            if let Some(slot) = remap.get_mut(vi as usize) {
+                *slot = survivor;
+            }
+        }
+        if let Some(v) = self.vertices.get_mut(survivor as usize) {
+            v.position = centroid.to_array();
+        }
+        self.remap_and_clean(&remap);
+        set.len() - 1
+    }
+
+    /// Weld coincident vertices (within `eps`) and drop degenerate faces.
+    ///
+    /// Primitive cubes ship with split per-face vertices; welding first gives
+    /// a shared-topology mesh suitable for subdivision surfaces.
+    /// Returns the number of vertices removed.
+    pub fn weld_by_position(&mut self, eps: f32) -> usize {
+        let mut remap = vec![0u32; self.vertices.len()];
+        let mut kept: Vec<Vertex> = Vec::new();
+        for (i, v) in self.vertices.iter().enumerate() {
+            let p = Vec3::from_array(v.position);
+            let existing = kept
+                .iter()
+                .position(|k| Vec3::from_array(k.position).distance(p) <= eps);
+            match existing {
+                Some(j) => remap[i] = j as u32,
+                None => {
+                    remap[i] = kept.len() as u32;
+                    kept.push(*v);
+                }
+            }
+        }
+        let removed = self.vertices.len() - kept.len();
+        self.vertices = kept;
+        self.remap_and_clean(&remap);
+        removed
+    }
+
+    /// Drop faces whose vertices are not all distinct after a remap.
+    fn remap_and_clean(&mut self, remap: &[u32]) {
+        let mut faces = Vec::with_capacity(self.faces.len());
+        for face in &self.faces {
+            let v = [
+                remap[face.v[0] as usize],
+                remap[face.v[1] as usize],
+                remap[face.v[2] as usize],
+            ];
+            if v[0] != v[1] && v[1] != v[2] && v[0] != v[2] {
+                faces.push(Face { v });
+            }
+        }
+        self.faces = faces;
+        self.compact_vertices();
+    }
+
+    /// Split every selected triangle into four by inserting edge midpoints.
+    ///
+    /// Midpoints are cached per undirected edge so adjacent selected faces
+    /// share them instead of cracking. Returns the number of faces added.
+    pub fn subdivide_faces(&mut self, faces: &BTreeSet<usize>) -> usize {
+        if faces.is_empty() {
+            return 0;
+        }
+        let before = self.faces.len();
+        let mut midpoints: BTreeMap<(u32, u32), u32> = BTreeMap::new();
+        let mut new_faces: Vec<Face> = Vec::with_capacity(self.faces.len() + faces.len() * 3);
+        for (fi, face) in self.faces.iter().enumerate() {
+            if !faces.contains(&fi) {
+                new_faces.push(*face);
+                continue;
+            }
+            let mut mid = |a: u32, b: u32, verts: &mut Vec<Vertex>| -> u32 {
+                let key = if a < b { (a, b) } else { (b, a) };
+                *midpoints.entry(key).or_insert_with(|| {
+                    let pa = Vec3::from_array(verts[a as usize].position);
+                    let pb = Vec3::from_array(verts[b as usize].position);
+                    let mut v = verts[a as usize];
+                    v.position = ((pa + pb) * 0.5).to_array();
+                    verts.push(v);
+                    (verts.len() - 1) as u32
+                })
+            };
+            let [a, b, c] = face.v;
+            let ab = mid(a, b, &mut self.vertices);
+            let bc = mid(b, c, &mut self.vertices);
+            let ca = mid(c, a, &mut self.vertices);
+            new_faces.extend_from_slice(&[
+                Face { v: [a, ab, ca] },
+                Face { v: [ab, b, bc] },
+                Face { v: [ca, bc, c] },
+                Face { v: [ab, bc, ca] },
+            ]);
+        }
+        self.faces = new_faces;
+        self.faces.len() - before
+    }
+
+    /// Catmull–Clark subdivision surface, triangulated after each step.
+    ///
+    /// Vertices are welded first so primitives with split vertices share
+    /// topology; otherwise every face would smooth independently.
+    pub fn catmull_clark(&mut self, iterations: usize) {
+        if iterations == 0 {
+            return;
+        }
+        self.weld_by_position(1e-5);
+        for _ in 0..iterations {
+            self.catmull_clark_once();
+        }
+        self.recompute_normals();
+    }
+
+    fn catmull_clark_once(&mut self) {
+        let vcount = self.vertices.len();
+        let fcount = self.faces.len();
+        if vcount == 0 || fcount == 0 {
+            return;
+        }
+        let pos = |i: u32, verts: &[Vertex]| Vec3::from_array(verts[i as usize].position);
+        let face_points: Vec<Vec3> = self.faces.iter().map(|f| self.face_center(f)).collect();
+
+        // Edge topology: endpoints' midpoint and adjacent faces.
+        let mut edges: BTreeMap<(u32, u32), (Vec3, Vec<usize>)> = BTreeMap::new();
+        for (fi, face) in self.faces.iter().enumerate() {
+            for i in 0..3 {
+                let a = face.v[i];
+                let b = face.v[(i + 1) % 3];
+                let key = if a < b { (a, b) } else { (b, a) };
+                let mid = (pos(a, &self.vertices) + pos(b, &self.vertices)) * 0.5;
+                edges.entry(key).or_insert((mid, Vec::new())).1.push(fi);
+            }
+        }
+
+        let mut edge_index: BTreeMap<(u32, u32), usize> = BTreeMap::new();
+        let mut edge_points: Vec<Vec3> = Vec::with_capacity(edges.len());
+        let mut edge_mids: Vec<Vec3> = Vec::with_capacity(edges.len());
+        let mut boundary: BTreeSet<(u32, u32)> = BTreeSet::new();
+        for (key, (mid, adj)) in &edges {
+            let p = if adj.len() == 2 {
+                (*mid * 2.0 + face_points[adj[0]] + face_points[adj[1]]) / 4.0
+            } else {
+                boundary.insert(*key);
+                *mid
+            };
+            edge_index.insert(*key, edge_points.len());
+            edge_mids.push(*mid);
+            edge_points.push(p);
+        }
+
+        let mut incident_faces: Vec<Vec<usize>> = vec![Vec::new(); vcount];
+        let mut incident_edges: Vec<Vec<usize>> = vec![Vec::new(); vcount];
+        let mut boundary_mids: Vec<Vec<Vec3>> = vec![Vec::new(); vcount];
+        for (fi, face) in self.faces.iter().enumerate() {
+            for &vi in &face.v {
+                incident_faces[vi as usize].push(fi);
+            }
+        }
+        for (key, ei) in &edge_index {
+            incident_edges[key.0 as usize].push(*ei);
+            incident_edges[key.1 as usize].push(*ei);
+            if boundary.contains(key) {
+                boundary_mids[key.0 as usize].push(edge_mids[*ei]);
+                boundary_mids[key.1 as usize].push(edge_mids[*ei]);
+            }
+        }
+
+        let mut new_positions: Vec<Vec3> = Vec::with_capacity(vcount + edge_points.len() + fcount);
+        for vi in 0..vcount {
+            let p = pos(vi as u32, &self.vertices);
+            let edges_v = &incident_edges[vi];
+            let faces_v = &incident_faces[vi];
+            if !boundary_mids[vi].is_empty() {
+                // Boundary rule: keep the vertex mostly in place.
+                let mut sum = Vec3::ZERO;
+                for m in &boundary_mids[vi] {
+                    sum += *m;
+                }
+                let b = boundary_mids[vi].len() as f32;
+                new_positions.push((p * 6.0 + sum * 2.0) / (6.0 + 2.0 * b));
+                continue;
+            }
+            let n = edges_v.len() as f32;
+            if n == 0.0 {
+                new_positions.push(p);
+                continue;
+            }
+            let face_avg = if faces_v.is_empty() {
+                p
+            } else {
+                let mut sum = Vec3::ZERO;
+                for &fi in faces_v {
+                    sum += face_points[fi];
+                }
+                sum / faces_v.len() as f32
+            };
+            let edge_avg = {
+                let mut sum = Vec3::ZERO;
+                for &ei in edges_v {
+                    sum += edge_mids[ei];
+                }
+                sum / n
+            };
+            new_positions.push((face_avg + edge_avg * 2.0 + p * (n - 3.0)) / n);
+        }
+        new_positions.extend(edge_points.iter().copied());
+        new_positions.extend(face_points.iter().copied());
+
+        let mut new_faces: Vec<Face> = Vec::with_capacity(fcount * 6);
+        for (fi, face) in self.faces.iter().enumerate() {
+            let f = (vcount + edge_points.len() + fi) as u32;
+            for i in 0..3 {
+                let a = face.v[i];
+                let b = face.v[(i + 1) % 3];
+                let prev = face.v[(i + 2) % 3];
+                let key = |x: u32, y: u32| if x < y { (x, y) } else { (y, x) };
+                let e_ab = edge_index[&key(a, b)] as u32;
+                let e_prev = edge_index[&key(a, prev)] as u32;
+                // Quad (a, e_ab, f, e_prev), split into two triangles.
+                new_faces.push(Face { v: [a, e_ab, f] });
+                new_faces.push(Face { v: [a, f, e_prev] });
+            }
+        }
+
+        self.vertices = new_positions
+            .into_iter()
+            .map(|p| Vertex::new(p.to_array(), [0.0, 1.0, 0.0], [1.0; 3]))
+            .collect();
+        self.faces = new_faces;
+    }
+
+    /// Slice every face with a plane, keeping both halves (knife/bisect).
+    ///
+    /// Triangles that cross the plane are split along the intersection line and
+    /// new vertices are cached per edge so neighbouring faces stay connected.
+    /// Returns the number of vertices created.
+    pub fn cut_plane(&mut self, origin: Vec3, normal: Vec3) -> usize {
+        let normal = normal.normalize();
+        if normal.length() < 1e-6 {
+            return 0;
+        }
+        let eps = 1e-5;
+        let signed = |p: Vec3| (p - origin).dot(normal);
+        let mut edge_points: BTreeMap<(u32, u32), u32> = BTreeMap::new();
+        let mut created = 0;
+        let mut result: Vec<Face> = Vec::with_capacity(self.faces.len() * 2);
+        let faces = std::mem::take(&mut self.faces);
+        for face in faces {
+            let d = [
+                signed(Vec3::from_array(self.vertices[face.v[0] as usize].position)),
+                signed(Vec3::from_array(self.vertices[face.v[1] as usize].position)),
+                signed(Vec3::from_array(self.vertices[face.v[2] as usize].position)),
+            ];
+            let all_pos = d.iter().all(|x| *x > eps);
+            let all_neg = d.iter().all(|x| *x < -eps);
+            if all_pos || all_neg {
+                result.push(face);
+                continue;
+            }
+            let mut pos_poly: Vec<u32> = Vec::new();
+            let mut neg_poly: Vec<u32> = Vec::new();
+            for i in 0..3 {
+                let j = (i + 1) % 3;
+                let (vi, vj) = (face.v[i], face.v[j]);
+                let (di, dj) = (d[i], d[j]);
+                if di > eps {
+                    pos_poly.push(vi);
+                } else if di < -eps {
+                    neg_poly.push(vi);
+                } else {
+                    pos_poly.push(vi);
+                    neg_poly.push(vi);
+                }
+                let crosses = (di > eps && dj < -eps) || (di < -eps && dj > eps);
+                if crosses {
+                    let key = if vi < vj { (vi, vj) } else { (vj, vi) };
+                    let idx = *edge_points.entry(key).or_insert_with(|| {
+                        let t = di / (di - dj);
+                        let pa = Vec3::from_array(self.vertices[vi as usize].position);
+                        let pb = Vec3::from_array(self.vertices[vj as usize].position);
+                        let mut v = self.vertices[vi as usize];
+                        v.position = pa.lerp(pb, t).to_array();
+                        self.vertices.push(v);
+                        created += 1;
+                        (self.vertices.len() - 1) as u32
+                    });
+                    pos_poly.push(idx);
+                    neg_poly.push(idx);
+                }
+            }
+            for poly in [pos_poly, neg_poly] {
+                if poly.len() < 3 {
+                    continue;
+                }
+                for k in 1..poly.len() - 1 {
+                    let (a, b, c) = (poly[0], poly[k], poly[k + 1]);
+                    if a != b && b != c && a != c {
+                        result.push(Face { v: [a, b, c] });
+                    }
+                }
+            }
+        }
+        self.faces = result;
+        self.recompute_normals();
+        created
+    }
 }
 
 #[cfg(test)]
@@ -411,5 +740,107 @@ mod tests {
                 .iter()
                 .all(|i| (*i as usize) < data.vertices.len())
         );
+    }
+
+    #[test]
+    fn weld_by_position_merges_split_cube_vertices() {
+        let mut m = EditableMesh::cube();
+        let removed = m.weld_by_position(1e-5);
+        assert_eq!(removed, 16);
+        assert_eq!(m.vertices.len(), 8);
+        assert_eq!(m.faces.len(), 12);
+        assert!(
+            m.faces
+                .iter()
+                .all(|f| f.v[0] != f.v[1] && f.v[1] != f.v[2] && f.v[0] != f.v[2])
+        );
+    }
+
+    #[test]
+    fn merge_vertices_collapses_to_centroid() {
+        let mut m = EditableMesh::cube();
+        m.weld_by_position(1e-5);
+        let before_v = m.vertices.len();
+        let before_f = m.faces.len();
+        let a = m.vertices[0].position;
+        let b = m.vertices[1].position;
+        let expected = [
+            (a[0] + b[0]) * 0.5,
+            (a[1] + b[1]) * 0.5,
+            (a[2] + b[2]) * 0.5,
+        ];
+        let removed = m.merge_vertices(&BTreeSet::from([0, 1]));
+        assert_eq!(removed, 1);
+        assert_eq!(m.vertices.len(), before_v - 1);
+        assert!(m.faces.len() <= before_f);
+        assert!(
+            m.vertices
+                .iter()
+                .any(|v| Vec3::from_array(v.position).distance(Vec3::from_array(expected)) < 1e-5),
+            "merged vertex should sit at the centroid"
+        );
+        let data = m.to_mesh_data();
+        assert!(
+            data.indices
+                .iter()
+                .all(|i| (*i as usize) < data.vertices.len())
+        );
+    }
+
+    #[test]
+    fn subdivide_faces_splits_into_four() {
+        let mut m = EditableMesh::cube();
+        let before_faces = m.faces.len();
+        let before_verts = m.vertices.len();
+        let added = m.subdivide_faces(&BTreeSet::from([0]));
+        assert_eq!(added, 3);
+        assert_eq!(m.faces.len(), before_faces + 3);
+        assert_eq!(m.vertices.len(), before_verts + 3);
+        let data = m.to_mesh_data();
+        assert!(
+            data.indices
+                .iter()
+                .all(|i| (*i as usize) < data.vertices.len())
+        );
+    }
+
+    #[test]
+    fn catmull_clark_smooths_welded_cube() {
+        let mut m = EditableMesh::cube();
+        m.catmull_clark(1);
+        // Closed cube after welding: V=8, E=18, F=12.
+        assert_eq!(m.vertices.len(), 8 + 18 + 12);
+        assert_eq!(m.faces.len(), 12 * 6);
+        for v in &m.vertices {
+            let p = Vec3::from_array(v.position);
+            assert!(p.length() > 0.1 && p.length() < 1.0, "bad vertex {p:?}");
+            for c in [p.x, p.y, p.z] {
+                assert!(c.abs() <= 0.5 + 1e-4, "subdivision should not inflate");
+            }
+        }
+    }
+
+    #[test]
+    fn cut_plane_bisects_cube_without_straddling_faces() {
+        let mut m = EditableMesh::cube();
+        m.weld_by_position(1e-5);
+        let before_faces = m.faces.len();
+        let created = m.cut_plane(Vec3::ZERO, Vec3::Y);
+        assert!(created > 0, "cutting through the middle must add vertices");
+        assert!(m.faces.len() > before_faces);
+        assert!(
+            m.vertices.iter().any(|v| v.position[1].abs() < 1e-4),
+            "cut should create on-plane vertices"
+        );
+        for face in &m.faces {
+            let d: Vec<f32> = face
+                .v
+                .iter()
+                .map(|vi| m.vertices[*vi as usize].position[1])
+                .collect();
+            let has_pos = d.iter().any(|x| *x > 1e-4);
+            let has_neg = d.iter().any(|x| *x < -1e-4);
+            assert!(!(has_pos && has_neg), "face still straddles the cut plane");
+        }
     }
 }

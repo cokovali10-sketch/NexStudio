@@ -189,6 +189,10 @@ pub(crate) struct App {
     pub(crate) smoke_instances: Option<u32>,
     pub(crate) screenshot_path: Option<PathBuf>,
     pub(crate) snap_size: f32,
+    /// Keep gizmo snapping enabled without holding Ctrl.
+    pub(crate) snap_enabled: bool,
+    /// Axis (0=X, 1=Y, 2=Z) used by the knife plane cut.
+    pub(crate) knife_axis: usize,
     pub(crate) debug_view: u32,
     pub(crate) console_filter: u32,
     pub(crate) grid_step: i32,
@@ -282,6 +286,8 @@ impl App {
             smoke_instances: arg_value("--instances").and_then(|v| v.parse().ok()),
             screenshot_path: arg_value("--screenshot").map(PathBuf::from),
             snap_size: 0.25,
+            snap_enabled: false,
+            knife_axis: 1,
             debug_view: 0,
             console_filter: 0,
             grid_step: 20,
@@ -300,6 +306,16 @@ impl App {
             app.select_mode = SelectMode::Face;
             app.ensure_edit_mesh();
             app.mesh_selection.insert(0);
+        }
+        // Smoke helper: apply one subdivision level to the cube so the demo
+        // screenshot exercises the Catmull–Clark pipeline end to end.
+        if std::env::args().any(|a| a == "--subsurf") {
+            if let Some(i) = app.scene.entities.iter().position(|e| e.name == "Cube") {
+                app.scene.selected = Some(i);
+            }
+            app.edit_mode = true;
+            app.ensure_edit_mesh();
+            app.apply_mesh_op(edit_mode::MeshOp::SubdivideSurface);
         }
         app.log(Level::Info, "Nex Studio 0.1.0 — Phase 1 (editor shell)");
         app.nex_version = nex_scripting::nex_version();

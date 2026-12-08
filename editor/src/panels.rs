@@ -502,6 +502,43 @@ impl App {
                             }
                         });
                         ui.horizontal(|ui| {
+                            if ui.button("Merge").clicked() {
+                                self.apply_mesh_op(MeshOp::Merge);
+                            }
+                            if ui
+                                .button("Subdivide")
+                                .on_hover_text("Split the selected faces into four")
+                                .clicked()
+                            {
+                                self.apply_mesh_op(MeshOp::Subdivide);
+                            }
+                            if ui
+                                .button("Subsurf")
+                                .on_hover_text("One Catmull–Clark level over the whole mesh")
+                                .clicked()
+                            {
+                                self.apply_mesh_op(MeshOp::SubdivideSurface);
+                            }
+                            ui.label("Knife");
+                            for (axis, label) in [(0usize, "X"), (1, "Y"), (2, "Z")] {
+                                if ui
+                                    .selectable_label(self.knife_axis == axis, label)
+                                    .clicked()
+                                {
+                                    self.knife_axis = axis;
+                                }
+                            }
+                            if ui
+                                .button("Cut")
+                                .on_hover_text(
+                                    "Slice at the selection pivot (or 3D cursor) along the axis",
+                                )
+                                .clicked()
+                            {
+                                self.apply_mesh_op(MeshOp::Knife);
+                            }
+                        });
+                        ui.horizontal(|ui| {
                             ui.checkbox(&mut self.xray, "X-ray")
                                 .on_hover_text("Select and draw through the mesh (Alt+Z)");
                             ui.separator();
@@ -516,6 +553,15 @@ impl App {
                                     self.pivot_mode = mode;
                                 }
                             }
+                        });
+                        ui.horizontal(|ui| {
+                            ui.checkbox(&mut self.snap_enabled, "Snap")
+                                .on_hover_text("Always snap gizmo drags (Ctrl also works)");
+                            ui.add(
+                                egui::DragValue::new(&mut self.snap_size)
+                                    .speed(0.01)
+                                    .range(0.01..=10.0),
+                            );
                         });
                         if self.pivot_mode == PivotMode::Cursor {
                             ui.horizontal(|ui| {
@@ -535,15 +581,30 @@ impl App {
                                 }
                             });
                         }
-                        if ui
-                            .button("Select linked")
-                            .on_hover_text(
-                                "Expand the selection to the connected component (Ctrl+L)",
-                            )
-                            .clicked()
-                        {
-                            self.select_linked();
-                        }
+                        ui.horizontal(|ui| {
+                            if ui.button("All").clicked() {
+                                self.mesh_select_all();
+                            }
+                            if ui.button("None").clicked() {
+                                self.mesh_select_none();
+                            }
+                            if ui
+                                .button("Invert")
+                                .on_hover_text("Invert the selection (Ctrl+I)")
+                                .clicked()
+                            {
+                                self.mesh_select_invert();
+                            }
+                            if ui
+                                .button("Select linked")
+                                .on_hover_text(
+                                    "Expand the selection to the connected component (Ctrl+L)",
+                                )
+                                .clicked()
+                            {
+                                self.select_linked();
+                            }
+                        });
                         if let Some(em) = self.scene.edit_meshes.get(&index) {
                             ui.label(
                                 RichText::new(format!(
@@ -1985,7 +2046,11 @@ impl App {
                         && let Some(p) = pointer
                     {
                         let ctrl = ctx.input(|i| i.modifiers.command);
-                        let snap = if ctrl { Some(self.snap_size) } else { None };
+                        let snap = if ctrl || self.snap_enabled {
+                            Some(self.snap_size)
+                        } else {
+                            None
+                        };
                         self.apply_mesh_drag(&md, p, snap);
                     }
                     if response.drag_stopped_by(egui::PointerButton::Primary) {
@@ -1997,7 +2062,11 @@ impl App {
                         && let Some(p) = pointer
                             && let Some(entity) = self.scene.selected_entity_mut() {
                                 let ctrl = ctx.input(|i| i.modifiers.command);
-                                let snap = if ctrl { Some(self.snap_size) } else { None };
+                                let snap = if ctrl || self.snap_enabled {
+                                    Some(self.snap_size)
+                                } else {
+                                    None
+                                };
                                 drag.apply_with_snap(p, &mut entity.transform, snap);
                             }
                     if response.drag_stopped_by(egui::PointerButton::Primary) {

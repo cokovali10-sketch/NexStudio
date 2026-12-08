@@ -15,6 +15,88 @@ pub(crate) enum MeshOp {
     Extrude,
     Inset,
     Bevel,
+    Merge,
+    Subdivide,
+    SubdivideSurface,
+    Knife,
+}
+
+/// Unique vertex indices touched by a selection in `mode`.
+pub(crate) fn selection_vertices(
+    em: &nex_engine::EditableMesh,
+    mode: SelectMode,
+    selection: &BTreeSet<usize>,
+) -> BTreeSet<u32> {
+    let mut set = BTreeSet::new();
+    match mode {
+        SelectMode::Vertex => set.extend(selection.iter().map(|i| *i as u32)),
+        SelectMode::Edge => {
+            let edges = App::edit_edges(em);
+            for ei in selection {
+                if let Some(&(a, b)) = edges.get(*ei) {
+                    set.insert(a);
+                    set.insert(b);
+                }
+            }
+        }
+        SelectMode::Face => {
+            for fi in selection {
+                if let Some(face) = em.faces.get(*fi) {
+                    set.extend(face.v);
+                }
+            }
+        }
+    }
+    set
+}
+
+/// Faces touched by a selection in `mode`. Face mode uses the indices
+/// directly; vertex/edge modes resolve to every face containing the selected
+/// element.
+pub(crate) fn selection_faces(
+    em: &nex_engine::EditableMesh,
+    mode: SelectMode,
+    selection: &BTreeSet<usize>,
+) -> BTreeSet<usize> {
+    match mode {
+        SelectMode::Face => selection
+            .iter()
+            .copied()
+            .filter(|fi| *fi < em.faces.len())
+            .collect(),
+        SelectMode::Vertex => {
+            let verts: BTreeSet<u32> = selection.iter().map(|i| *i as u32).collect();
+            em.faces
+                .iter()
+                .enumerate()
+                .filter(|(_, f)| f.v.iter().any(|v| verts.contains(v)))
+                .map(|(i, _)| i)
+                .collect()
+        }
+        SelectMode::Edge => {
+            let edges = App::edit_edges(em);
+            let mut out = BTreeSet::new();
+            for ei in selection {
+                if let Some(&(a, b)) = edges.get(*ei) {
+                    for (fi, face) in em.faces.iter().enumerate() {
+                        if face.v.contains(&a) && face.v.contains(&b) {
+                            out.insert(fi);
+                        }
+                    }
+                }
+            }
+            out
+        }
+    }
+}
+
+/// Number of selectable elements in `mode`.
+pub(crate) fn element_count(em: &nex_engine::EditableMesh, mode: SelectMode) -> usize {
+    match mode {
+        SelectMode::Vertex => em.vertices.len(),
+        SelectMode::Edge => App::edit_edges(em).len(),
+        SelectMode::Face => em.faces.len(),
+    }
 }
 
 /// In-progress gizmo drag on Edit Mode elements. All positions are captured at
@@ -152,27 +234,7 @@ impl App {
 
     /// Unique vertex indices touched by the current element selection.
     pub(crate) fn selected_vertices(&self, em: &nex_engine::EditableMesh) -> BTreeSet<u32> {
-        let mut set = BTreeSet::new();
-        match self.select_mode {
-            SelectMode::Vertex => set.extend(self.mesh_selection.iter().map(|i| *i as u32)),
-            SelectMode::Edge => {
-                let edges = Self::edit_edges(em);
-                for ei in &self.mesh_selection {
-                    if let Some(&(a, b)) = edges.get(*ei) {
-                        set.insert(a);
-                        set.insert(b);
-                    }
-                }
-            }
-            SelectMode::Face => {
-                for fi in &self.mesh_selection {
-                    if let Some(face) = em.faces.get(*fi) {
-                        set.extend(face.v);
-                    }
-                }
-            }
-        }
-        set
+        selection_vertices(em, self.select_mode, &self.mesh_selection)
     }
 
     /// Local-space median of the selected elements, if any.
@@ -525,29 +587,111 @@ impl App {
         let Some(index) = self.scene.selected else {
             return;
         };
-        let mut faces: Vec<usize> = self.mesh_selection.iter().copied().collect();
-        faces.sort_unstable();
-        if faces.is_empty() {
-            self.log(
-                Level::Warn,
-                "Select one or more faces first (press 3 for Face mode)",
-            );
-            return;
-        }
+        let mode = self.select_mode;
+        let selection = self.mesh_selection.clone();
+        let knife_axis = self.knife_axis.min(2);
+        let cursor_world = self
+            .mesh_selection_pivot_world()
+            .unwrap_or(self.pivot_cursor);
+        let world = self.scene.world_transform(index).matrix();
+        let inv = mat_inverse(world);
         let Some(em) = self.scene.edit_meshes.get_mut(&index) else {
             return;
         };
-        // Work from the highest index down: extrude/inset/bevel replace the
-        // face in place and append new geometry, so lower indices stay valid.
-        for &fi in faces.iter().rev() {
-            match op {
-                MeshOp::Extrude => em.extrude_face(fi, 0.25),
-                MeshOp::Inset => em.inset_face(fi, 0.25),
-                MeshOp::Bevel => em.bevel_face(fi, 0.04),
-            }
+        let faces = selection_faces(em, mode, &selection);
+        if faces.is_empty() && !matches!(op, MeshOp::SubdivideSurface) {
+            self.log(
+                Level::Warn,
+                "Select mesh elements first (1/2/3 switch vertex/edge/face)",
+            );
+            return;
         }
+        let before = (em.vertices.len(), em.faces.len());
+        let message = match op {
+            MeshOp::Extrude | MeshOp::Inset | MeshOp::Bevel => {
+                // Work from the highest index down: each op replaces the face
+                // in place and appends new geometry, so lower indices stay valid.
+                for &fi in faces.iter().rev() {
+                    match op {
+                        MeshOp::Extrude => em.extrude_face(fi, 0.25),
+                        MeshOp::Inset => em.inset_face(fi, 0.25),
+                        _ => em.bevel_face(fi, 0.04),
+                    }
+                }
+                format!("{op:?}: {} face(s)", faces.len())
+            }
+            MeshOp::Merge => {
+                let verts = selection_vertices(em, mode, &selection);
+                let removed = em.merge_vertices(&verts);
+                format!("Merge: welded {removed} vertex(es)")
+            }
+            MeshOp::Subdivide => {
+                let added = em.subdivide_faces(&faces);
+                format!("Subdivide: +{added} face(s)")
+            }
+            MeshOp::SubdivideSurface => {
+                em.catmull_clark(1);
+                "Subdivision surface: 1 Catmull–Clark level".to_string()
+            }
+            MeshOp::Knife => {
+                // Convert the world-space cursor and axis into object space.
+                let origin = to_vec3(mat_transform_point(inv, cursor_world));
+                let normal = mat_transform_dir(inv, gizmo::AXES[knife_axis]).normalize();
+                let created = em.cut_plane(origin, normal);
+                format!("Knife: plane cut, +{created} vertex(es)")
+            }
+        };
+        em.recompute_normals();
+        let after = (em.vertices.len(), em.faces.len());
         self.invalidate_edit_mesh(index);
-        self.log(Level::Info, format!("{:?}: {} face(s)", op, faces.len()));
+        self.log(
+            Level::Info,
+            format!(
+                "{message} · verts {}→{} · faces {}→{}",
+                before.0, after.0, before.1, after.1
+            ),
+        );
+    }
+
+    /// Deselect every mesh element.
+    pub(crate) fn mesh_select_none(&mut self) {
+        self.mesh_selection.clear();
+        self.edit_all = false;
+        self.log(Level::Info, "Select none");
+    }
+
+    /// Select every mesh element in the current mode.
+    pub(crate) fn mesh_select_all(&mut self) {
+        let Some(index) = self.ensure_edit_mesh() else {
+            return;
+        };
+        let mode = self.select_mode;
+        let Some(em) = self.scene.edit_meshes.get(&index) else {
+            return;
+        };
+        let count = element_count(em, mode);
+        self.mesh_selection = (0..count).collect();
+        self.edit_all = true;
+        self.log(Level::Info, format!("Select all: {count} element(s)"));
+    }
+
+    /// Invert the current mesh element selection.
+    pub(crate) fn mesh_select_invert(&mut self) {
+        let Some(index) = self.ensure_edit_mesh() else {
+            return;
+        };
+        let mode = self.select_mode;
+        let Some(em) = self.scene.edit_meshes.get(&index) else {
+            return;
+        };
+        let count = element_count(em, mode);
+        let previous = std::mem::take(&mut self.mesh_selection);
+        self.mesh_selection = (0..count).filter(|i| !previous.contains(i)).collect();
+        let selected = self.mesh_selection.len();
+        self.log(
+            Level::Info,
+            format!("Invert selection: {selected} of {count} selected"),
+        );
     }
 
     pub(crate) fn invalidate_edit_mesh(&mut self, index: usize) {
