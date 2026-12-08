@@ -76,7 +76,7 @@ NexStudio/
 
 ## Testing
 
-- 135 unit tests across engine and scripting.
+- 140 unit tests across engine and scripting.
 - Crash-safe project writes (`.tmp` + `.bak`) guard against corruption on save.
 - Headless smoke mode: `nex-editor --smoke N [--asset file.gltf]` renders N
   frames and prints stats (CI-friendly, no window).

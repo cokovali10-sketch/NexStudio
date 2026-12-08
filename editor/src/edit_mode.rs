@@ -7,8 +7,8 @@ use super::*;
 use crate::gizmo;
 use egui::{Color32, Painter, Pos2, Rect, Stroke};
 use nex_engine::ViewportRect;
-use nex_engine::math::{Mat4, Vec3, mat_inverse, mat_transform_point};
-use std::collections::BTreeSet;
+use nex_engine::math::{Mat4, Vec3, mat_inverse, mat_transform_dir, mat_transform_point};
+use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MeshOp {
@@ -22,10 +22,99 @@ pub(crate) enum MeshOp {
 #[derive(Clone, Debug)]
 pub(crate) struct MeshDrag {
     pub(crate) drag: gizmo::DragState,
-    /// World-space median of the selected vertices at drag start.
-    pivot_world: Vec3,
-    /// Selected vertices with their local positions at drag start.
-    start: Vec<(u32, Vec3)>,
+    /// Selected vertices with their local start position and world pivot.
+    start: Vec<(u32, Vec3, Vec3)>,
+}
+
+fn to_vec3(v: [f32; 4]) -> Vec3 {
+    Vec3::new(v[0], v[1], v[2])
+}
+
+/// True when a world-space face normal points away from the eye.
+pub(crate) fn face_faces_away(normal_world: Vec3, center_world: Vec3, eye: Vec3) -> bool {
+    normal_world.dot(eye - center_world) <= 0.0
+}
+
+/// Vertices belonging only to triangles that face away from the eye.
+///
+/// Used for solid (non-X-ray) selection and overlay: back-facing geometry is
+/// treated as occluded, so it cannot be picked and is not drawn.
+pub(crate) fn hidden_vertices(
+    em: &nex_engine::EditableMesh,
+    world: Mat4,
+    eye: Vec3,
+) -> BTreeSet<u32> {
+    let mut front = BTreeSet::new();
+    for face in &em.faces {
+        let n = mat_transform_dir(world, em.face_normal(face)).normalize();
+        let center = to_vec3(mat_transform_point(world, em.face_center(face)));
+        if !face_faces_away(n, center, eye) {
+            front.extend(face.v);
+        }
+    }
+    let mut hidden = BTreeSet::new();
+    for face in &em.faces {
+        for v in face.v {
+            if !front.contains(&v) {
+                hidden.insert(v);
+            }
+        }
+    }
+    hidden
+}
+
+/// Flood-fill the connected vertex component containing `seed`.
+pub(crate) fn linked_vertices(
+    em: &nex_engine::EditableMesh,
+    seed: &BTreeSet<u32>,
+) -> BTreeSet<u32> {
+    let mut adj: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
+    for face in &em.faces {
+        for i in 0..3 {
+            let a = face.v[i];
+            let b = face.v[(i + 1) % 3];
+            adj.entry(a).or_default().insert(b);
+            adj.entry(b).or_default().insert(a);
+        }
+    }
+    let mut out = BTreeSet::new();
+    let mut stack: Vec<u32> = seed.iter().copied().collect();
+    while let Some(v) = stack.pop() {
+        if out.insert(v)
+            && let Some(neighbours) = adj.get(&v)
+        {
+            stack.extend(neighbours.iter().copied());
+        }
+    }
+    out
+}
+
+/// Flood-fill the connected face component containing `seed` (connected by
+/// shared vertices).
+pub(crate) fn linked_faces(
+    em: &nex_engine::EditableMesh,
+    seed: &BTreeSet<usize>,
+) -> BTreeSet<usize> {
+    let mut by_vertex: BTreeMap<u32, Vec<usize>> = BTreeMap::new();
+    for (fi, face) in em.faces.iter().enumerate() {
+        for v in face.v {
+            by_vertex.entry(v).or_default().push(fi);
+        }
+    }
+    let mut out = BTreeSet::new();
+    let mut stack: Vec<usize> = seed.iter().copied().collect();
+    while let Some(fi) = stack.pop() {
+        if out.insert(fi)
+            && let Some(face) = em.faces.get(fi)
+        {
+            for v in face.v {
+                if let Some(list) = by_vertex.get(&v) {
+                    stack.extend(list.iter().copied());
+                }
+            }
+        }
+    }
+    out
 }
 
 impl App {
@@ -105,13 +194,125 @@ impl App {
         Some(sum / count)
     }
 
-    /// World-space position of the selection median (gizmo origin).
+    /// World-space position of the selection pivot (gizmo origin).
     pub(crate) fn mesh_selection_pivot_world(&self) -> Option<Vec3> {
+        if self.pivot_mode == PivotMode::Cursor {
+            return Some(self.pivot_cursor);
+        }
         let index = self.scene.selected?;
         let local = self.mesh_selection_pivot_local()?;
         let world = self.scene.world_transform(index).matrix();
         let w = mat_transform_point(world, local);
         Some(Vec3::new(w[0], w[1], w[2]))
+    }
+
+    /// World-space pivot for every selected vertex, honoring `PivotMode`.
+    ///
+    /// Median and cursor use one shared pivot; individual pivots around each
+    /// element's own center (vertex position, edge midpoint or face centroid).
+    fn vertex_pivots_world(&self, index: usize, em: &nex_engine::EditableMesh) -> Vec<(u32, Vec3)> {
+        let world = self.scene.world_transform(index).matrix();
+        let to_world = |local: Vec3| to_vec3(mat_transform_point(world, local));
+        let selected = self.selected_vertices(em);
+        match self.pivot_mode {
+            PivotMode::Cursor => selected
+                .into_iter()
+                .map(|v| (v, self.pivot_cursor))
+                .collect(),
+            PivotMode::Median => {
+                let Some(local) = self.mesh_selection_pivot_local() else {
+                    return Vec::new();
+                };
+                let pivot = to_world(local);
+                selected.into_iter().map(|v| (v, pivot)).collect()
+            }
+            PivotMode::Individual => {
+                let mut pivots: BTreeMap<u32, Vec3> = BTreeMap::new();
+                match self.select_mode {
+                    SelectMode::Vertex => {
+                        for v in selected {
+                            if let Some(vert) = em.vertices.get(v as usize) {
+                                pivots.insert(v, to_world(Vec3::from_array(vert.position)));
+                            }
+                        }
+                    }
+                    SelectMode::Edge => {
+                        let edges = Self::edit_edges(em);
+                        for ei in &self.mesh_selection {
+                            if let Some(&(a, b)) = edges.get(*ei)
+                                && let (Some(va), Some(vb)) =
+                                    (em.vertices.get(a as usize), em.vertices.get(b as usize))
+                            {
+                                let pa = Vec3::from_array(va.position);
+                                let pb = Vec3::from_array(vb.position);
+                                let p = to_world((pa + pb) * 0.5);
+                                pivots.entry(a).or_insert(p);
+                                pivots.entry(b).or_insert(p);
+                            }
+                        }
+                    }
+                    SelectMode::Face => {
+                        for fi in &self.mesh_selection {
+                            if let Some(face) = em.faces.get(*fi) {
+                                let p = to_world(em.face_center(face));
+                                for v in face.v {
+                                    pivots.entry(v).or_insert(p);
+                                }
+                            }
+                        }
+                    }
+                }
+                pivots.into_iter().collect()
+            }
+        }
+    }
+
+    /// Select the whole connected component(s) touching the current selection.
+    pub(crate) fn select_linked(&mut self) {
+        let Some(index) = self.ensure_edit_mesh() else {
+            return;
+        };
+        if self.mesh_selection.is_empty() {
+            self.log(
+                Level::Warn,
+                "Select something first, then link the selection",
+            );
+            return;
+        }
+        let Some(em) = self.scene.edit_meshes.get(&index).cloned() else {
+            return;
+        };
+        let seed = self.mesh_selection.clone();
+        let linked: BTreeSet<usize> = match self.select_mode {
+            SelectMode::Vertex => {
+                let verts: BTreeSet<u32> = seed.iter().map(|i| *i as u32).collect();
+                linked_vertices(&em, &verts)
+                    .into_iter()
+                    .map(|v| v as usize)
+                    .collect()
+            }
+            SelectMode::Face => linked_faces(&em, &seed),
+            SelectMode::Edge => {
+                let edges = Self::edit_edges(&em);
+                let mut seed_v = BTreeSet::new();
+                for ei in &seed {
+                    if let Some(&(a, b)) = edges.get(*ei) {
+                        seed_v.insert(a);
+                        seed_v.insert(b);
+                    }
+                }
+                let verts = linked_vertices(&em, &seed_v);
+                edges
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, (a, b))| verts.contains(a) && verts.contains(b))
+                    .map(|(i, _)| i)
+                    .collect()
+            }
+        };
+        let count = linked.len();
+        self.mesh_selection = linked;
+        self.log(Level::Info, format!("Linked select: {count} element(s)"));
     }
 
     /// Start dragging the element selection with the gizmo.
@@ -135,20 +336,14 @@ impl App {
             pivot_world,
             nex_engine::Transform::default(),
         )?;
-        let start = self
-            .selected_vertices(em)
-            .into_iter()
-            .filter_map(|vi| {
-                em.vertices
-                    .get(vi as usize)
-                    .map(|v| (vi, Vec3::from_array(v.position)))
-            })
-            .collect();
-        Some(MeshDrag {
-            drag,
-            pivot_world,
-            start,
-        })
+        let pivots = self.vertex_pivots_world(index, em);
+        let mut start = Vec::with_capacity(pivots.len());
+        for (vi, pivot) in pivots {
+            if let Some(v) = em.vertices.get(vi as usize) {
+                start.push((vi, Vec3::from_array(v.position), pivot));
+            }
+        }
+        Some(MeshDrag { drag, start })
     }
 
     /// Apply a drag to the selected vertices, reading back from the captured
@@ -163,13 +358,13 @@ impl App {
         let Some(em) = self.scene.edit_meshes.get_mut(&index) else {
             return;
         };
-        for &(vi, p0) in &md.start {
+        for &(vi, p0, pivot) in &md.start {
             let p1 = transform_vertex(
                 md.drag.mode,
                 md.drag.axis,
                 delta,
                 snap,
-                md.pivot_world,
+                pivot,
                 world,
                 inv,
                 p0,
@@ -214,6 +409,11 @@ impl App {
         let Some(em) = self.scene.edit_meshes.get(&index) else {
             return;
         };
+        let hidden = if self.xray {
+            BTreeSet::new()
+        } else {
+            hidden_vertices(em, world, self.camera.position())
+        };
 
         let mut best: Option<(usize, f32, f32)> = None; // (index, screen dist, depth)
         let mut consider = |idx: usize, local: Vec3, radius: f32| {
@@ -235,12 +435,18 @@ impl App {
         match self.select_mode {
             SelectMode::Vertex => {
                 for (i, v) in em.vertices.iter().enumerate() {
+                    if !self.xray && hidden.contains(&(i as u32)) {
+                        continue;
+                    }
                     consider(i, Vec3::from_array(v.position), 11.0);
                 }
             }
             SelectMode::Edge => {
                 let edges = Self::edit_edges(em);
                 for (i, (a, b)) in edges.iter().enumerate() {
+                    if !self.xray && hidden.contains(a) && hidden.contains(b) {
+                        continue;
+                    }
                     let pa = Vec3::from_array(em.vertices[*a as usize].position);
                     let pb = Vec3::from_array(em.vertices[*b as usize].position);
                     consider(i, (pa + pb) * 0.5, 10.0);
@@ -248,6 +454,13 @@ impl App {
             }
             SelectMode::Face => {
                 for (i, face) in em.faces.iter().enumerate() {
+                    if !self.xray {
+                        let n = mat_transform_dir(world, em.face_normal(face)).normalize();
+                        let center = to_vec3(mat_transform_point(world, em.face_center(face)));
+                        if face_faces_away(n, center, self.camera.position()) {
+                            continue;
+                        }
+                    }
                     consider(i, em.face_center(face), 22.0);
                 }
             }
@@ -361,26 +574,39 @@ impl App {
         };
         let aspect = viewport.aspect();
         let world = self.scene.world_transform(index).matrix();
+        let eye = self.camera.position();
+        let project_world = |w: Vec3| -> Option<Pos2> {
+            self.camera.project(w, aspect).map(|p| {
+                Pos2::new(
+                    screen.min.x + p.x * screen.width(),
+                    screen.min.y + p.y * screen.height(),
+                )
+            })
+        };
         let project = |local: Vec3| -> Option<Pos2> {
-            let w = mat_transform_point(world, local);
-            self.camera
-                .project(Vec3::new(w[0], w[1], w[2]), aspect)
-                .map(|p| {
-                    Pos2::new(
-                        screen.min.x + p.x * screen.width(),
-                        screen.min.y + p.y * screen.height(),
-                    )
-                })
+            project_world(to_vec3(mat_transform_point(world, local)))
+        };
+        let hidden = if self.xray {
+            BTreeSet::new()
+        } else {
+            hidden_vertices(em, world, eye)
         };
 
         let edges = Self::edit_edges(em);
+        let edge_alpha = if self.xray { 110 } else { 70 };
         for (a, b) in &edges {
+            if !self.xray && hidden.contains(a) && hidden.contains(b) {
+                continue;
+            }
             let pa = Vec3::from_array(em.vertices[*a as usize].position);
             let pb = Vec3::from_array(em.vertices[*b as usize].position);
             if let (Some(pa), Some(pb)) = (project(pa), project(pb)) {
                 painter.line_segment(
                     [pa, pb],
-                    Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(130, 180, 255, 70)),
+                    Stroke::new(
+                        1.0_f32,
+                        Color32::from_rgba_unmultiplied(130, 180, 255, edge_alpha),
+                    ),
                 );
             }
         }
@@ -388,8 +614,11 @@ impl App {
         match self.select_mode {
             SelectMode::Vertex => {
                 for (i, v) in em.vertices.iter().enumerate() {
+                    let selected = self.mesh_selection.contains(&i);
+                    if !self.xray && !selected && hidden.contains(&(i as u32)) {
+                        continue;
+                    }
                     if let Some(p) = project(Vec3::from_array(v.position)) {
-                        let selected = self.mesh_selection.contains(&i);
                         painter.circle_filled(
                             p,
                             if selected { 5.0 } else { 2.5 },
@@ -437,6 +666,22 @@ impl App {
                     }
                 }
             }
+        }
+
+        // 3D cursor marker when it drives the pivot.
+        if self.pivot_mode == PivotMode::Cursor
+            && let Some(p) = project_world(self.pivot_cursor)
+        {
+            let stroke = Stroke::new(1.5_f32, Color32::from_rgb(255, 140, 70));
+            painter.line_segment(
+                [Pos2::new(p.x - 9.0, p.y), Pos2::new(p.x + 9.0, p.y)],
+                stroke,
+            );
+            painter.line_segment(
+                [Pos2::new(p.x, p.y - 9.0), Pos2::new(p.x, p.y + 9.0)],
+                stroke,
+            );
+            painter.circle_stroke(p, 4.0, stroke);
         }
     }
 }
@@ -606,5 +851,62 @@ mod tests {
         );
         assert!((p1.x - 4.0).abs() < 1e-5);
         assert!((p1.y - 1.0).abs() < 1e-5);
+    }
+
+    fn quad_patch() -> nex_engine::EditableMesh {
+        let v = |p: [f32; 3]| nex_engine::mesh::Vertex::new(p, [0.0, 1.0, 0.0], [1.0; 3]);
+        nex_engine::EditableMesh {
+            vertices: vec![
+                v([0.0, 0.0, 0.0]),
+                v([1.0, 0.0, 0.0]),
+                v([1.0, 1.0, 0.0]),
+                v([0.0, 1.0, 0.0]),
+            ],
+            faces: vec![
+                nex_engine::editable::Face { v: [0, 1, 2] },
+                nex_engine::editable::Face { v: [0, 2, 3] },
+            ],
+        }
+    }
+
+    #[test]
+    fn face_faces_away_depends_on_eye_side() {
+        let normal = Vec3::Z;
+        let center = Vec3::ZERO;
+        assert!(!face_faces_away(normal, center, Vec3::new(0.0, 0.0, 5.0)));
+        assert!(face_faces_away(normal, center, Vec3::new(0.0, 0.0, -5.0)));
+    }
+
+    #[test]
+    fn hidden_vertices_culls_back_faces() {
+        let em = nex_engine::EditableMesh::cube();
+        let world = identity();
+        let eye = Vec3::new(3.0, 0.0, 0.0);
+        let hidden = hidden_vertices(&em, world, eye);
+        let front: BTreeSet<u32> = em
+            .faces
+            .iter()
+            .filter(|f| em.face_normal(f).x > 0.9)
+            .flat_map(|f| f.v)
+            .collect();
+        assert!(!front.is_empty(), "cube must have a +X facing side");
+        assert_eq!(hidden.len(), em.vertices.len() - front.len());
+        for v in front {
+            assert!(!hidden.contains(&v), "front vertex {v} must stay visible");
+        }
+    }
+
+    #[test]
+    fn linked_vertices_follows_shared_edges() {
+        let em = quad_patch();
+        let linked = linked_vertices(&em, &BTreeSet::from([0u32]));
+        assert_eq!(linked, BTreeSet::from([0, 1, 2, 3]));
+    }
+
+    #[test]
+    fn linked_faces_follows_shared_vertices() {
+        let em = quad_patch();
+        let linked = linked_faces(&em, &BTreeSet::from([0usize]));
+        assert_eq!(linked, BTreeSet::from([0, 1]));
     }
 }

@@ -501,6 +501,49 @@ impl App {
                                 self.delete_mesh_selection();
                             }
                         });
+                        ui.horizontal(|ui| {
+                            ui.checkbox(&mut self.xray, "X-ray")
+                                .on_hover_text("Select and draw through the mesh (Alt+Z)");
+                            ui.separator();
+                            ui.label("Pivot");
+                            for mode in
+                                [PivotMode::Median, PivotMode::Individual, PivotMode::Cursor]
+                            {
+                                if ui
+                                    .selectable_label(self.pivot_mode == mode, mode.label())
+                                    .clicked()
+                                {
+                                    self.pivot_mode = mode;
+                                }
+                            }
+                        });
+                        if self.pivot_mode == PivotMode::Cursor {
+                            ui.horizontal(|ui| {
+                                ui.label("Cursor");
+                                for (axis, value) in [
+                                    ("X", &mut self.pivot_cursor.x),
+                                    ("Y", &mut self.pivot_cursor.y),
+                                    ("Z", &mut self.pivot_cursor.z),
+                                ] {
+                                    ui.label(axis);
+                                    ui.add(
+                                        egui::DragValue::new(value).speed(0.05).fixed_decimals(2),
+                                    );
+                                }
+                                if ui.button("Reset").clicked() {
+                                    self.pivot_cursor = Vec3::ZERO;
+                                }
+                            });
+                        }
+                        if ui
+                            .button("Select linked")
+                            .on_hover_text(
+                                "Expand the selection to the connected component (Ctrl+L)",
+                            )
+                            .clicked()
+                        {
+                            self.select_linked();
+                        }
                         if let Some(em) = self.scene.edit_meshes.get(&index) {
                             ui.label(
                                 RichText::new(format!(

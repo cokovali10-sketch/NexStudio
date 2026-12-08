@@ -77,6 +77,27 @@ impl SelectMode {
     }
 }
 
+/// Where the mesh gizmo pivots around while transforming a selection.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum PivotMode {
+    /// Median of the selected vertices.
+    Median,
+    /// Each element (vertex/edge/face) around its own center.
+    Individual,
+    /// The 3D cursor.
+    Cursor,
+}
+
+impl PivotMode {
+    pub(crate) fn label(self) -> &'static str {
+        match self {
+            PivotMode::Median => "Median",
+            PivotMode::Individual => "Individual",
+            PivotMode::Cursor => "Cursor",
+        }
+    }
+}
+
 pub(crate) struct App {
     pub(crate) window: Option<Arc<Window>>,
     pub(crate) egui_ctx: Context,
@@ -121,6 +142,11 @@ pub(crate) struct App {
     pub(crate) edit_all: bool,
     pub(crate) mesh_selection: std::collections::BTreeSet<usize>,
     pub(crate) edit_target: Option<usize>,
+    /// Select through the mesh (ignore back-face occlusion).
+    pub(crate) xray: bool,
+    pub(crate) pivot_mode: PivotMode,
+    /// World-space 3D cursor used by `PivotMode::Cursor`.
+    pub(crate) pivot_cursor: Vec3,
     pub(crate) show_retopo: bool,
     pub(crate) retopo: nex_engine::Retopo,
     pub(crate) show_nla: bool,
@@ -215,6 +241,9 @@ impl App {
             edit_all: false,
             mesh_selection: std::collections::BTreeSet::new(),
             edit_target: None,
+            xray: false,
+            pivot_mode: PivotMode::Median,
+            pivot_cursor: Vec3::ZERO,
             show_retopo: false,
             retopo: nex_engine::Retopo::new(),
             show_nla: false,

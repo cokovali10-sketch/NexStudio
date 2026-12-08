@@ -249,6 +249,15 @@ pub fn mat_transform_point(m: Mat4, p: Vec3) -> [f32; 4] {
     ]
 }
 
+/// Transform a direction (w = 0): ignores translation, keeps scale/rotation.
+pub fn mat_transform_dir(m: Mat4, v: Vec3) -> Vec3 {
+    Vec3::new(
+        m[0][0] * v.x + m[1][0] * v.y + m[2][0] * v.z,
+        m[0][1] * v.x + m[1][1] * v.y + m[2][1] * v.z,
+        m[0][2] * v.x + m[1][2] * v.y + m[2][2] * v.z,
+    )
+}
+
 pub fn mat_inverse(m: Mat4) -> Mat4 {
     // General 4x4 inverse (Cramer / cofactor expansion).
     let mut inv = [[0.0f32; 4]; 4];
@@ -395,6 +404,17 @@ mod tests {
         let m = mat_trs(Vec3::new(1.0, 2.0, 3.0), Vec3::ZERO, Vec3::splat(2.0));
         let p = mat_transform_point(m, Vec3::new(1.0, 0.0, 0.0));
         assert!(approx(p[0], 3.0) && approx(p[1], 2.0) && approx(p[2], 3.0));
+    }
+
+    #[test]
+    fn transform_dir_ignores_translation() {
+        let m = mat_trs(
+            Vec3::new(10.0, -3.0, 7.0),
+            Vec3::ZERO,
+            Vec3::new(2.0, 2.0, 2.0),
+        );
+        let d = mat_transform_dir(m, Vec3::X);
+        assert!(approx(d.x, 2.0) && approx(d.y, 0.0) && approx(d.z, 0.0));
     }
 
     #[test]

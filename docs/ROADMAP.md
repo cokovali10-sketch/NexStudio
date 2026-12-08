@@ -44,7 +44,7 @@ video editing, full CAD accuracy.
   sculpt brushes, shape keys, auto-weight rigging.
 - Animation: clips, timeline, Hermite interpolation, state machine, NLA stack.
 - NEX integration: lint/run, scene import, optional FFI.
-- Quality: ~135 unit tests, headless smoke + screenshot, CI.
+- Quality: ~140 unit tests, headless smoke + screenshot, CI.
 
 **Honest gaps:** triangle-only mesh editing, no loop cut/knife, no edge/face
 selection in the viewport yet, normal-map/tangent robustness, shadows are a
@@ -98,10 +98,11 @@ Shift, delete, extrude/inset/bevel the selection, undo everything.
 
 - Selection model (vertex/edge/face), screen-space picking, Shift add/remove.
 - Viewport overlay: wireframe, vertex dots, selected faces, hover highlight.
-- X-ray toggle, select all/none/invert, linked select.
+- ✅ X-ray toggle (`Alt+Z`) with back-face culling in solid mode, and linked
+  select (`Ctrl+L`). Remaining: select none/invert.
 - Delete vertices/edges/faces with topology cleanup.
 - Move/rotate/scale mesh selection with the gizmo (not just the object).
-- Snapping and pivot options (median, individual, cursor).
+- ✅ Pivot options (median, individual, cursor) and `Ctrl` snapping.
 - Undo/redo for every mesh op.
 
 ### M2 — Modeling suite
@@ -176,7 +177,9 @@ Demo: build and run a small playable level with physics, AI and audio.
 6. ✅ Tests for topology ops; `--edit` smoke screenshot of Edit Mode.
 7. ✅ Move/rotate/scale the mesh selection with the gizmo (median pivot,
    world-space axes mapped through the object matrix, `Ctrl` snapping).
-8. ⏳ X-ray toggle, linked select, explicit pivot options.
+8. ✅ X-ray toggle (with back-face culling), linked select, explicit pivot
+   options (median / individual / cursor).
+9. ⏳ Select none/invert; then M2 loop cut / knife / merge / subdivision.
 
 Acceptance: the demo above works on cube/sphere/plane, undo restores topology,
 `cargo test` and `clippy -D warnings` stay green.

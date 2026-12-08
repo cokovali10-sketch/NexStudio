@@ -47,7 +47,7 @@ impl App {
                     i.key_pressed(egui::Key::E),
                     i.key_pressed(egui::Key::R),
                     i.modifiers.command && i.key_pressed(egui::Key::P),
-                    i.key_pressed(egui::Key::Z) && !i.modifiers.command,
+                    i.key_pressed(egui::Key::Z) && !i.modifiers.command && !i.modifiers.alt,
                     i.key_pressed(egui::Key::Home),
                 )
             });
@@ -180,6 +180,16 @@ impl App {
             }
             if mode_changed {
                 self.mesh_selection.clear();
+            }
+            if ctx.input(|i| i.modifiers.alt && i.key_pressed(egui::Key::Z)) {
+                self.xray = !self.xray;
+                self.log(
+                    Level::Info,
+                    format!("X-ray: {}", if self.xray { "on" } else { "off" }),
+                );
+            }
+            if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::L)) {
+                self.select_linked();
             }
             if ctx.input(|i| i.key_pressed(egui::Key::A)) {
                 self.edit_all = !self.edit_all;

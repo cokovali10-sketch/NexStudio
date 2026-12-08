@@ -71,10 +71,12 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
 - **Mesh editing** — `EditableMesh` with extrude/inset/bevel on primitive faces;
   inspector buttons edit the selected cube live (verts/faces count shown).
 - **Edit Mode** — `Tab` toggles vertex/edge/face editing (`1`/`2`/`3`) with
-  viewport picking, Shift multi-select, `A` select-all, selected-face
-  extrude/inset/bevel and topology-aware delete, plus a live wireframe overlay.
-  The transform gizmo targets the selected vertices (median pivot) for
-  move/rotate/scale, and normals are recomputed after each edit.
+  viewport picking, Shift multi-select, `A` select-all, `Ctrl+L` linked select,
+  selected-face extrude/inset/bevel and topology-aware delete, plus a live
+  wireframe overlay. Non-X-ray mode culls back-facing geometry; `Alt+Z` enables
+  X-ray selection. The transform gizmo targets the selected vertices with
+  median / individual / cursor pivots for move/rotate/scale, and normals are
+  recomputed after each edit.
 - **Material node graph** — `View > Material graph` opens a draggable node
   canvas with 7 PBR nodes (base colour, metallic, roughness, emission, AO,
   normal scale, texture). Texture node loads PNG/JPEG with thumbnail preview.
@@ -101,7 +103,7 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
   turntable (T), view presets (F1–F6), frame all (Home).
 - **Smoke mode** — `nex-editor --smoke 60 --asset assets/test_cube.gltf` renders
   a fixed number of frames, prints render stats and exits (CI-friendly).
-- **Tests** — 135 unit tests over math, meshes (incl. cone/torus/terrain), editable
+- **Tests** — 140 unit tests over math, meshes (incl. cone/torus/terrain), editable
   mesh ops, glTF import/export round-trip (incl. animations + hierarchy), scene
   serialization, PBR world state, gizmo picking, frustum planes, native
   culling/transform, animation, state machine, rigging/skinning, particles,
@@ -130,6 +132,11 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
 | `G` | Toggle ground grid |
 | `T` | Turntable camera +15° |
 | `Z` | Toggle wireframe overlay |
+| `Tab` | Toggle Edit Mode |
+| `1` / `2` / `3` | Edit Mode: vertex / edge / face select |
+| `A` | Edit Mode: select all |
+| `Alt+Z` | Edit Mode: toggle X-ray |
+| `Ctrl+L` | Edit Mode: select linked |
 | `Home` | Frame all (camera frames whole scene) |
 | `Ctrl` (drag) | Snap gizmo drag to 0.25 grid |
 
