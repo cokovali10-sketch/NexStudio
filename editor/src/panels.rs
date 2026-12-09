@@ -932,9 +932,25 @@ impl App {
                     });
                     if !self.scene.assets.is_empty() {
                         ui.separator();
+                        ui.horizontal(|ui| {
+                            ui.label("Search:");
+                            ui.add(
+                                egui::TextEdit::singleline(&mut self.asset_search)
+                                    .hint_text("filter assets by name or path")
+                                    .desired_width(220.0),
+                            );
+                        });
+                        let query = self.asset_search.to_lowercase();
                         ui.horizontal_wrapped(|ui| {
                             let assets = self.scene.assets.clone();
                             for (i, asset) in assets.iter().enumerate() {
+                                if !query.is_empty()
+                                    && !asset.name.to_lowercase().contains(&query)
+                                    && !asset.path.to_lowercase().contains(&query)
+                                {
+                                    continue;
+                                }
+                                let missing = !std::path::Path::new(&asset.path).exists();
                                 if ui
                                     .button(format!("▦ {}", asset.name))
                                     .on_hover_text(&asset.path)
@@ -948,6 +964,13 @@ impl App {
                                     let idx = self.scene.add(entity);
                                     self.scene.selected = Some(idx);
                                     self.log(Level::Info, format!("Placed asset '{}'", asset.name));
+                                }
+                                if missing {
+                                    ui.label(
+                                        RichText::new("⚠ missing file")
+                                            .size(11.0)
+                                            .color(Color32::from_rgb(230, 120, 90)),
+                                    );
                                 }
                             }
                         });

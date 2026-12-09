@@ -44,7 +44,7 @@ video editing, full CAD accuracy.
   sculpt brushes, shape keys, auto-weight rigging.
 - Animation: clips, timeline, Hermite interpolation, state machine, NLA stack.
 - NEX integration: lint/run, scene import, optional FFI.
-- Quality: ~171 unit tests, headless smoke + screenshot, CI.
+- Quality: ~172 unit tests, headless smoke + screenshot, CI.
 
 **Honest gaps:** triangle-only mesh editing, no loop cut/knife, no edge/face
 selection in the viewport yet, normal-map/tangent robustness, shadows are a
@@ -132,11 +132,15 @@ Demo: box-model a chair from a cube, add a mirror + bevel modifier, unwrap it.
 ### M3 — Materials, textures and asset pipeline
 Demo: build a PBR material in the node graph, paint it, save and reuse it.
 
-- Real node graph evaluation → material uniforms + texture bindings.
-- Texture import (PNG/JPEG/KTX2), sRGB/linear handling, mipmaps, compression.
-- Texture painting into image layers with undo.
-- Asset browser with folders, previews, search, drag-and-drop into viewport.
-- Content-addressed asset cache and missing-asset recovery.
+- ✅ Real node values → material fields live (graph sync/apply), including
+  Texture-node average-colour tinting of the base colour. Remaining: true
+  per-entity GPU texture bindings.
+- ✅ Texture import (PNG/JPEG/BMP) with sRGB base-colour decode and a
+  generated mip chain. Remaining: KTX2/compression.
+- Texture painting into image layers with undo (vertex-colour paint exists).
+- 🟡 Asset browser: search filter + missing-file indicators done; folders,
+  previews and drag-and-drop remain.
+- Content-addressed asset cache and missing-asset recovery (indicators done).
 - HDRI environment import and skybox.
 
 ### M4 — Animation suite

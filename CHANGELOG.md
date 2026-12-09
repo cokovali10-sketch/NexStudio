@@ -8,6 +8,11 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Texture node evaluation in the material graph: the loaded image's average
+  colour tints the base colour (idempotent across applies).
+- Asset browser search filter (name/path) and ⚠ missing-file indicators.
+- Base-colour textures now decode as sRGB (GPU converts to linear) with the
+  existing generated mip chain.
 - Snap-to-edge and snap-to-face for Edit Mode translation (in addition to
   snap-to-vertex): the dragged anchor lands on the closest vertex, edge
   point or face point within the mesh-scaled threshold.

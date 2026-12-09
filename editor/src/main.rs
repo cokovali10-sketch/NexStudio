@@ -114,6 +114,8 @@ pub(crate) struct App {
     pub(crate) show_hierarchy: bool,
     pub(crate) show_inspector: bool,
     pub(crate) show_assets: bool,
+    /// Asset browser search filter (matches asset name or path, case-insensitive).
+    pub(crate) asset_search: String,
     pub(crate) show_console: bool,
     pub(crate) show_ai: bool,
     pub(crate) show_world: bool,
@@ -227,6 +229,7 @@ impl App {
             show_hierarchy: true,
             show_inspector: true,
             show_assets: true,
+            asset_search: String::new(),
             show_console: true,
             show_ai: false,
             show_world: true,

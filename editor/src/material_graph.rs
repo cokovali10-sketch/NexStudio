@@ -69,6 +69,9 @@ pub struct GraphNode {
     pub scalar: f32,
     /// RGB value for BaseColor/Emission nodes.
     pub rgb: [f32; 3],
+    /// Average colour of the loaded texture (Texture node only), sampled at
+    /// load time. `[1,1,1]` (no-op tint) until a texture is loaded.
+    pub avg_color: [f32; 3],
     /// Loaded texture image (for Texture nodes).
     pub texture: Option<egui::TextureHandle>,
     /// Texture file path.
@@ -91,6 +94,7 @@ impl GraphNode {
             pos,
             scalar,
             rgb,
+            avg_color: [1.0, 1.0, 1.0],
             texture: None,
             texture_path: None,
         }
@@ -178,7 +182,21 @@ impl MaterialGraph {
                 }
                 NodeKind::Occlusion => entity.ao = node.scalar.clamp(0.0, 1.0),
                 NodeKind::NormalScale => entity.normal_scale = node.scalar.clamp(0.0, 4.0),
-                NodeKind::Texture => {}
+                NodeKind::Texture => {
+                    // Texture evaluation (average-colour approximation until
+                    // per-entity GPU texture bindings land): the texture
+                    // tints the BaseColor node's value. Recomputed from the
+                    // node value each apply, so repeated applies are stable.
+                    let base = self
+                        .nodes
+                        .iter()
+                        .find(|n| n.kind == NodeKind::BaseColor)
+                        .map(|n| n.rgb.map(|c| c.clamp(0.0, 1.0)))
+                        .unwrap_or(entity.color);
+                    entity.color = std::array::from_fn(|i| {
+                        (base[i] * node.avg_color[i].clamp(0.0, 1.0)).clamp(0.0, 1.0)
+                    });
+                }
             }
         }
     }
@@ -192,22 +210,43 @@ fn pointer_pos(response: &egui::Response) -> Pos2 {
     response.interact_pointer_pos().unwrap_or(Pos2::ZERO)
 }
 
-/// Load an image file and upload it as an egui texture.
+/// Load an image file, upload it as an egui texture, and compute its average
+/// colour (sampled) for material evaluation.
 fn load_texture_file(
     path: &std::path::Path,
     ctx: &egui::Context,
-) -> Result<egui::TextureHandle, String> {
+) -> Result<(egui::TextureHandle, [f32; 3]), String> {
     let img = image::open(path).map_err(|e| format!("decode: {e}"))?;
     let rgba = img.to_rgba8();
     let (w, h) = rgba.dimensions();
-    let pixels: Vec<u8> = rgba.into_raw();
-    let color_image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &pixels);
-    Ok(ctx.load_texture(
-        path.file_name()
-            .map(|n| n.to_string_lossy().to_string())
-            .unwrap_or_else(|| "texture".to_string()),
-        color_image,
-        egui::TextureOptions::default(),
+    let stride = ((w * h) / 4096).max(1) as usize;
+    let mut sum = [0f64; 3];
+    let mut count = 0f64;
+    for px in rgba.pixels().step_by(stride) {
+        sum[0] += px[0] as f64;
+        sum[1] += px[1] as f64;
+        sum[2] += px[2] as f64;
+        count += 1.0;
+    }
+    let avg = if count > 0.0 {
+        [
+            (sum[0] / count / 255.0) as f32,
+            (sum[1] / count / 255.0) as f32,
+            (sum[2] / count / 255.0) as f32,
+        ]
+    } else {
+        [1.0, 1.0, 1.0]
+    };
+    let color_image = egui::ColorImage::from_rgba_unmultiplied([w as usize, h as usize], &rgba);
+    Ok((
+        ctx.load_texture(
+            path.file_name()
+                .map(|n| n.to_string_lossy().to_string())
+                .unwrap_or_else(|| "texture".to_string()),
+            color_image,
+            egui::TextureOptions::default(),
+        ),
+        avg,
     ))
 }
 
@@ -430,8 +469,9 @@ pub fn draw(ui: &mut egui::Ui, graph: &mut MaterialGraph, mut entity: Option<&mu
             .pick_file()
     {
         match load_texture_file(&path, ui.ctx()) {
-            Ok(tex) => {
+            Ok((tex, avg)) => {
                 graph.nodes[i].texture = Some(tex);
+                graph.nodes[i].avg_color = avg;
                 graph.nodes[i].texture_path = Some(path.display().to_string());
                 changed = true;
             }
@@ -524,5 +564,27 @@ mod tests {
         // Untouched channels round-trip unchanged.
         assert_eq!(e.color, [0.1, 0.2, 0.3]);
         assert_eq!(e.ao, 0.8);
+    }
+
+    #[test]
+    fn texture_node_tints_base_color_and_apply_is_idempotent() {
+        let mut graph = MaterialGraph::default();
+        graph.sync_from(&entity());
+        if let Some(tex) = graph.nodes.iter_mut().find(|n| n.kind == NodeKind::Texture) {
+            tex.avg_color = [0.5, 1.0, 0.0];
+        }
+        if let Some(base) = graph
+            .nodes
+            .iter_mut()
+            .find(|n| n.kind == NodeKind::BaseColor)
+        {
+            base.rgb = [0.8, 0.5, 0.25];
+        }
+        let mut e = entity();
+        graph.apply_to(&mut e);
+        assert_eq!(e.color, [0.4, 0.5, 0.0]);
+        // Applying again must not multiply the tint a second time.
+        graph.apply_to(&mut e);
+        assert_eq!(e.color, [0.4, 0.5, 0.0]);
     }
 }

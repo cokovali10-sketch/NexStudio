@@ -1872,7 +1872,9 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
         }
     }
 
-    /// Replace the base-color texture (RGBA8) with a generated mip chain.
+    /// Replace the base-color texture (RGBA8, sRGB-encoded) with a generated
+    /// mip chain. The sRGB format makes the GPU decode to linear in-shader,
+    /// which is what the PBR pipeline expects.
     pub fn set_texture(&mut self, rgba: &[u8], w: u32, h: u32) {
         let w = w.max(1);
         let h = h.max(1);
@@ -1887,7 +1889,7 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
             mip_level_count: mips,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
+            format: wgpu::TextureFormat::Rgba8UnormSrgb,
             usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
             view_formats: &[],
         });
