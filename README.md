@@ -81,7 +81,8 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
   culls back-facing geometry; `Alt+Z` enables X-ray selection. The transform
   gizmo targets the selected vertices with median / individual / cursor pivots
   for move/rotate/scale (with optional persistent grid or vertex snapping), and
-  normals are recomputed after each edit.
+  normals are recomputed after each edit. Picking exactly two vertices (or one
+  edge / two faces) draws a live distance measurement line and HUD label.
 - **Material node graph** — `View > Material graph` opens a draggable node
   canvas with 7 PBR nodes (base colour, metallic, roughness, emission, AO,
   normal scale, texture). Texture node loads PNG/JPEG with thumbnail preview.
@@ -109,9 +110,9 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
 - **Smoke mode** — `nex-editor --smoke 60 --asset assets/test_cube.gltf` renders
   a fixed number of frames, prints render stats and exits (CI-friendly).
   `--edit` boots into face Edit Mode; `--subsurf` applies a Catmull–Clark level,
-  `--symmetrize` mirrors the half-mesh, `--spin` revolves the ground plane and
-  `--boolean` unions the cube with the sphere, so every modeling pipeline can
-  be captured headlessly.
+  `--symmetrize` mirrors the half-mesh, `--spin` revolves the ground plane,
+  `--boolean` unions the cube with the sphere and `--measure` shows the distance
+  overlay, so every modeling pipeline can be captured headlessly.
 - **Tests** — 158 unit tests over math, meshes (incl. cone/torus/terrain), editable
   mesh ops, glTF import/export round-trip (incl. animations + hierarchy), scene
   serialization, PBR world state, gizmo picking, frustum planes, native

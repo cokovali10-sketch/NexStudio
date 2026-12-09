@@ -353,6 +353,17 @@ impl App {
             }
             app.apply_mesh_op(edit_mode::MeshOp::Spin);
         }
+        // Smoke helper: select two vertices to show the measurement overlay.
+        if std::env::args().any(|a| a == "--measure") {
+            if let Some(i) = app.scene.entities.iter().position(|e| e.name == "Cube") {
+                app.scene.selected = Some(i);
+            }
+            app.edit_mode = true;
+            app.select_mode = SelectMode::Vertex;
+            app.ensure_edit_mesh();
+            app.mesh_selection.insert(0);
+            app.mesh_selection.insert(1);
+        }
         // Smoke helper: union the cube with the sphere to verify boolean CSG.
         if std::env::args().any(|a| a == "--boolean") {
             if let Some(i) = app.scene.entities.iter().position(|e| e.name == "Cube") {

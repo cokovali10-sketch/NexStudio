@@ -123,7 +123,8 @@ Demo: box-model a chair from a cube, add a mirror + bevel modifier, unwrap it.
   entities, with operand space conversion.
 - ⏳ Mesh symmetrize preview, bevel modifier.
 - ⏳ Bevel modifier with width/segments/profile; weighted normals.
-- ⏳ Snap-to-edge/face, measurement overlay, unit grid.
+- ⏳ Snap-to-edge/face, unit grid.
+- ✅ Distance measurement overlay for a two-element pick.
 
 ### M3 — Materials, textures and asset pipeline
 Demo: build a PBR material in the node graph, paint it, save and reuse it.

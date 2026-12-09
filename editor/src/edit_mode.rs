@@ -1014,6 +1014,57 @@ impl App {
             }
         }
 
+        // Measurement overlay: show the distance for a clear two-element pick.
+        let measure: Option<(Vec3, Vec3)> = (|| -> Option<(Vec3, Vec3)> {
+            match self.select_mode {
+                SelectMode::Vertex if self.mesh_selection.len() == 2 => {
+                    let mut it = self.mesh_selection.iter();
+                    let a = *it.next()?;
+                    let b = *it.next()?;
+                    match (em.vertices.get(a), em.vertices.get(b)) {
+                        (Some(a), Some(b)) => {
+                            Some((Vec3::from_array(a.position), Vec3::from_array(b.position)))
+                        }
+                        _ => None,
+                    }
+                }
+                SelectMode::Edge if self.mesh_selection.len() == 1 => {
+                    let ei = *self.mesh_selection.iter().next()?;
+                    let (a, b) = *edges.get(ei)?;
+                    Some((
+                        Vec3::from_array(em.vertices[a as usize].position),
+                        Vec3::from_array(em.vertices[b as usize].position),
+                    ))
+                }
+                SelectMode::Face if self.mesh_selection.len() == 2 => {
+                    let mut it = self.mesh_selection.iter();
+                    let a = em.faces.get(*it.next()?)?;
+                    let b = em.faces.get(*it.next()?)?;
+                    Some((em.face_center(a), em.face_center(b)))
+                }
+                _ => None,
+            }
+        })();
+        if let Some((a, b)) = measure {
+            let wa = to_vec3(mat_transform_point(world, a));
+            let wb = to_vec3(mat_transform_point(world, b));
+            let distance = (wa - wb).length();
+            if let (Some(pa), Some(pb)) = (project_world(wa), project_world(wb)) {
+                painter.line_segment(
+                    [pa, pb],
+                    Stroke::new(1.5_f32, Color32::from_rgb(255, 210, 90)),
+                );
+                let mid = Pos2::new((pa.x + pb.x) * 0.5, (pa.y + pb.y) * 0.5);
+                painter.text(
+                    mid,
+                    egui::Align2::CENTER_BOTTOM,
+                    format!("{distance:.3} m"),
+                    egui::FontId::monospace(12.0),
+                    Color32::from_rgb(255, 225, 120),
+                );
+            }
+        }
+
         // 3D cursor marker when it drives the pivot.
         if self.pivot_mode == PivotMode::Cursor
             && let Some(p) = project_world(self.pivot_cursor)
