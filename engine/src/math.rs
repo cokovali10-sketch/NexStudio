@@ -303,6 +303,22 @@ impl Quat {
         }
     }
 
+    /// Conjugate (negated vector part); for unit quaternions this is the
+    /// inverse rotation.
+    pub fn conjugate(self) -> Self {
+        Self {
+            x: -self.x,
+            y: -self.y,
+            z: -self.z,
+            w: self.w,
+        }
+    }
+
+    /// Inverse rotation (conjugate of the normalized quaternion).
+    pub fn inverse(self) -> Self {
+        self.normalized().conjugate()
+    }
+
     /// Rotation matrix (column-major, matching [`Mat4`] layout).
     pub fn to_mat4(self) -> Mat4 {
         let q = self.normalized();

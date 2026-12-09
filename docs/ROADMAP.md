@@ -44,7 +44,7 @@ video editing, full CAD accuracy.
   sculpt brushes, shape keys, auto-weight rigging.
 - Animation: clips, timeline, Hermite interpolation, state machine, NLA stack.
 - NEX integration: lint/run, scene import, optional FFI.
-- Quality: ~172 unit tests, headless smoke + screenshot, CI.
+- Quality: ~175 unit tests, headless smoke + screenshot, CI.
 
 **Honest gaps:** triangle-only mesh editing, no loop cut/knife, no edge/face
 selection in the viewport yet, normal-map/tangent robustness, shadows are a
@@ -146,10 +146,12 @@ Demo: build a PBR material in the node graph, paint it, save and reuse it.
 ### M4 — Animation suite
 Demo: rig a character, skin it, animate a walk cycle, blend idle/walk/run.
 
-- Quaternion animation + proper shortest-path interpolation.
+- ✅ Quaternion animation + proper shortest-path interpolation (clip
+  sampling, state-machine crossfades and NLA all slerp).
 - Graph editor with tangents, easing, copy/paste, curve modifiers.
 - Dope sheet, markers, loop regions, onion skin.
-- NLA with additive/replace layers and quaternion blending.
+- ✅ NLA with additive/replace layers and quaternion blending (per-track
+  blend-mode toggle in the NLA panel).
 - Constraints: IK, look-at, copy transform, limit.
 - Blend tree / state machine with parameters and transitions.
 - Root motion, animation events, retargeting between skeletons.
@@ -167,7 +169,10 @@ Demo: a lit interior scene at 60 fps with soft shadows, AO and bloom.
 ### M6 — Game runtime and packaging
 Demo: build and run a small playable level with physics, AI and audio.
 
-- Fixed-step game loop, entity prefabs, scene streaming by region.
+- 🟡 Fixed-step game loop: physics now integrates with a fixed-step
+  accumulator (`step_fixed`, 120 Hz, anti-spiral cap); the editor frame
+  loop itself is still variable-rate. Entity prefabs, scene streaming by
+  region remain.
 - Rigid-body physics + character controller + triggers.
 - Audio mixer, 3D sources, music, ducking.
 - Input mapping (keyboard/mouse/gamepad), rebinding.

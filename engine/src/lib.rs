@@ -32,7 +32,7 @@ pub use camera::Camera;
 pub use editable::EditableMesh;
 pub use math::{Mat4, Quat, Vec3};
 pub use modifiers::{Axis, Modifier, apply_stack};
-pub use nla::{NlaStack, NlaTrack};
+pub use nla::{BlendMode, NlaStack, NlaTrack};
 pub use particles::{Emitter, Particle, ParticleSystem};
 pub use physics::{Collider, PhysicsWorld, RigidBody};
 pub use procedural::{ProcTextureKind, fbm_2d, generate_texture, value_noise_2d, voronoi_2d};

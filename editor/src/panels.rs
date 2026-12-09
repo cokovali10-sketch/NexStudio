@@ -1551,6 +1551,24 @@ impl App {
                         {
                             track.start = s;
                         }
+                        if ui
+                            .selectable_label(
+                                track.blend_mode == nex_engine::BlendMode::Replace,
+                                "Replace",
+                            )
+                            .clicked()
+                        {
+                            track.blend_mode = nex_engine::BlendMode::Replace;
+                        }
+                        if ui
+                            .selectable_label(
+                                track.blend_mode == nex_engine::BlendMode::Additive,
+                                "Additive",
+                            )
+                            .clicked()
+                        {
+                            track.blend_mode = nex_engine::BlendMode::Additive;
+                        }
                         if ui.small_button("✕").clicked() {
                             remove = Some(i);
                         }

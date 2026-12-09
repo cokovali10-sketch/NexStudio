@@ -8,6 +8,12 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- NLA blend modes: tracks can be Replace (weighted-averaged base pose) or
+  Additive (rest-relative offset layered on top, quaternion delta for
+  rotation), selectable per track in the NLA panel.
+- Fixed-step physics: `PhysicsWorld::step_fixed` accumulates frame time
+  and integrates at a fixed 120 Hz (max 16 substeps, backlog dropped), so
+  trajectories no longer depend on frame rate. The editor uses it.
 - Texture node evaluation in the material graph: the loaded image's average
   colour tints the base colour (idempotent across applies).
 - Asset browser search filter (name/path) and ⚠ missing-file indicators.

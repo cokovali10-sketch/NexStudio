@@ -51,7 +51,13 @@ pub struct PhysicsWorld {
     pub bodies: Vec<RigidBody>,
     pub colliders: Vec<Collider>,
     pub gravity: f32,
+    /// Leftover frame time carried between `step_fixed` calls (not saved).
+    #[serde(skip)]
+    step_acc: f32,
 }
+
+/// Fixed simulation timestep used by [`PhysicsWorld::step_fixed`].
+pub const FIXED_STEP: f32 = 1.0 / 120.0;
 
 impl PhysicsWorld {
     pub fn new() -> Self {
@@ -59,6 +65,7 @@ impl PhysicsWorld {
             bodies: Vec::new(),
             colliders: Vec::new(),
             gravity: -9.81,
+            step_acc: 0.0,
         }
     }
 
@@ -79,6 +86,23 @@ impl PhysicsWorld {
         let colliders = self.colliders.clone();
         for i in 0..self.bodies.len() {
             step_body(&mut self.bodies[i], dt, gravity, &colliders);
+        }
+    }
+
+    /// Advance the simulation with a fixed timestep accumulator, so the
+    /// result depends on total elapsed time rather than frame rate. At most
+    /// 16 substeps run per call; any remaining backlog is dropped to avoid
+    /// the spiral of death after a long hitch.
+    pub fn step_fixed(&mut self, frame_dt: f32) {
+        self.step_acc += frame_dt.clamp(0.0, 0.25);
+        let mut steps = 0;
+        while self.step_acc >= FIXED_STEP && steps < 16 {
+            self.step(FIXED_STEP);
+            self.step_acc -= FIXED_STEP;
+            steps += 1;
+        }
+        if steps == 16 {
+            self.step_acc = 0.0;
         }
     }
 }
@@ -193,5 +217,38 @@ mod tests {
         }
         // Body must not tunnel through the box (center y > 1.0).
         assert!(w.bodies[0].position.y > 1.0 - 1e-3);
+    }
+
+    #[test]
+    fn step_fixed_is_frame_rate_independent() {
+        let make = || {
+            let mut w = PhysicsWorld::new();
+            w.add_body(RigidBody::new(Vec3::new(0.0, 50.0, 0.0), Vec3::splat(0.5)));
+            w
+        };
+        // Same total time, different frame slicing: identical trajectories
+        // (up to the accumulator's sub-step remainder).
+        let mut coarse = make();
+        for _ in 0..6 {
+            coarse.step_fixed(0.1);
+        }
+        let mut fine = make();
+        for _ in 0..60 {
+            fine.step_fixed(0.01);
+        }
+        let (a, b) = (coarse.bodies[0], fine.bodies[0]);
+        assert!(
+            (a.position.y - b.position.y).abs() < 0.05,
+            "{} vs {}",
+            a.position.y,
+            b.position.y
+        );
+        // Velocity may differ by up to a couple of fixed substeps of
+        // remainder (g * FIXED_STEP ≈ 0.08 each) depending on frame slicing.
+        assert!((a.velocity.y - b.velocity.y).abs() < 0.2);
+        // Backlog drop: a huge hitch must not spiral.
+        let mut hitch = make();
+        hitch.step_fixed(10.0);
+        assert!(hitch.step_acc < FIXED_STEP);
     }
 }

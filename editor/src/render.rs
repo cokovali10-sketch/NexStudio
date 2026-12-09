@@ -41,7 +41,7 @@ impl App {
 
         // --- Particles + animation ----------------------------------------
         self.particles.update(dt);
-        self.physics.step(dt);
+        self.physics.step_fixed(dt);
         if self.anim_state.playing
             && self.anim_state.advance(dt)
             && let Some(t) = self.anim_state.sample()
