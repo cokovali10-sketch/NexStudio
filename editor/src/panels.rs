@@ -555,6 +555,78 @@ impl App {
                             }
                         });
                         ui.horizontal(|ui| {
+                            if ui.button("Spin").on_hover_text(
+                                "Revolve the selected faces around the axis (pivot = selection or 3D cursor)",
+                            ).clicked() {
+                                self.apply_mesh_op(MeshOp::Spin);
+                            }
+                            ui.add(
+                                egui::DragValue::new(&mut self.spin_angle_deg)
+                                    .speed(5.0)
+                                    .range(-360.0..=360.0)
+                                    .suffix("°"),
+                            );
+                            ui.add(
+                                egui::DragValue::new(&mut self.spin_steps)
+                                    .speed(0.2)
+                                    .range(1..=64)
+                                    .prefix("rings "),
+                            );
+                        });
+                        let current = self.scene.selected;
+                        let boolean_label = self
+                            .boolean_target
+                            .and_then(|i| self.scene.entities.get(i))
+                            .map(|e| e.name.clone())
+                            .unwrap_or_else(|| "—".to_string());
+                        let options: Vec<(usize, String)> = self
+                            .scene
+                            .entities
+                            .iter()
+                            .enumerate()
+                            .filter(|(i, _)| Some(*i) != current)
+                            .map(|(i, e)| (i, e.name.clone()))
+                            .collect();
+                        ui.horizontal(|ui| {
+                            ui.label("Boolean");
+                            egui::ComboBox::from_id_salt("bool_target")
+                                .selected_text(boolean_label)
+                                .show_ui(ui, |ui| {
+                                    for (i, name) in &options {
+                                        if ui
+                                            .selectable_label(
+                                                self.boolean_target == Some(*i),
+                                                name,
+                                            )
+                                            .clicked()
+                                        {
+                                            self.boolean_target = Some(*i);
+                                        }
+                                    }
+                                });
+                            if ui
+                                .button("Union")
+                                .on_hover_text("Merge the two meshes")
+                                .clicked()
+                            {
+                                self.apply_boolean(nex_engine::BoolOp::Union);
+                            }
+                            if ui
+                                .button("Subtract")
+                                .on_hover_text("Remove the second mesh from the selection")
+                                .clicked()
+                            {
+                                self.apply_boolean(nex_engine::BoolOp::Difference);
+                            }
+                            if ui
+                                .button("Intersect")
+                                .on_hover_text("Keep only the shared volume")
+                                .clicked()
+                            {
+                                self.apply_boolean(nex_engine::BoolOp::Intersection);
+                            }
+                        });
+                        ui.horizontal(|ui| {
                             if ui
                                 .button("Bridge")
                                 .on_hover_text("Connect exactly two selected faces with a tube")
@@ -1665,13 +1737,77 @@ impl App {
                 });
                 ui.separator();
                 let mut remove: Option<usize> = None;
-                for (i, m) in self.modifiers.clone().iter().enumerate() {
+                let mut move_up: Option<usize> = None;
+                let mut move_down: Option<usize> = None;
+                for (i, m) in self.modifiers.iter_mut().enumerate() {
                     ui.horizontal(|ui| {
                         ui.label(format!("{}. {}", i + 1, m.label()));
-                        if ui.small_button("✕").clicked() {
+                        if ui.small_button("↑").on_hover_text("Move earlier").clicked() {
+                            move_up = Some(i);
+                        }
+                        if ui.small_button("↓").on_hover_text("Move later").clicked() {
+                            move_down = Some(i);
+                        }
+                        if ui.small_button("✕").on_hover_text("Remove").clicked() {
                             remove = Some(i);
                         }
                     });
+                    match m {
+                        nex_engine::Modifier::Subdivide { levels } => {
+                            ui.horizontal(|ui| {
+                                ui.label("Levels");
+                                ui.add(egui::DragValue::new(levels).range(1..=4));
+                            });
+                        }
+                        nex_engine::Modifier::Mirror { axis } => {
+                            ui.horizontal(|ui| {
+                                ui.label("Axis");
+                                for (a, label) in [
+                                    (nex_engine::Axis::X, "X"),
+                                    (nex_engine::Axis::Y, "Y"),
+                                    (nex_engine::Axis::Z, "Z"),
+                                ] {
+                                    if ui.selectable_label(*axis == a, label).clicked() {
+                                        *axis = a;
+                                    }
+                                }
+                            });
+                        }
+                        nex_engine::Modifier::Array { count: n, offset } => {
+                            ui.horizontal(|ui| {
+                                ui.add(egui::DragValue::new(n).range(1..=64).prefix("n "));
+                                ui.add(
+                                    egui::DragValue::new(&mut offset.x).speed(0.05).prefix("x "),
+                                );
+                                ui.add(
+                                    egui::DragValue::new(&mut offset.y).speed(0.05).prefix("y "),
+                                );
+                                ui.add(
+                                    egui::DragValue::new(&mut offset.z).speed(0.05).prefix("z "),
+                                );
+                            });
+                        }
+                        nex_engine::Modifier::Solidify { thickness } => {
+                            ui.horizontal(|ui| {
+                                ui.label("Thickness");
+                                ui.add(
+                                    egui::DragValue::new(thickness)
+                                        .speed(0.01)
+                                        .range(0.001..=1.0),
+                                );
+                            });
+                        }
+                    }
+                }
+                if let Some(i) = move_up
+                    && i > 0
+                {
+                    self.modifiers.swap(i, i - 1);
+                }
+                if let Some(i) = move_down
+                    && i + 1 < self.modifiers.len()
+                {
+                    self.modifiers.swap(i, i + 1);
                 }
                 if let Some(i) = remove {
                     self.modifiers.remove(i);

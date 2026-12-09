@@ -695,6 +695,67 @@ fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase
         );
     }
 
+    /// Apply a boolean CSG operation between the selected entity and
+    /// `boolean_target`, storing the result as the selection's edit mesh.
+    pub(crate) fn apply_boolean(&mut self, op: nex_engine::BoolOp) {
+        let Some(index) = self.scene.selected else {
+            self.log(Level::Warn, "Boolean: select the destination entity first");
+            return;
+        };
+        let Some(target) = self.boolean_target else {
+            self.log(Level::Warn, "Boolean: choose a second entity");
+            return;
+        };
+        if target == index || target >= self.scene.entities.len() {
+            self.log(
+                Level::Warn,
+                "Boolean: the second entity must differ from the selection",
+            );
+            return;
+        }
+        let Some(other_base) = self.entity_base_mesh(target) else {
+            self.log(Level::Error, "Boolean: cannot build the second mesh");
+            return;
+        };
+        // Bring the operand into the destination's local space.
+        let dest_world = self.scene.world_transform(index).matrix();
+        let other_world = self.scene.world_transform(target).matrix();
+        let to_local =
+            nex_engine::math::mat_mul(nex_engine::math::mat_inverse(dest_world), other_world);
+        let mut other = nex_engine::EditableMesh::from_mesh_data(&other_base);
+        for v in &mut other.vertices {
+            let p = nex_engine::math::mat_transform_point(
+                to_local,
+                nex_engine::math::Vec3::from_array(v.position),
+            );
+            v.position = [p[0], p[1], p[2]];
+        }
+        if !self.scene.edit_meshes.contains_key(&index) {
+            let Some(base) = self.entity_base_mesh(index) else {
+                self.log(Level::Error, "Boolean: cannot build the destination mesh");
+                return;
+            };
+            self.scene
+                .edit_meshes
+                .insert(index, nex_engine::EditableMesh::from_mesh_data(&base));
+        }
+        let current = self.scene.edit_meshes[&index].clone();
+        let result = nex_engine::boolean(&current, &other, op);
+        let (faces, verts) = (result.faces.len(), result.vertices.len());
+        self.scene.edit_meshes.insert(index, result);
+        // Hide the consumed operand; keeping it around leaves indices stable.
+        if let Some(entity) = self.scene.entities.get_mut(target) {
+            entity.visible = false;
+        }
+        self.invalidate_edit_mesh(index);
+        self.dirty = true;
+        self.mesh_selection.clear();
+        self.log(
+            Level::Info,
+            format!("Boolean {op:?}: {verts} verts, {faces} tris"),
+        );
+    }
+
     /// Paint the active brush onto the selected entity's vertex colors.
     pub(crate) fn apply_paint(&mut self) {
         let Some(index) = self.scene.selected else {

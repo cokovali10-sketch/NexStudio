@@ -24,6 +24,7 @@ pub(crate) enum MeshOp {
     Dissolve,
     LoopCut,
     Symmetrize,
+    Spin,
 }
 
 /// Unique vertex indices touched by a selection in `mode`.
@@ -685,6 +686,9 @@ impl App {
         let mode = self.select_mode;
         let selection = self.mesh_selection.clone();
         let knife_axis = self.knife_axis.min(2);
+        let spin_angle_deg = self.spin_angle_deg;
+        let spin_angle = spin_angle_deg.to_radians();
+        let spin_steps = self.spin_steps.max(1);
         let cursor_world = self
             .mesh_selection_pivot_world()
             .unwrap_or(self.pivot_cursor);
@@ -810,6 +814,16 @@ impl App {
                 let added = em.symmetrize(knife_axis);
                 clear_selection = true;
                 format!("Symmetrize: mirrored {added} vertex(es)")
+            }
+            MeshOp::Spin => {
+                let pivot = to_vec3(mat_transform_point(inv, cursor_world));
+                let added = em.spin(&faces, knife_axis, pivot, spin_angle, spin_steps);
+                clear_selection = true;
+                format!(
+                    "Spin: {added} face(s) around {} over {:.0}°",
+                    ["X", "Y", "Z"][knife_axis],
+                    spin_angle_deg
+                )
             }
         };
         em.recompute_normals();

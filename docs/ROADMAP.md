@@ -44,7 +44,7 @@ video editing, full CAD accuracy.
   sculpt brushes, shape keys, auto-weight rigging.
 - Animation: clips, timeline, Hermite interpolation, state machine, NLA stack.
 - NEX integration: lint/run, scene import, optional FFI.
-- Quality: ~151 unit tests, headless smoke + screenshot, CI.
+- Quality: ~157 unit tests, headless smoke + screenshot, CI.
 
 **Honest gaps:** triangle-only mesh editing, no loop cut/knife, no edge/face
 selection in the viewport yet, normal-map/tangent robustness, shadows are a
@@ -114,13 +114,16 @@ Demo: box-model a chair from a cube, add a mirror + bevel modifier, unwrap it.
 - ✅ Knife plane cut at the 3D cursor along X/Y/Z (bisect, both halves).
 - ✅ Localized loop cut (slice only selected faces) and edge-loop select.
 - ✅ Symmetrize across X/Y/Z with a watertight mirror seam.
+- ✅ Spin (revolve selected profile faces around X/Y/Z with configurable
+  angle and ring count; full turns share the seam).
 - ✅ Bridge two selected faces, fill boundary holes, dissolve interior edges.
 - ✅ Select none/invert, persistent snap toggle.
-- ⏳ Spin, mesh symmetrize preview, boolean, modifier stack polish.
+- ✅ Modifier stack with reorder, live per-modifier parameters and apply-to-mesh.
+- ✅ Boolean CSG (union/subtract/intersect) via a BSP-tree backend between two
+  entities, with operand space conversion.
+- ⏳ Mesh symmetrize preview, bevel modifier.
 - ⏳ Bevel modifier with width/segments/profile; weighted normals.
-- ⏳ Boolean (union/difference/intersect) via a robust backend.
 - ⏳ Snap-to-vertex/edge/face, measurement overlay, unit grid.
-- ⏳ Non-destructive modifier stack with reorder + apply/copy.
 
 ### M3 — Materials, textures and asset pipeline
 Demo: build a PBR material in the node graph, paint it, save and reuse it.
@@ -187,8 +190,9 @@ Demo: build and run a small playable level with physics, AI and audio.
    options (median / individual / cursor).
 9. ✅ Select none/invert and persistent snapping.
 10. ✅ M2 core ops: merge, face subdivide, Catmull–Clark, knife plane cut,
-   localized loop cut, symmetrize, bridge, fill holes, dissolve, edge loops.
-   Next: boolean CSG, spin, modifier stack polish.
+   localized loop cut, symmetrize, spin, bridge, fill holes, dissolve, edge
+   loops, plus a reorderable modifier stack with live parameters, spin and
+   boolean CSG. Next: bevel modifier, snap-to-vertex, mesh symmetrize preview.
 
 Acceptance: the demo above works on cube/sphere/plane, undo restores topology,
 `cargo test` and `clippy -D warnings` stay green.

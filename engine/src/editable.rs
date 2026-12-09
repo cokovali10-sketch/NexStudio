@@ -890,7 +890,125 @@ impl EditableMesh {
         self.recompute_normals();
         added
     }
+
+    /// Revolve the selected profile faces around `axis` through `pivot`.
+    ///
+    /// The profile is copied `steps` times by increments of `angle / steps`,
+    /// and consecutive rings are stitched with triangle quads along the
+    /// profile's boundary edges. A full `2π` sweep reuses the original ring at
+    /// the seam, so the revolved surface stays closed. Returns the number of
+    /// faces added.
+    pub fn spin(
+        &mut self,
+        faces: &BTreeSet<usize>,
+        axis: usize,
+        pivot: Vec3,
+        angle: f32,
+        steps: u32,
+    ) -> usize {
+        let axis = axis.min(2);
+        let steps = steps.max(1);
+        if faces.is_empty() || angle.abs() < 1e-5 || self.faces.is_empty() {
+            return 0;
+        }
+
+        // Profile vertices plus the boundary edges of the selected patch
+        // (edges used exactly once inside the selection).
+        let mut profile: BTreeSet<u32> = BTreeSet::new();
+        let mut edge_count: BTreeMap<(u32, u32), usize> = BTreeMap::new();
+        let mut edge_dir: BTreeMap<(u32, u32), (u32, u32)> = BTreeMap::new();
+        for &fi in faces {
+            let Some(face) = self.faces.get(fi) else {
+                continue;
+            };
+            for &vi in &face.v {
+                profile.insert(vi);
+            }
+            for i in 0..3 {
+                let a = face.v[i];
+                let b = face.v[(i + 1) % 3];
+                let key = if a < b { (a, b) } else { (b, a) };
+                *edge_count.entry(key).or_insert(0) += 1;
+                edge_dir.entry(key).or_insert((a, b));
+            }
+        }
+        if profile.is_empty() {
+            return 0;
+        }
+        let boundary: Vec<(u32, u32)> = edge_dir
+            .iter()
+            .filter(|(key, _)| edge_count.get(*key) == Some(&1))
+            .map(|(_, dir)| *dir)
+            .collect();
+
+        let full_turn = (angle.abs() - std::f32::consts::TAU).abs() < 1e-4;
+        let step_angle = angle / steps as f32;
+        let start: BTreeMap<u32, u32> = profile.iter().map(|v| (*v, *v)).collect();
+        let mut prev = start;
+        let mut added = 0;
+
+        for step in 1..=steps {
+            let closes = full_turn && step == steps;
+            let cur: BTreeMap<u32, u32> = if closes {
+                profile.iter().map(|v| (*v, *v)).collect()
+            } else {
+                let turn = step_angle * step as f32;
+                let mut map = BTreeMap::new();
+                for &vi in &profile {
+                    let src = self.vertices[vi as usize];
+                    let mut nv = src;
+                    nv.position =
+                        rotate_around(Vec3::from_array(src.position), pivot, axis, turn).to_array();
+                    nv.normal = rotate_around(Vec3::from_array(src.normal), Vec3::ZERO, axis, turn)
+                        .to_array();
+                    let id = self.vertices.len() as u32;
+                    self.vertices.push(nv);
+                    map.insert(vi, id);
+                }
+                // Rotated copies of the profile faces.
+                let originals: Vec<Face> = faces
+                    .iter()
+                    .filter_map(|fi| self.faces.get(*fi).cloned())
+                    .collect();
+                for face in originals {
+                    self.faces.push(Face {
+                        v: [map[&face.v[0]], map[&face.v[1]], map[&face.v[2]]],
+                    });
+                    added += 1;
+                }
+                map
+            };
+
+            // Stitch the previous ring to the current one along the boundary.
+            for &(a, b) in &boundary {
+                let (pa, pb) = (prev[&a], prev[&b]);
+                let (ca, cb) = (cur[&a], cur[&b]);
+                if pa != ca && pb != cb {
+                    self.faces.push(Face { v: [pa, pb, cb] });
+                    self.faces.push(Face { v: [pa, cb, ca] });
+                    added += 2;
+                }
+            }
+            prev = cur;
+        }
+
+        self.recompute_normals();
+        added
+    }
 }
+
+/// Rotate `p` around `axis` through `pivot` by `angle` radians.
+fn rotate_around(p: Vec3, pivot: Vec3, axis: usize, angle: f32) -> Vec3 {
+    let d = p - pivot;
+    let (s, c) = angle.sin_cos();
+    let r = match axis {
+        0 => Vec3::new(d.x, d.y * c - d.z * s, d.y * s + d.z * c),
+        1 => Vec3::new(d.x * c + d.z * s, d.y, -d.x * s + d.z * c),
+        _ => Vec3::new(d.x * c - d.y * s, d.x * s + d.y * c, d.z),
+    };
+    r + pivot
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1232,5 +1350,46 @@ mod tests {
             let n = m.face_normal(face);
             assert!(n.length() > 0.9, "degenerate mirrored face");
         }
+    }
+
+    #[test]
+    fn spin_full_turn_closes_seam_and_adds_geometry() {
+        let mut m = EditableMesh::from_mesh_data(&crate::mesh::plane(1.0, [1.0; 3]));
+        let profile: BTreeSet<usize> = (0..m.faces.len()).collect();
+        let before_faces = m.faces.len();
+        let before_verts = m.vertices.len();
+        let steps = 4u32;
+        let added = m.spin(&profile, 1, Vec3::ZERO, std::f32::consts::TAU, steps);
+        assert!(added > 0, "spin should add geometry");
+        assert!(m.faces.len() > before_faces);
+        // A full turn shares the seam: only `steps - 1` intermediate rings are new.
+        assert_eq!(
+            m.vertices.len(),
+            before_verts + before_verts * (steps as usize - 1)
+        );
+        let data = m.to_mesh_data();
+        assert!(
+            data.indices
+                .iter()
+                .all(|i| (*i as usize) < data.vertices.len())
+        );
+        for face in &m.faces {
+            assert!(m.face_normal(face).length() > 0.5, "degenerate spun face");
+        }
+    }
+
+    #[test]
+    fn spin_partial_arc_keeps_open_ends() {
+        let mut m = EditableMesh::from_mesh_data(&crate::mesh::plane(1.0, [1.0; 3]));
+        let profile: BTreeSet<usize> = (0..m.faces.len()).collect();
+        let before_verts = m.vertices.len();
+        let steps = 3u32;
+        let added = m.spin(&profile, 1, Vec3::ZERO, std::f32::consts::FRAC_PI_2, steps);
+        assert!(added > 0);
+        // Partial arc makes a new ring for every step.
+        assert_eq!(
+            m.vertices.len(),
+            before_verts + before_verts * steps as usize
+        );
     }
 }

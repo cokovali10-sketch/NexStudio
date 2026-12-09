@@ -70,8 +70,9 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
   list generated from triangle indices).
 - **Mesh editing** — `EditableMesh` with extrude/inset/bevel, merge (weld to
   centroid), face subdivide (1→4), Catmull–Clark subdivision surface, knife
-  plane cut, localized loop cut, symmetrize, bridging two faces, filling holes
-  and dissolving edges; inspector buttons edit the selected mesh live.
+  plane cut, localized loop cut, symmetrize, spin (revolve), bridging two faces,
+  filling holes, dissolving edges and BSP boolean CSG (union/subtract/intersect
+  against another entity); inspector buttons edit the selected mesh live.
 - **Edit Mode** — `Tab` toggles vertex/edge/face editing (`1`/`2`/`3`) with
   viewport picking, Shift multi-select, `A`/`Alt+A`/`Ctrl+I` select
   all/none/invert, `Ctrl+L` linked select, `Alt+L` edge loop grow, selected-face
@@ -106,16 +107,19 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
   turntable (T), view presets (F1–F6), frame all (Home).
 - **Smoke mode** — `nex-editor --smoke 60 --asset assets/test_cube.gltf` renders
   a fixed number of frames, prints render stats and exits (CI-friendly).
-  `--edit` boots into face Edit Mode; `--subsurf` applies a Catmull–Clark level
-  and `--symmetrize` mirrors the half-mesh, so both pipelines can be captured
-  headlessly.
-- **Tests** — 151 unit tests over math, meshes (incl. cone/torus/terrain), editable
+  `--edit` boots into face Edit Mode; `--subsurf` applies a Catmull–Clark level,
+  `--symmetrize` mirrors the half-mesh, `--spin` revolves the ground plane and
+  `--boolean` unions the cube with the sphere, so every modeling pipeline can
+  be captured headlessly.
+- **Tests** — 157 unit tests over math, meshes (incl. cone/torus/terrain), editable
   mesh ops, glTF import/export round-trip (incl. animations + hierarchy), scene
   serialization, PBR world state, gizmo picking, frustum planes, native
   culling/transform, animation, state machine, rigging/skinning, particles,
   physics, ECS (translate/rotate/scale systems + query filter), UV smart-project
   unwrap + island packing, non-destructive modifier stack (subdivide/mirror/
-  array/solidify), sculpt brushes (draw/crease/grab/smooth), shape keys (morph
+  array/solidify) with reorder, live parameter editing and apply-to-mesh, BSP
+  boolean CSG, sculpt
+  brushes (draw/crease/grab/smooth), shape keys (morph
   blend), auto-weight rigging (bone proximity), NEX scene parsing/FFI, and
   crash-safe atomic project writes.
 

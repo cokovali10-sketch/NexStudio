@@ -2,6 +2,7 @@
 
 pub mod animation;
 pub mod blueprint;
+pub mod boolean;
 pub mod camera;
 pub mod ecs;
 pub mod editable;
@@ -26,6 +27,7 @@ pub mod uv;
 
 pub use animation::{AnimationClip, AnimationState, Keyframe};
 pub use blueprint::{Blueprint, BlueprintNode, NodeKind};
+pub use boolean::{BoolOp, boolean};
 pub use camera::Camera;
 pub use editable::EditableMesh;
 pub use math::{Mat4, Vec3};
