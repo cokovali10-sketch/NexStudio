@@ -30,7 +30,7 @@ pub use blueprint::{Blueprint, BlueprintNode, NodeKind};
 pub use boolean::{BoolOp, boolean};
 pub use camera::Camera;
 pub use editable::EditableMesh;
-pub use math::{Mat4, Vec3};
+pub use math::{Mat4, Quat, Vec3};
 pub use modifiers::{Axis, Modifier, apply_stack};
 pub use nla::{NlaStack, NlaTrack};
 pub use particles::{Emitter, Particle, ParticleSystem};

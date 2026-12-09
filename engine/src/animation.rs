@@ -125,10 +125,18 @@ fn default_tension() -> f32 {
     0.5
 }
 
-fn lerp_transform(a: Transform, b: Transform, f: f32) -> Transform {
+/// Blend two transforms: linear position/scale, quaternion-slerp rotation.
+pub(crate) fn lerp_transform(a: Transform, b: Transform, f: f32) -> Transform {
     Transform {
         position: a.position.lerp(b.position, f),
-        rotation: a.rotation.lerp(b.rotation, f),
+        // Rotation goes through quaternions: a naive Euler lerp spins the long
+        // way around (350° -> 10° sweeps -340° instead of +20°).
+        rotation: crate::math::Quat::slerp(
+            crate::math::Quat::from_euler_deg(a.rotation),
+            crate::math::Quat::from_euler_deg(b.rotation),
+            f,
+        )
+        .to_euler_deg(),
         scale: a.scale.lerp(b.scale, f),
     }
 }
@@ -293,6 +301,33 @@ mod tests {
             quarter.position.x < 2.5,
             "hermite eases in: {}",
             quarter.position.x
+        );
+    }
+
+    #[test]
+    fn rotation_sample_takes_shortest_path() {
+        // 350° -> 10° about Z must pass through ~0°, not sweep -340°.
+        let mut c = AnimationClip::new("spin");
+        c.add_keyframe(
+            0.0,
+            Transform {
+                rotation: Vec3::new(0.0, 0.0, 350.0),
+                ..Default::default()
+            },
+        );
+        c.add_keyframe(
+            1.0,
+            Transform {
+                rotation: Vec3::new(0.0, 0.0, 10.0),
+                ..Default::default()
+            },
+        );
+        let mid = c.sample(0.5);
+        let q = crate::math::Quat::from_euler_deg(mid.rotation);
+        assert!(
+            q.dot(crate::math::Quat::IDENTITY).abs() > 0.999,
+            "mid rotation should be ~0°, got euler {:?}",
+            mid.rotation
         );
     }
 }

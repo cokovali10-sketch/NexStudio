@@ -112,11 +112,8 @@ impl StateMachine {
 }
 
 fn blend(a: Transform, b: Transform, f: f32) -> Transform {
-    Transform {
-        position: a.position.lerp(b.position, f),
-        rotation: a.rotation.lerp(b.rotation, f),
-        scale: a.scale.lerp(b.scale, f),
-    }
+    // Shared with clip sampling: quaternion slerp for rotation.
+    crate::animation::lerp_transform(a, b, f)
 }
 
 #[cfg(test)]
@@ -178,5 +175,24 @@ mod tests {
         let mid = sm.update(0.5).unwrap();
         // Halfway between 0 and 10.
         assert!((mid.position.x - 5.0).abs() < 0.5);
+    }
+
+    #[test]
+    fn crossfade_rotation_takes_shortest_path() {
+        let a = Transform {
+            rotation: Vec3::new(0.0, 0.0, 350.0),
+            ..Default::default()
+        };
+        let b = Transform {
+            rotation: Vec3::new(0.0, 0.0, 10.0),
+            ..Default::default()
+        };
+        let mid = blend(a, b, 0.5);
+        let q = crate::math::Quat::from_euler_deg(mid.rotation);
+        assert!(
+            q.dot(crate::math::Quat::IDENTITY).abs() > 0.999,
+            "crossfade midpoint should be ~0°, got euler {:?}",
+            mid.rotation
+        );
     }
 }

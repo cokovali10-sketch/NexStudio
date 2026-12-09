@@ -3,7 +3,7 @@
 [![CI](https://github.com/cokovali10-sketch/NexStudio/actions/workflows/ci.yml/badge.svg)](https://github.com/cokovali10-sketch/NexStudio/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-2024-orange.svg)](Cargo.toml)
-[![Tests](https://img.shields.io/badge/tests-160-brightgreen.svg)](#what-works-today)
+[![Tests](https://img.shields.io/badge/tests-167-brightgreen.svg)](#what-works-today)
 
 A game development studio written in Rust, with **NEX** as the scripting
 language, C++ for performance-critical paths, and a modern UI. It ships a real
@@ -132,7 +132,7 @@ cargo run -p nex-editor -- --smoke 3   # headless render check, prints stats
   `--boolean` unions the cube with the sphere, `--measure` shows the distance
   overlay and `--materials` opens the material graph, so every modeling
   pipeline can be captured headlessly.
-- **Tests** — 160 unit tests over math, meshes (incl. cone/torus/terrain),
+- **Tests** — 167 unit tests over math, meshes (incl. cone/torus/terrain),
   editable mesh ops, BSP boolean CSG, glTF import/export round-trip (incl.
   animations + hierarchy), scene serialization, PBR world state, gizmo picking,
   frustum planes, native culling/transform, animation, state machine,

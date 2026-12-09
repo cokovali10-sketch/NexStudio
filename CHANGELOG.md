@@ -12,9 +12,18 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
   scalar/RGB value that applies live to the selected entity, and nodes are
   laid out relative to the canvas (they were previously drawn at absolute
   screen coordinates and clipped away). New `--materials` smoke flag.
+- `Quat` type in `engine::math` (Euler-degrees `Rz·Ry·Rx` convention matching
+  `mat_trs`, matrix conversion, shortest-path slerp), exported from the crate.
 
 ### Fixed
 
+- Rotation blending everywhere now goes through quaternions: clip sampling,
+  state-machine crossfades and the NLA stack previously lerped Euler angles,
+  spinning the long way around (350° → 10° swept −340°). NLA tracks are
+  blended as a sign-aligned weighted quaternion sum.
+- Retopo `to_mesh_data` now computes smooth area-weighted vertex normals
+  from the quads instead of hard-coding `[0, 1, 0]` for every vertex
+  (isolated vertices still fall back to +Y).
 - Linux CI build: the C++ extern block in `nex-native` was gated to Windows
   only, so `has_native` builds on Linux failed with unresolved symbols.
   CI now runs `fmt`, `build --all-targets`, `test --no-fail-fast` and

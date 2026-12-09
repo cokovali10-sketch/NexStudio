@@ -68,17 +68,30 @@ impl NlaStack {
     }
 
     /// Evaluate all tracks at `time`, blending transforms by weight.
+    ///
+    /// Rotation is blended in quaternion space (sign-aligned weighted sum,
+    /// normalized), so opposing tracks cannot cancel each other out or spin
+    /// the long way around the way a naive Euler average would.
     /// Returns None when no track contributes.
     pub fn evaluate(&self, time: f32) -> Option<Transform> {
         let mut pos = Vec3::ZERO;
-        let mut rot = Vec3::ZERO;
+        let mut rot_sum = crate::math::Quat::new(0.0, 0.0, 0.0, 0.0);
+        let mut rot_ref: Option<crate::math::Quat> = None;
         let mut scale = Vec3::ZERO;
         let mut total_w = 0.0f32;
         for track in &self.tracks {
             if let Some((t, w)) = track.sample(time) {
                 total_w += w;
                 pos += t.position * w;
-                rot += t.rotation * w;
+                let mut q = crate::math::Quat::from_euler_deg(t.rotation);
+                let reference = *rot_ref.get_or_insert(q);
+                if q.dot(reference) < 0.0 {
+                    q = q.negated();
+                }
+                rot_sum.x += q.x * w;
+                rot_sum.y += q.y * w;
+                rot_sum.z += q.z * w;
+                rot_sum.w += q.w * w;
                 scale += t.scale * w;
             }
         }
@@ -87,7 +100,7 @@ impl NlaStack {
         }
         Some(Transform {
             position: pos / total_w,
-            rotation: rot / total_w,
+            rotation: rot_sum.normalized().to_euler_deg(),
             scale: scale / total_w,
         })
     }
@@ -149,5 +162,35 @@ mod tests {
         stack.remove_track(0);
         assert!(stack.tracks.is_empty());
         assert!(stack.evaluate(0.5).is_none());
+    }
+
+    fn rot_clip(name: &str, z_deg: f32) -> AnimationClip {
+        let mut c = AnimationClip::new(name);
+        c.add_keyframe(
+            0.0,
+            Transform {
+                rotation: Vec3::new(0.0, 0.0, z_deg),
+                ..Default::default()
+            },
+        );
+        c.add_keyframe(1.0, c.keyframes[0].transform);
+        c
+    }
+
+    #[test]
+    fn rotation_blend_takes_shortest_path_in_quaternion_space() {
+        // Two tracks at 350° and 10° about Z must blend to ~0°, whereas a
+        // naive Euler average would produce 180°.
+        let mut stack = NlaStack::new();
+        stack.add_track(NlaTrack::new("a", rot_clip("a", 350.0)));
+        stack.add_track(NlaTrack::new("b", rot_clip("b", 10.0)));
+        let t = stack.evaluate(0.5).unwrap();
+        let q = crate::math::Quat::from_euler_deg(t.rotation);
+        let straight = q.dot(crate::math::Quat::IDENTITY).abs();
+        assert!(
+            straight > 0.999,
+            "blended rotation should be ~0°, got euler {:?}",
+            t.rotation
+        );
     }
 }

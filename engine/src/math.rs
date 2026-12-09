@@ -203,6 +203,173 @@ pub fn mat_trs(t: Vec3, rot_deg: Vec3, s: Vec3) -> Mat4 {
     mat_mul(mat_mul(mat_translation(t), r), mat_scale(s))
 }
 
+/// Quaternion rotation `(x, y, z, w)`, Hamilton convention.
+///
+/// Euler angles elsewhere in the engine are **degrees** with the composition
+/// `Rz * Ry * Rx` (see [`mat_trs`]); [`Quat::from_euler_deg`] and
+/// [`Quat::to_euler_deg`] use exactly that convention so rotations can be
+/// blended with slerp instead of naive Euler lerps (no long-way-around spins,
+/// no gimbal artefacts in between).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Quat {
+    pub x: f32,
+    pub y: f32,
+    pub z: f32,
+    pub w: f32,
+}
+
+impl Quat {
+    pub const IDENTITY: Self = Self {
+        x: 0.0,
+        y: 0.0,
+        z: 0.0,
+        w: 1.0,
+    };
+
+    pub fn new(x: f32, y: f32, z: f32, w: f32) -> Self {
+        Self { x, y, z, w }
+    }
+
+    /// Rotation of `rad` radians around a (assumed normalized) axis.
+    pub fn from_axis_angle(axis: Vec3, rad: f32) -> Self {
+        let (s, c) = (rad * 0.5).sin_cos();
+        Self {
+            x: axis.x * s,
+            y: axis.y * s,
+            z: axis.z * s,
+            w: c,
+        }
+    }
+
+    /// Euler angles in degrees, composed as `Rz * Ry * Rx` (matches
+    /// [`mat_trs`]): the X rotation is applied first.
+    pub fn from_euler_deg(euler_deg: Vec3) -> Self {
+        let qx = Self::from_axis_angle(Vec3::X, euler_deg.x.to_radians());
+        let qy = Self::from_axis_angle(Vec3::Y, euler_deg.y.to_radians());
+        let qz = Self::from_axis_angle(Vec3::Z, euler_deg.z.to_radians());
+        qz * qy * qx
+    }
+
+    /// Euler angles in degrees for the `Rz * Ry * Rx` composition.
+    pub fn to_euler_deg(self) -> Vec3 {
+        let q = self.normalized();
+        // Row-major rotation matrix elements we need for ZYX extraction.
+        let r20 = 2.0 * (q.x * q.z - q.y * q.w);
+        let r21 = 2.0 * (q.y * q.z + q.x * q.w);
+        let r22 = 1.0 - 2.0 * (q.x * q.x + q.y * q.y);
+        let r10 = 2.0 * (q.x * q.y + q.z * q.w);
+        let r00 = 1.0 - 2.0 * (q.y * q.y + q.z * q.z);
+        let r11 = 1.0 - 2.0 * (q.x * q.x + q.z * q.z);
+        let r12 = 2.0 * (q.y * q.z - q.x * q.w);
+        let pitch = (-r20).clamp(-1.0, 1.0).asin();
+        let (roll, yaw) = if r20.abs() > 0.999 {
+            // Gimbal lock: fold yaw into roll.
+            ((-r12).atan2(r11), 0.0)
+        } else {
+            (r21.atan2(r22), r10.atan2(r00))
+        };
+        Vec3::new(roll.to_degrees(), pitch.to_degrees(), yaw.to_degrees())
+    }
+
+    pub fn dot(self, o: Self) -> f32 {
+        self.x * o.x + self.y * o.y + self.z * o.z + self.w * o.w
+    }
+
+    pub fn length(self) -> f32 {
+        self.dot(self).sqrt()
+    }
+
+    pub fn normalized(self) -> Self {
+        let len = self.length();
+        if len > 1e-8 {
+            Self {
+                x: self.x / len,
+                y: self.y / len,
+                z: self.z / len,
+                w: self.w / len,
+            }
+        } else {
+            Self::IDENTITY
+        }
+    }
+
+    /// The same rotation with the opposite sign (double cover).
+    pub fn negated(self) -> Self {
+        Self {
+            x: -self.x,
+            y: -self.y,
+            z: -self.z,
+            w: -self.w,
+        }
+    }
+
+    /// Rotation matrix (column-major, matching [`Mat4`] layout).
+    pub fn to_mat4(self) -> Mat4 {
+        let q = self.normalized();
+        let (x, y, z, w) = (q.x, q.y, q.z, q.w);
+        let r00 = 1.0 - 2.0 * (y * y + z * z);
+        let r01 = 2.0 * (x * y - z * w);
+        let r02 = 2.0 * (x * z + y * w);
+        let r10 = 2.0 * (x * y + z * w);
+        let r11 = 1.0 - 2.0 * (x * x + z * z);
+        let r12 = 2.0 * (y * z - x * w);
+        let r20 = 2.0 * (x * z - y * w);
+        let r21 = 2.0 * (y * z + x * w);
+        let r22 = 1.0 - 2.0 * (x * x + y * y);
+        [
+            [r00, r10, r20, 0.0],
+            [r01, r11, r21, 0.0],
+            [r02, r12, r22, 0.0],
+            [0.0, 0.0, 0.0, 1.0],
+        ]
+    }
+
+    /// Spherical interpolation along the shortest arc between two rotations.
+    pub fn slerp(a: Self, b: Self, t: f32) -> Self {
+        let a = a.normalized();
+        let mut b = b.normalized();
+        let mut d = a.dot(b);
+        if d < 0.0 {
+            b = b.negated();
+            d = -d;
+        }
+        if d > 0.9995 {
+            // Very close: normalized lerp is indistinguishable and stable.
+            Self {
+                x: a.x + (b.x - a.x) * t,
+                y: a.y + (b.y - a.y) * t,
+                z: a.z + (b.z - a.z) * t,
+                w: a.w + (b.w - a.w) * t,
+            }
+            .normalized()
+        } else {
+            let theta = d.clamp(-1.0, 1.0).acos();
+            let sin = theta.sin();
+            let wa = ((1.0 - t) * theta).sin() / sin;
+            let wb = (t * theta).sin() / sin;
+            Self {
+                x: a.x * wa + b.x * wb,
+                y: a.y * wa + b.y * wb,
+                z: a.z * wa + b.z * wb,
+                w: a.w * wa + b.w * wb,
+            }
+        }
+    }
+}
+
+/// Hamilton product: `a * b` applies `b` first, then `a`.
+impl Mul for Quat {
+    type Output = Self;
+    fn mul(self, o: Self) -> Self {
+        Self {
+            x: self.w * o.x + self.x * o.w + self.y * o.z - self.z * o.y,
+            y: self.w * o.y - self.x * o.z + self.y * o.w + self.z * o.x,
+            z: self.w * o.z + self.x * o.y - self.y * o.x + self.z * o.w,
+            w: self.w * o.w - self.x * o.x - self.y * o.y - self.z * o.z,
+        }
+    }
+}
+
 /// Right-handed orthographic projection with a `0..1` depth range (wgpu).
 pub fn mat_ortho(l: f32, r: f32, b: f32, t: f32, near: f32, far: f32) -> Mat4 {
     let mut m = mat_identity();
@@ -460,5 +627,66 @@ mod tests {
             .iter()
             .all(|pl| pl[0] * behind.x + pl[1] * behind.y + pl[2] * behind.z + pl[3] >= 0.0);
         assert!(!inside_all, "behind-camera point should be culled");
+    }
+
+    fn assert_mat_close(a: &Mat4, b: &Mat4) {
+        for c in 0..4 {
+            for r in 0..4 {
+                assert!(
+                    approx(a[c][r], b[c][r]),
+                    "m[{c}][{r}]: {} vs {}",
+                    a[c][r],
+                    b[c][r]
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn quat_from_euler_matches_mat_trs() {
+        for e in [
+            Vec3::ZERO,
+            Vec3::new(30.0, 45.0, 60.0),
+            Vec3::new(-20.0, 80.0, 10.0),
+            Vec3::new(170.0, -30.0, 45.0),
+            Vec3::new(10.0, -89.0, -170.0),
+        ] {
+            let from_trs = mat_trs(Vec3::ZERO, e, Vec3::ONE);
+            let from_quat = Quat::from_euler_deg(e).to_mat4();
+            assert_mat_close(&from_quat, &from_trs);
+        }
+    }
+
+    #[test]
+    fn quat_euler_roundtrip_preserves_rotation() {
+        for e in [
+            Vec3::new(30.0, 45.0, 60.0),
+            Vec3::new(-20.0, 80.0, 10.0),
+            Vec3::new(170.0, -30.0, 45.0),
+            Vec3::new(25.0, 90.0, 40.0), // gimbal lock on Y
+            Vec3::new(25.0, -90.0, 40.0),
+        ] {
+            let q = Quat::from_euler_deg(e);
+            let back = q.to_euler_deg();
+            let q2 = Quat::from_euler_deg(back);
+            assert_mat_close(&q2.to_mat4(), &q.to_mat4());
+        }
+    }
+
+    #[test]
+    fn slerp_takes_shortest_path() {
+        // 350° -> 10° about Z: the short way passes through 0°, not 180°.
+        let a = Quat::from_euler_deg(Vec3::new(0.0, 0.0, 350.0));
+        let b = Quat::from_euler_deg(Vec3::new(0.0, 0.0, 10.0));
+        let mid = Quat::slerp(a, b, 0.5);
+        let e = mid.to_euler_deg();
+        assert!(
+            e.z.abs() < 1.0 || (e.z - 360.0).abs() < 1.0,
+            "mid z = {}",
+            e.z
+        );
+        // Endpoints are preserved.
+        assert!((Quat::slerp(a, b, 0.0).dot(a)).abs() > 0.9999);
+        assert!((Quat::slerp(a, b, 1.0).dot(b)).abs() > 0.9999);
     }
 }

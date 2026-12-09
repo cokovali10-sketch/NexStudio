@@ -35,16 +35,35 @@ impl Retopo {
         self.quads.push(Quad { v: [a, b, c, d] });
     }
 
-    /// Convert to a MeshData (triangulated quads) with normals/uvs.
+    /// Convert to a MeshData (triangulated quads) with smooth vertex normals.
+    ///
+    /// Normals are area-weighted averages of the incident triangles; isolated
+    /// vertices fall back to +Y.
     pub fn to_mesh_data(&self) -> MeshData {
-        let mut verts: Vec<Vertex> = Vec::with_capacity(self.vertices.len());
-        for p in &self.vertices {
-            verts.push(Vertex::new(p.to_array(), [0.0, 1.0, 0.0], [1.0; 3]));
-        }
+        let mut normals = vec![Vec3::ZERO; self.vertices.len()];
         let mut indices: Vec<u32> = Vec::with_capacity(self.quads.len() * 6);
         for q in &self.quads {
             // Triangulate CCW quad (a,b,c,d) -> (a,b,c),(a,c,d).
             indices.extend_from_slice(&[q.v[0], q.v[1], q.v[2], q.v[0], q.v[2], q.v[3]]);
+            for tri in [[q.v[0], q.v[1], q.v[2]], [q.v[0], q.v[2], q.v[3]]] {
+                let a = self.vertices[tri[0] as usize];
+                let b = self.vertices[tri[1] as usize];
+                let c = self.vertices[tri[2] as usize];
+                let n = (b - a).cross(c - a);
+                for &vi in &tri {
+                    normals[vi as usize] += n;
+                }
+            }
+        }
+        let mut verts: Vec<Vertex> = Vec::with_capacity(self.vertices.len());
+        for (p, n) in self.vertices.iter().zip(&normals) {
+            let n = n.normalize();
+            let normal = if n.length() > 0.5 {
+                n.to_array()
+            } else {
+                [0.0, 1.0, 0.0]
+            };
+            verts.push(Vertex::new(p.to_array(), normal, [1.0; 3]));
         }
         MeshData {
             vertices: verts,
@@ -172,6 +191,43 @@ mod tests {
         assert_eq!(r.quads.len(), 1);
         let data = r.to_mesh_data();
         assert_eq!(data.index_count(), 6);
+    }
+
+    #[test]
+    fn retopo_normals_follow_quad_orientation() {
+        // Quad in the XZ plane wound so its normal is -Y.
+        let mut r = Retopo::new();
+        let a = r.add_vertex(Vec3::new(0.0, 0.0, 0.0));
+        let b = r.add_vertex(Vec3::new(1.0, 0.0, 0.0));
+        let c = r.add_vertex(Vec3::new(1.0, 0.0, 1.0));
+        let d = r.add_vertex(Vec3::new(0.0, 0.0, 1.0));
+        r.add_quad(a, b, c, d);
+        r.add_vertex(Vec3::new(5.0, 5.0, 5.0)); // isolated: falls back to +Y
+        let data = r.to_mesh_data();
+        for v in &data.vertices[..4] {
+            assert!(
+                (v.normal[1] + 1.0).abs() < 1e-4,
+                "XZ quad normal should be -Y, got {:?}",
+                v.normal
+            );
+        }
+        assert_eq!(data.vertices[4].normal, [0.0, 1.0, 0.0]);
+
+        // Quad in the XY plane wound CCW seen from +Z.
+        let mut r = Retopo::new();
+        let a = r.add_vertex(Vec3::new(0.0, 0.0, 0.0));
+        let b = r.add_vertex(Vec3::new(1.0, 0.0, 0.0));
+        let c = r.add_vertex(Vec3::new(1.0, 1.0, 0.0));
+        let d = r.add_vertex(Vec3::new(0.0, 1.0, 0.0));
+        r.add_quad(a, b, c, d);
+        let data = r.to_mesh_data();
+        for v in &data.vertices {
+            assert!(
+                (v.normal[2] - 1.0).abs() < 1e-4,
+                "XY quad normal should be +Z, got {:?}",
+                v.normal
+            );
+        }
     }
 
     #[test]
