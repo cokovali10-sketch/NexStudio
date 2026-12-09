@@ -118,9 +118,10 @@ pub struct MaterialGraph {
     /// the viewer; the flag tracks whether the user has "applied" the link.
     pub connections: Vec<(usize, usize)>,
     pub selected: Option<usize>,
-    /// Name of the entity the node values were last synced from; a mismatch
+    /// (entity index, name) the node values were last synced from; a mismatch
     /// triggers a re-sync so switching selection loads that entity's values.
-    pub source_entity: Option<String>,
+    /// The index guards against two entities sharing a name.
+    pub source_entity: Option<(usize, String)>,
     /// Pointer offset from node origin at drag start (avoids the node jumping).
     drag_offset: Option<Vec2>,
 }
@@ -152,7 +153,7 @@ impl Default for MaterialGraph {
 
 impl MaterialGraph {
     /// Copy an entity's material values into the nodes.
-    pub fn sync_from(&mut self, entity: &Entity) {
+    pub fn sync_from(&mut self, entity: &Entity, index: usize) {
         for node in &mut self.nodes {
             match node.kind {
                 NodeKind::BaseColor => node.rgb = entity.color,
@@ -164,7 +165,7 @@ impl MaterialGraph {
                 NodeKind::Texture => {}
             }
         }
-        self.source_entity = Some(entity.name.clone());
+        self.source_entity = Some((index, entity.name.clone()));
     }
 
     /// Apply the node values to an entity's material (clamped to sane ranges).
@@ -251,14 +252,20 @@ fn load_texture_file(
 }
 
 /// Draw the material graph panel. Returns true if the graph changed.
-pub fn draw(ui: &mut egui::Ui, graph: &mut MaterialGraph, mut entity: Option<&mut Entity>) -> bool {
+pub fn draw(
+    ui: &mut egui::Ui,
+    graph: &mut MaterialGraph,
+    mut entity: Option<&mut Entity>,
+    entity_index: Option<usize>,
+) -> bool {
     let mut changed = false;
 
     // Load the selected entity's material into the nodes when it changes.
-    if let Some(entity) = entity.as_deref()
-        && graph.source_entity.as_deref() != Some(entity.name.as_str())
-    {
-        graph.sync_from(entity);
+    if let (Some(entity), Some(index)) = (entity.as_deref(), entity_index) {
+        let key = Some((index, entity.name.clone()));
+        if graph.source_entity != key {
+            graph.sync_from(entity, index);
+        }
     }
     // Fixed canvas size: taking all available space expands the window to the
     // whole screen on its first frame.
@@ -531,7 +538,7 @@ mod tests {
     #[test]
     fn sync_from_loads_entity_values_into_nodes() {
         let mut graph = MaterialGraph::default();
-        graph.sync_from(&entity());
+        graph.sync_from(&entity(), 0);
         let node = |kind: NodeKind| graph.nodes.iter().find(|n| n.kind == kind).unwrap();
         assert_eq!(node(NodeKind::BaseColor).rgb, [0.1, 0.2, 0.3]);
         assert_eq!(node(NodeKind::Metallic).scalar, 0.25);
@@ -539,13 +546,13 @@ mod tests {
         assert_eq!(node(NodeKind::Emission).rgb, [0.5, 0.25, 0.0]);
         assert_eq!(node(NodeKind::Occlusion).scalar, 0.8);
         assert_eq!(node(NodeKind::NormalScale).scalar, 1.5);
-        assert_eq!(graph.source_entity.as_deref(), Some("MatTest"));
+        assert_eq!(graph.source_entity, Some((0, "MatTest".to_string())));
     }
 
     #[test]
     fn apply_to_writes_node_values_back_and_clamps() {
         let mut graph = MaterialGraph::default();
-        graph.sync_from(&entity());
+        graph.sync_from(&entity(), 0);
         for node in &mut graph.nodes {
             match node.kind {
                 NodeKind::Metallic => node.scalar = 2.0,   // clamps to 1
@@ -569,7 +576,7 @@ mod tests {
     #[test]
     fn texture_node_tints_base_color_and_apply_is_idempotent() {
         let mut graph = MaterialGraph::default();
-        graph.sync_from(&entity());
+        graph.sync_from(&entity(), 0);
         if let Some(tex) = graph.nodes.iter_mut().find(|n| n.kind == NodeKind::Texture) {
             tex.avg_color = [0.5, 1.0, 0.0];
         }

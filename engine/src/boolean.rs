@@ -308,14 +308,23 @@ pub fn boolean(a: &EditableMesh, b: &EditableMesh, op: BoolOp) -> EditableMesh {
     // The BSP recursion depth is proportional to the polygon count, so run the
     // solve on a worker thread with a generous stack instead of risking the
     // UI thread's much smaller stack on dense meshes (e.g. a sphere).
-    let a = a.clone();
-    let b = b.clone();
-    std::thread::Builder::new()
+    // If the worker cannot be spawned (resource exhaustion), fall back to
+    // running inline rather than panicking the editor.
+    let a_owned = a.clone();
+    let b_owned = b.clone();
+    match std::thread::Builder::new()
         .stack_size(64 * 1024 * 1024)
-        .spawn(move || boolean_impl(&a, &b, op))
-        .expect("spawn boolean worker")
-        .join()
-        .expect("boolean worker panicked")
+        .spawn(move || boolean_impl(&a_owned, &b_owned, op))
+    {
+        Ok(handle) => match handle.join() {
+            Ok(result) => result,
+            Err(payload) => std::panic::resume_unwind(payload),
+        },
+        Err(e) => {
+            log::warn!("boolean worker spawn failed ({e}); solving inline");
+            boolean_impl(a, b, op)
+        }
+    }
 }
 
 fn boolean_impl(a: &EditableMesh, b: &EditableMesh, op: BoolOp) -> EditableMesh {

@@ -92,11 +92,13 @@ Each milestone has a demo that must work end-to-end before moving on.
 - Correct normal mapping, gamma, shadow direction, screenshots.
 - Remove machine-specific paths; CI runs on a clean checkout.
 
-### M1 — Mesh editing core (current)
+### M1 — Mesh editing core (done)
 Demo: open a cube, enter Edit Mode, switch Vertex/Edge/Face, box-select with
 Shift, delete, extrude/inset/bevel the selection, undo everything.
 
 - Selection model (vertex/edge/face), screen-space picking, Shift add/remove.
+- ✅ Box select: LMB drag rectangle in Edit Mode (Shift unions), respecting
+  X-ray/back-face rules (`--boxselect` smoke flag).
 - Viewport overlay: wireframe, vertex dots, selected faces, hover highlight.
 - ✅ X-ray toggle (`Alt+Z`) with back-face culling in solid mode, and linked
   select (`Ctrl+L`). Remaining: select none/invert.
@@ -197,7 +199,7 @@ Demo: build and run a small playable level with physics, AI and audio.
 
 ---
 
-## 5. First sprint (M1, in progress)
+## 5. First sprint (M1+M2, complete)
 
 1. ✅ Selection state + `SelectMode` wired into the editor.
 2. ✅ Engine topology ops: `delete_vertices`, `delete_faces`, vertex compaction.
@@ -212,8 +214,10 @@ Demo: build and run a small playable level with physics, AI and audio.
 9. ✅ Select none/invert and persistent snapping.
 10. ✅ M2 core ops: merge, face subdivide, Catmull–Clark, knife plane cut,
    localized loop cut, symmetrize, spin, bridge, fill holes, dissolve, edge
-   loops, plus a reorderable modifier stack with live parameters, spin and
-   boolean CSG. Next: bevel modifier, snap-to-vertex, mesh symmetrize preview.
+   loops, plus a reorderable modifier stack with live parameters, boolean
+   CSG, bevel modifier, snap-to-edge/face and the symmetrize preview.
+   M1/M2 are complete; current work is the M3–M7 slices marked 🟡 above and
+   the audit fixes (see CHANGELOG [Unreleased]).
 
 Acceptance: the demo above works on cube/sphere/plane, undo restores topology,
 `cargo test` and `clippy -D warnings` stay green.

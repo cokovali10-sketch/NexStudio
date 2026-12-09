@@ -31,6 +31,7 @@ impl App {
 
     /// Drop cached GPU meshes for edited entities so the next draw re-uploads.
     pub(crate) fn invalidate_edit_meshes(&mut self) {
+        self.edit_revision = self.edit_revision.wrapping_add(1);
         if let Some(r) = self.renderer.as_mut() {
             for i in 0..self.scene.entities.len() {
                 r.invalidate_asset(u32::MAX - i as u32);
@@ -79,15 +80,19 @@ impl App {
         if !self.dirty || self.last_autosave.elapsed() < INTERVAL {
             return;
         }
-        let json = self.scene.save_json();
-        match crate::crashsafe::write_atomic(&self.autosave_path(), json.as_bytes()) {
-            Ok(()) => {
-                self.last_autosave = std::time::Instant::now();
-                self.autosave_available = true;
-                self.log(Level::Info, "Autosaved project");
+        // Serialize + write on a worker thread: pretty-printing the whole
+        // scene on the UI thread would hitch the editor every interval.
+        let scene = self.scene.clone();
+        let path = self.autosave_path();
+        std::thread::spawn(move || {
+            let json = scene.save_json();
+            if let Err(e) = crate::crashsafe::write_atomic(&path, json.as_bytes()) {
+                log::error!("autosave write failed: {e}");
             }
-            Err(e) => self.log(Level::Error, format!("Autosave failed: {e}")),
-        }
+        });
+        self.last_autosave = std::time::Instant::now();
+        self.autosave_available = true;
+        self.log(Level::Info, "Autosaved project");
     }
 
     /// Restore the scene from the autosave sidecar (marked dirty: it has
@@ -206,7 +211,7 @@ impl App {
         }
         let sample = "// Nex Studio gameplay script (hot-reloaded)\n\
 fn on_start() {\n    print(\"Nex Studio: script loaded\");\n}\n\
-fn on_update(dt: f64) {\n    // Called every frame once scripting lands in Phase 4.\n}\n";
+fn on_update(dt: f64) {\n    // Called every frame by the runtime while the script is playing.\n}\n";
         match std::fs::write(&path, sample) {
             Ok(()) => {
                 self.watcher.set_path(&path);

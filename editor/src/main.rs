@@ -110,6 +110,8 @@ pub(crate) struct App {
     pub(crate) gizmo_mode: gizmo::GizmoMode,
     pub(crate) drag: Option<gizmo::DragState>,
     pub(crate) mesh_drag: Option<edit_mode::MeshDrag>,
+    /// Screen-space start corner of an in-progress box select (Edit Mode).
+    pub(crate) box_select_start: Option<egui::Pos2>,
 
     pub(crate) show_hierarchy: bool,
     pub(crate) show_inspector: bool,
@@ -203,6 +205,14 @@ pub(crate) struct App {
     pub(crate) snap_vertex: bool,
     /// Show a ghost preview of Symmetrize without applying it.
     pub(crate) symmetrize_preview: bool,
+    /// Bumped whenever an edit mesh changes; keys the symmetrize ghost cache.
+    pub(crate) edit_revision: u64,
+    /// Cached symmetrize ghost: (entity index, edit revision, axis, mesh).
+    pub(crate) sym_ghost: Option<(usize, u64, usize, nex_engine::EditableMesh)>,
+    /// Cached per-asset missing-file flags for the asset browser.
+    pub(crate) asset_missing: Vec<bool>,
+    /// When `asset_missing` was last recomputed.
+    pub(crate) asset_missing_at: Instant,
     /// Axis (0=X, 1=Y, 2=Z) used by the knife plane cut.
     pub(crate) knife_axis: usize,
     /// Sweep angle in degrees used by the spin operator.
@@ -230,6 +240,7 @@ impl App {
             gizmo_mode: gizmo::GizmoMode::Translate,
             drag: None,
             mesh_drag: None,
+            box_select_start: None,
             show_hierarchy: true,
             show_inspector: true,
             show_assets: true,
@@ -309,6 +320,10 @@ impl App {
             snap_enabled: false,
             snap_vertex: false,
             symmetrize_preview: false,
+            edit_revision: 0,
+            sym_ghost: None,
+            asset_missing: Vec::new(),
+            asset_missing_at: Instant::now(),
             knife_axis: 1,
             spin_angle_deg: 360.0,
             spin_steps: 8,
@@ -394,6 +409,26 @@ impl App {
                 app.recover_autosave();
             }
         }
+        // Smoke helper: box-select the whole viewport (all faces highlighted).
+        if std::env::args().any(|a| a == "--boxselect") {
+            if let Some(i) = app.scene.entities.iter().position(|e| e.name == "Cube") {
+                app.scene.selected = Some(i);
+            }
+            app.edit_mode = true;
+            app.ensure_edit_mesh();
+            let area = egui::Rect::from_two_pos(egui::pos2(0.0, 0.0), egui::pos2(4000.0, 4000.0));
+            app.select_in_screen_rect(
+                nex_engine::ViewportRect {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 1280.0,
+                    height: 800.0,
+                },
+                area,
+                area,
+                false,
+            );
+        }
         // Smoke helper: apply a bevel modifier stack to the cube.
         if std::env::args().any(|a| a == "--bevel") {
             if let Some(i) = app.scene.entities.iter().position(|e| e.name == "Cube") {
@@ -439,7 +474,7 @@ impl App {
                 "Autosave found — use File > Recover Autosave to restore it",
             );
         }
-        app.log(Level::Info, "Nex Studio 0.1.0 — Phase 1 (editor shell)");
+        app.log(Level::Info, "Nex Studio 0.2.0 — editor shell");
         app.nex_version = nex_scripting::nex_version();
         match &app.nex_version {
             Some(v) => app.log(Level::Info, format!("NEX toolchain: {v}")),

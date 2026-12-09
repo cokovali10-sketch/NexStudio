@@ -61,20 +61,39 @@ impl App {
         }
 
         let mut viewport = None;
-        // Snapshot before the UI runs so a frame of edits is a single undo step.
-        // Skip while an animation is playing so playback doesn't flood undo.
-        if !self.anim_state.playing {
-            self.pending_snapshot = Some(self.scene.clone());
-        } else {
-            self.pending_snapshot = None;
-        }
-
         let ctx = self.egui_ctx.clone();
         let raw_input = self
             .egui_state
             .as_mut()
             .unwrap()
             .take_egui_input(self.window.as_ref().unwrap());
+
+        // Snapshot before the UI runs so a frame of edits is a single undo step.
+        // Cloning the whole scene every frame is the editor's hottest cost, so
+        // only snapshot when this frame can actually mutate the scene: a
+        // press/move/key/text/wheel event in the incoming raw input, a pointer
+        // still held from last frame (covers the release frame of clicks), or
+        // a focused widget (keyboard editing). Skip while animation plays.
+        let pointer_was_down = ctx.input(|i| i.pointer.any_down());
+        let widget_focused = ctx.memory(|m| m.focused()).is_some();
+        let interactive = !self.anim_state.playing
+            && (pointer_was_down
+                || widget_focused
+                || raw_input.events.iter().any(|e| {
+                    matches!(
+                        e,
+                        egui::Event::PointerButton { pressed: true, .. }
+                            | egui::Event::PointerMoved(_)
+                            | egui::Event::Key { pressed: true, .. }
+                            | egui::Event::Text(_)
+                            | egui::Event::MouseWheel { .. }
+                    )
+                }));
+        if interactive {
+            self.pending_snapshot = Some(self.scene.clone());
+        } else {
+            self.pending_snapshot = None;
+        }
         let full_output = ctx.run(raw_input, |ctx| {
             egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
                 self.ui_menu(ctx, ui);

@@ -120,7 +120,7 @@ impl App {
                     self.show_ai = true;
                     self.log(
                         Level::Warn,
-                        "AI: model provider lands in Phase 4 — diagnostics context is ready",
+                        "AI: model provider is planned (roadmap M7) — diagnostics context is ready",
                     );
                     ui.close_menu();
                 }
@@ -129,14 +129,14 @@ impl App {
                     self.poll_script(true);
                     self.log(
                         Level::Warn,
-                        "AI: collected lint diagnostics; automatic patch application lands in Phase 4",
+                        "AI: collected lint diagnostics; automatic patch application is planned (roadmap M7)",
                     );
                     ui.close_menu();
                 }
                 if ui.button("Optimize Scene").clicked() {
                     self.log(
                         Level::Warn,
-                        "AI: scene optimizer lands in Phase 4",
+                        "AI: scene optimizer is planned (roadmap M7)",
                     );
                     ui.close_menu();
                 }
@@ -953,6 +953,18 @@ impl App {
                         let query = self.asset_search.to_lowercase();
                         ui.horizontal_wrapped(|ui| {
                             let assets = self.scene.assets.clone();
+                            // Missing-file flags are stat calls; cache them
+                            // instead of hitting the disk every frame.
+                            if self.asset_missing.len() != assets.len()
+                                || self.asset_missing_at.elapsed()
+                                    > std::time::Duration::from_secs(2)
+                            {
+                                self.asset_missing = assets
+                                    .iter()
+                                    .map(|a| !std::path::Path::new(&a.path).exists())
+                                    .collect();
+                                self.asset_missing_at = std::time::Instant::now();
+                            }
                             for (i, asset) in assets.iter().enumerate() {
                                 if !query.is_empty()
                                     && !asset.name.to_lowercase().contains(&query)
@@ -960,7 +972,7 @@ impl App {
                                 {
                                     continue;
                                 }
-                                let missing = !std::path::Path::new(&asset.path).exists();
+                                let missing = self.asset_missing.get(i).copied().unwrap_or(false);
                                 if ui
                                     .button(format!("▦ {}", asset.name))
                                     .on_hover_text(&asset.path)
@@ -2176,8 +2188,10 @@ impl App {
                     }
                 });
                 ui.separator();
+                let entity_index = self.scene.selected;
                 let entity = self.scene.selected_entity_mut();
-                let changed = material_graph::draw(ui, &mut self.material_graph, entity);
+                let changed =
+                    material_graph::draw(ui, &mut self.material_graph, entity, entity_index);
                 if changed {
                     self.dirty = true;
                 }
@@ -2195,8 +2209,8 @@ impl App {
             .default_width(520.0)
             .show(ctx, |ui| {
                 ui.label(
-                    "Phase 1 collects real diagnostics from the NEX toolchain so the AI layer \
-                     (Phase 4) has grounded context instead of guessing.",
+                    "Collects real diagnostics from the NEX toolchain so the AI layer \
+                     has grounded context instead of guessing.",
                 );
                 ui.separator();
                 ui.horizontal(|ui| {
@@ -2300,6 +2314,46 @@ impl App {
                             entity.transform.position,
                             entity.transform,
                         );
+                    }
+                }
+
+                // Box select: LMB drag on empty viewport area (Edit Mode).
+                if self.edit_mode
+                    && hovered.is_none()
+                    && self.mesh_drag.is_none()
+                    && self.drag.is_none()
+                {
+                    if response.drag_started_by(egui::PointerButton::Primary)
+                        && let Some(p) = pointer
+                    {
+                        self.box_select_start = Some(p);
+                    }
+                    if let Some(start) = self.box_select_start {
+                        if response.dragged_by(egui::PointerButton::Primary)
+                            && let Some(p) = pointer
+                        {
+                            let area = Rect::from_two_pos(start, p);
+                            painter.rect_filled(
+                                area,
+                                2.0,
+                                Color32::from_rgba_unmultiplied(90, 150, 255, 40),
+                            );
+                            painter.rect_stroke(
+                                area,
+                                2.0,
+                                Stroke::new(1.5_f32, style::ACCENT),
+                            );
+                        }
+                        if response.drag_stopped_by(egui::PointerButton::Primary) {
+                            self.box_select_start = None;
+                            if let Some(p) = pointer {
+                                let area = Rect::from_two_pos(start, p);
+                                if area.width() > 4.0 && area.height() > 4.0 {
+                                    let additive = ctx.input(|i| i.modifiers.shift);
+                                    self.select_in_screen_rect(viewport, rect, area, additive);
+                                }
+                            }
+                        }
                     }
                 }
 

@@ -183,6 +183,8 @@ CI-friendly. Flags compose with it:
 | `--materials` | Open the material graph window |
 | `--bevel` | Apply a bevel modifier stack to the cube |
 | `--sympreview` | Show the symmetrize ghost preview |
+| `--boxselect` | Box-select all visible elements |
+| `--autosave` | Write + recover an autosave (round-trip) |
 
 ## Controls
 
@@ -210,6 +212,7 @@ CI-friendly. Flags compose with it:
 | `Alt+Z` | Edit Mode: toggle X-ray |
 | `Ctrl+L` | Edit Mode: select linked |
 | `Alt+L` | Edit Mode: grow edge loop |
+| LMB drag (empty area) | Edit Mode: box select (`Shift` adds) |
 | `Home` | Frame all (camera frames whole scene) |
 | `Ctrl` (drag) | Snap gizmo drag to grid |
 

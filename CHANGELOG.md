@@ -8,6 +8,24 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Box select in Edit Mode: drag a rectangle on empty viewport area to select
+  every vertex/edge/face inside it (Shift unions), respecting X-ray rules.
+- Audit fixes: no more per-frame scene clone for undo snapshots (only
+  frames that can mutate the scene snapshot now), cached symmetrize ghost,
+  autosave serialization on a worker thread, cached asset missing-flags,
+  boolean worker spawn failure falls back inline instead of panicking,
+  material-graph sync keyed by (entity index, name).
+
+### Fixed
+
+- `serde_json` vulnerabilities (RUSTSEC-2026-0649/0650/0659) and yanked
+  `serde` 1.0.229: locked versions bumped (serde_json 1.0.157, serde
+  1.0.230); `cargo audit` is now clean and runs in CI.
+
+## [0.2.0] — 2026-12-09
+
+### Added
+
 - Animation events: named markers on clips (`add_event`), fired into the
   editor log when playback crosses them, including across loop wraps.
 - `CharacterController` in the physics engine: kinematic AABB character

@@ -654,6 +654,83 @@ impl App {
         }
     }
 
+    /// Select every element whose projected center falls inside `area`
+    /// (screen-space box select). `additive` (Shift) unions with the current
+    /// selection instead of replacing it. Respects X-ray/back-face rules
+    /// like click picking.
+    pub(crate) fn select_in_screen_rect(
+        &mut self,
+        viewport: ViewportRect,
+        screen: Rect,
+        area: Rect,
+        additive: bool,
+    ) {
+        let Some(index) = self.scene.selected else {
+            return;
+        };
+        let aspect = viewport.aspect();
+        let world = self.scene.world_transform(index).matrix();
+        let Some(em) = self.scene.edit_meshes.get(&index).cloned() else {
+            return;
+        };
+        let hidden = if self.xray {
+            BTreeSet::new()
+        } else {
+            hidden_vertices(&em, world, self.camera.position())
+        };
+        let inside = |local: Vec3| -> bool {
+            Self::project_local(&self.camera, world, local, aspect, screen)
+                .map(|(pos, _)| area.contains(pos))
+                .unwrap_or(false)
+        };
+        let mut picked: BTreeSet<usize> = BTreeSet::new();
+        match self.select_mode {
+            SelectMode::Vertex => {
+                for (i, v) in em.vertices.iter().enumerate() {
+                    if !self.xray && hidden.contains(&(i as u32)) {
+                        continue;
+                    }
+                    if inside(Vec3::from_array(v.position)) {
+                        picked.insert(i);
+                    }
+                }
+            }
+            SelectMode::Edge => {
+                for (i, (a, b)) in Self::edit_edges(&em).iter().enumerate() {
+                    if !self.xray && hidden.contains(a) && hidden.contains(b) {
+                        continue;
+                    }
+                    let pa = Vec3::from_array(em.vertices[*a as usize].position);
+                    let pb = Vec3::from_array(em.vertices[*b as usize].position);
+                    if inside((pa + pb) * 0.5) {
+                        picked.insert(i);
+                    }
+                }
+            }
+            SelectMode::Face => {
+                for (i, face) in em.faces.iter().enumerate() {
+                    if !self.xray {
+                        let n = mat_transform_dir(world, em.face_normal(face)).normalize();
+                        let center = to_vec3(mat_transform_point(world, em.face_center(face)));
+                        if face_faces_away(n, center, self.camera.position()) {
+                            continue;
+                        }
+                    }
+                    if inside(em.face_center(face)) {
+                        picked.insert(i);
+                    }
+                }
+            }
+        }
+        if additive {
+            self.mesh_selection.extend(picked);
+        } else {
+            self.mesh_selection = picked;
+        }
+        let count = self.mesh_selection.len();
+        self.log(Level::Info, format!("Box select: {count} element(s)"));
+    }
+
     /// Delete the current element selection. Returns `true` if anything changed.
     pub(crate) fn delete_mesh_selection(&mut self) -> bool {
         let Some(index) = self.scene.selected else {
@@ -897,6 +974,7 @@ impl App {
     }
 
     pub(crate) fn invalidate_edit_mesh(&mut self, index: usize) {
+        self.edit_revision = self.edit_revision.wrapping_add(1);
         if let Some(renderer) = self.renderer.as_mut() {
             renderer.invalidate_asset(u32::MAX - index as u32);
         }
@@ -904,7 +982,7 @@ impl App {
 
     /// Draw the edit-mode wireframe, vertices and selection highlight.
     pub(crate) fn draw_edit_overlay(
-        &self,
+        &mut self,
         painter: &Painter,
         viewport: ViewportRect,
         screen: Rect,
@@ -1082,15 +1160,28 @@ impl App {
         }
 
         // Symmetrize preview: ghost wireframe of the mirrored result.
+        // Cached per (entity, edit revision, axis) — symmetrizing clones the
+        // mesh, so doing it every frame would hitch on dense meshes.
         if self.symmetrize_preview {
-            let mut ghost = em.clone();
-            ghost.symmetrize(self.knife_axis);
+            let axis = self.knife_axis;
+            let revision = self.edit_revision;
+            let hit = matches!(
+                &self.sym_ghost,
+                Some((i, r, a, _)) if *i == index && *r == revision && *a == axis
+            );
+            if !hit {
+                let mut ghost = em.clone();
+                ghost.symmetrize(axis);
+                self.sym_ghost = Some((index, revision, axis, ghost));
+            }
             let stroke = Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 170, 60, 140));
-            for (a, b) in Self::edit_edges(&ghost) {
-                let pa = Vec3::from_array(ghost.vertices[a as usize].position);
-                let pb = Vec3::from_array(ghost.vertices[b as usize].position);
-                if let (Some(pa), Some(pb)) = (project(pa), project(pb)) {
-                    painter.line_segment([pa, pb], stroke);
+            if let Some((_, _, _, ghost)) = &self.sym_ghost {
+                for (a, b) in Self::edit_edges(ghost) {
+                    let pa = Vec3::from_array(ghost.vertices[a as usize].position);
+                    let pb = Vec3::from_array(ghost.vertices[b as usize].position);
+                    if let (Some(pa), Some(pb)) = (project(pa), project(pb)) {
+                        painter.line_segment([pa, pb], stroke);
+                    }
                 }
             }
         }
