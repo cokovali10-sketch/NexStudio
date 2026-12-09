@@ -553,6 +553,10 @@ impl App {
                             {
                                 self.apply_mesh_op(MeshOp::Symmetrize);
                             }
+                            ui.checkbox(&mut self.symmetrize_preview, "Preview")
+                                .on_hover_text(
+                                    "Show the symmetrized mesh as an orange ghost (not applied)",
+                                );
                         });
                         ui.horizontal(|ui| {
                             if ui.button("Spin").on_hover_text(

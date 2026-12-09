@@ -73,7 +73,7 @@ impl Retopo {
 }
 
 /// Closest point on a triangle to P (returns point and squared distance).
-fn closest_point_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> (Vec3, f32) {
+pub fn closest_point_triangle(p: Vec3, a: Vec3, b: Vec3, c: Vec3) -> (Vec3, f32) {
     // Check if projection falls inside the triangle (barycentric).
     let ab = b - a;
     let ac = c - a;

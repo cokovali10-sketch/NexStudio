@@ -1080,6 +1080,20 @@ impl App {
             );
             painter.circle_stroke(p, 4.0, stroke);
         }
+
+        // Symmetrize preview: ghost wireframe of the mirrored result.
+        if self.symmetrize_preview {
+            let mut ghost = em.clone();
+            ghost.symmetrize(self.knife_axis);
+            let stroke = Stroke::new(1.0_f32, Color32::from_rgba_unmultiplied(255, 170, 60, 140));
+            for (a, b) in Self::edit_edges(&ghost) {
+                let pa = Vec3::from_array(ghost.vertices[a as usize].position);
+                let pb = Vec3::from_array(ghost.vertices[b as usize].position);
+                if let (Some(pa), Some(pb)) = (project(pa), project(pb)) {
+                    painter.line_segment([pa, pb], stroke);
+                }
+            }
+        }
     }
 }
 
@@ -1090,11 +1104,13 @@ fn world_position(world: Mat4, local: Vec3) -> Vec3 {
 }
 
 /// If translating `anchor` by `delta` along `axis` lands near another vertex,
-/// return the delta that lands exactly on it (snap-to-vertex).
+/// edge or face, return the delta that lands exactly on the closest such
+/// element (snap-to-vertex/edge/face).
 ///
 /// The proximity threshold scales with the mesh's world bounding diagonal so
 /// the feel is consistent on both tiny and huge meshes. Vertices in `exclude`
-/// (the ones already being moved) are ignored.
+/// (the ones already being moved) are ignored; edges/faces touching only
+/// excluded vertices are skipped too.
 pub(crate) fn snap_translate_delta(
     em: &nex_engine::EditableMesh,
     world: Mat4,
@@ -1108,24 +1124,59 @@ pub(crate) fn snap_translate_delta(
     }
     let dir = gizmo::AXES[axis.min(2)];
     let desired = anchor + dir * delta;
+    let world_verts: Vec<Vec3> = em
+        .vertices
+        .iter()
+        .map(|v| world_position(world, Vec3::from_array(v.position)))
+        .collect();
     let mut min = Vec3::new(f32::INFINITY, f32::INFINITY, f32::INFINITY);
     let mut max = Vec3::new(f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
-    for v in &em.vertices {
-        let w = world_position(world, Vec3::from_array(v.position));
+    for w in &world_verts {
         min = Vec3::new(min.x.min(w.x), min.y.min(w.y), min.z.min(w.z));
         max = Vec3::new(max.x.max(w.x), max.y.max(w.y), max.z.max(w.z));
     }
     let threshold = (max - min).length().max(1e-4) * 0.05;
     let mut best: Option<(f32, f32)> = None;
-    for (i, v) in em.vertices.iter().enumerate() {
-        if exclude.contains(&(i as u32)) {
+    let consider = |point: Vec3, best: &mut Option<(f32, f32)>| {
+        let dist = (point - desired).length();
+        if dist <= threshold && best.is_none_or(|(bd, _)| dist < bd) {
+            *best = Some((dist, (point - anchor).dot(dir)));
+        }
+    };
+
+    // Vertices.
+    for (i, w) in world_verts.iter().enumerate() {
+        if !exclude.contains(&(i as u32)) {
+            consider(*w, &mut best);
+        }
+    }
+    // Edges: closest point on each segment not fully excluded.
+    for (a, b) in App::edit_edges(em) {
+        if exclude.contains(&a) && exclude.contains(&b) {
             continue;
         }
-        let w = world_position(world, Vec3::from_array(v.position));
-        let dist = (w - desired).length();
-        if dist <= threshold && best.is_none_or(|(bd, _)| dist < bd) {
-            best = Some((dist, (w - anchor).dot(dir)));
+        let (pa, pb) = (world_verts[a as usize], world_verts[b as usize]);
+        let ab = pb - pa;
+        let len2 = ab.dot(ab);
+        let t = if len2 > 1e-12 {
+            ((desired - pa).dot(ab) / len2).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        consider(pa + ab * t, &mut best);
+    }
+    // Faces: closest point on each triangle not fully excluded.
+    for face in &em.faces {
+        if face.v.iter().all(|vi| exclude.contains(vi)) {
+            continue;
         }
+        let (cp, _) = nex_engine::closest_point_triangle(
+            desired,
+            world_verts[face.v[0] as usize],
+            world_verts[face.v[1] as usize],
+            world_verts[face.v[2] as usize],
+        );
+        consider(cp, &mut best);
     }
     best.map(|(_, d)| d)
 }
@@ -1402,6 +1453,34 @@ mod tests {
         assert!((snapped - 1.0).abs() < 1e-4, "delta should land on x=1");
         assert!(
             snap_translate_delta(&em, id, 0, Vec3::ZERO, 0.5, &exclude).is_none(),
+            "far drag must not snap"
+        );
+    }
+
+    #[test]
+    fn snap_translate_lands_on_edge_and_face() {
+        let em = quad_patch();
+        let id = identity();
+        let exclude = BTreeSet::from([0u32]);
+        // Desired point sits on the bottom edge (0,0)-(1,0) but far from any
+        // vertex: vertex-only snapping would miss, edge snapping must hit.
+        let snapped =
+            snap_translate_delta(&em, id, 0, Vec3::ZERO, 0.45, &exclude).expect("edge snap");
+        assert!(
+            (snapped - 0.45).abs() < 1e-4,
+            "delta should stay 0.45, got {snapped}"
+        );
+        // Desired point hovers just above the quad interior: face snap.
+        let anchor = Vec3::new(0.0, 0.45, 0.03);
+        let snapped = snap_translate_delta(&em, id, 0, anchor, 0.45, &exclude).expect("face snap");
+        assert!(
+            (snapped - 0.45).abs() < 1e-4,
+            "delta should stay 0.45, got {snapped}"
+        );
+        // Far above the quad: no snap.
+        let high = Vec3::new(0.0, 0.45, 2.0);
+        assert!(
+            snap_translate_delta(&em, id, 0, high, 0.45, &exclude).is_none(),
             "far drag must not snap"
         );
     }

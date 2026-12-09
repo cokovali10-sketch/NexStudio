@@ -8,6 +8,11 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Snap-to-edge and snap-to-face for Edit Mode translation (in addition to
+  snap-to-vertex): the dragged anchor lands on the closest vertex, edge
+  point or face point within the mesh-scaled threshold.
+- Symmetrize preview: an orange ghost wireframe of the mirrored result,
+  toggled next to the Symmetrize button (`--sympreview` smoke flag).
 - Bevel modifier (width + strip segments) for the modifier stack: faces
   shrink toward their centroids, edge strips connect them and corner fans
   cap the original vertices — watertight on closed meshes (unit-tested).

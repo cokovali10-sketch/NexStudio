@@ -37,7 +37,7 @@ pub use particles::{Emitter, Particle, ParticleSystem};
 pub use physics::{Collider, PhysicsWorld, RigidBody};
 pub use procedural::{ProcTextureKind, fbm_2d, generate_texture, value_noise_2d, voronoi_2d};
 pub use renderer::{MeshKey, RenderStats, Renderer, ViewportRect};
-pub use retopo::{Quad, Retopo, snap_to_surface};
+pub use retopo::{Quad, Retopo, closest_point_triangle, snap_to_surface};
 pub use rig::{Bone, Skeleton, SkinVertex, SkinnedMesh, auto_weights, skin_mesh};
 pub use scene::{AssetRef, Entity, MeshSource, Primitive, Scene, Transform, World};
 pub use sculpt::{Brush, sculpt};

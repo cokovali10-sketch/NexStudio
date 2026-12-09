@@ -193,8 +193,10 @@ pub(crate) struct App {
     pub(crate) snap_size: f32,
     /// Keep gizmo snapping enabled without holding Ctrl.
     pub(crate) snap_enabled: bool,
-    /// Snap edit-mode translation to nearby vertices instead of a grid step.
+    /// Snap edit-mode translation to nearby vertices/edges/faces.
     pub(crate) snap_vertex: bool,
+    /// Show a ghost preview of Symmetrize without applying it.
+    pub(crate) symmetrize_preview: bool,
     /// Axis (0=X, 1=Y, 2=Z) used by the knife plane cut.
     pub(crate) knife_axis: usize,
     /// Sweep angle in degrees used by the spin operator.
@@ -297,6 +299,7 @@ impl App {
             snap_size: 0.25,
             snap_enabled: false,
             snap_vertex: false,
+            symmetrize_preview: false,
             knife_axis: 1,
             spin_angle_deg: 360.0,
             spin_steps: 8,
@@ -363,6 +366,15 @@ impl App {
             app.ensure_edit_mesh();
             app.mesh_selection.insert(0);
             app.mesh_selection.insert(1);
+        }
+        // Smoke helper: show the symmetrize ghost preview over the cube.
+        if std::env::args().any(|a| a == "--sympreview") {
+            if let Some(i) = app.scene.entities.iter().position(|e| e.name == "Cube") {
+                app.scene.selected = Some(i);
+            }
+            app.edit_mode = true;
+            app.ensure_edit_mesh();
+            app.symmetrize_preview = true;
         }
         // Smoke helper: apply a bevel modifier stack to the cube.
         if std::env::args().any(|a| a == "--bevel") {

@@ -4,7 +4,7 @@
 [![Latest release](https://img.shields.io/github/v/release/cokovali10-sketch/NexStudio)](https://github.com/cokovali10-sketch/NexStudio/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-2024-orange.svg)](Cargo.toml)
-[![Tests](https://img.shields.io/badge/tests-170-brightgreen.svg)](#features)
+[![Tests](https://img.shields.io/badge/tests-171-brightgreen.svg)](#features)
 
 A game development studio in Rust: a `wgpu` PBR engine, **NEX** scripting with
 hot reload, C++ hot paths with a pure-Rust fallback — and a built-in modeling
@@ -43,7 +43,7 @@ Vulkan/Metal/DX12 support is required. Prefer building from source? See
 - **Scriptable** — NEX lint/check/run with hot-reload diagnostics, Blueprint
   node graphs that generate NEX code, in-process DLL FFI, and an AI context
   panel that collects grounded diagnostics.
-- **CI-grade quality** — 170 unit tests, `clippy -D warnings` and `fmt` clean,
+- **CI-grade quality** — 171 unit tests, `clippy -D warnings` and `fmt` clean,
   headless smoke pipelines for every modeling feature, green on Windows and
   Ubuntu for every commit.
 
@@ -119,8 +119,9 @@ Press `Tab`, then `1`/`2`/`3` for vertex/edge/face selection:
 - **Boolean CSG** — union/subtract/intersect the selected mesh against any
   other entity (BSP tree backend, operand transformed into local space).
 - **Transforms** — gizmo targets the selection with median/individual/cursor
-  pivots, persistent grid snap and snap-to-vertex (`Ctrl` snaps per-drag);
-  normals recompute after every edit.
+  pivots, persistent grid snap and snap-to-vertex/edge/face (`Ctrl` snaps
+  per-drag); normals recompute after every edit. A **Preview** checkbox next
+  to Symmetrize shows the mirrored result as an orange ghost first.
 - **Measurement** — pick exactly two vertices (one edge, or two faces) to see
   a live distance line and HUD label.
 
@@ -179,6 +180,8 @@ CI-friendly. Flags compose with it:
 | `--boolean` | Union the cube with the sphere |
 | `--measure` | Show the two-vertex distance overlay |
 | `--materials` | Open the material graph window |
+| `--bevel` | Apply a bevel modifier stack to the cube |
+| `--sympreview` | Show the symmetrize ghost preview |
 
 ## Controls
 
