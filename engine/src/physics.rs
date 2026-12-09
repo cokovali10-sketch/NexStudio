@@ -107,6 +107,105 @@ impl PhysicsWorld {
     }
 }
 
+/// Kinematic character controller: an AABB moved by explicit per-step
+/// deltas, pulled down by gravity, grounded on the y=0 plane and on static
+/// colliders, and able to step up onto low obstacles (`step_height`).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+pub struct CharacterController {
+    /// Center of the character AABB.
+    pub position: Vec3,
+    pub half: Vec3,
+    pub velocity_y: f32,
+    pub grounded: bool,
+    /// Maximum ledge height (above the feet) the controller steps onto
+    /// instead of being blocked.
+    pub step_height: f32,
+}
+
+impl CharacterController {
+    pub fn new(position: Vec3, half: Vec3) -> Self {
+        Self {
+            position,
+            half,
+            velocity_y: 0.0,
+            grounded: false,
+            step_height: 0.4,
+        }
+    }
+
+    fn min(&self) -> Vec3 {
+        self.position - self.half
+    }
+    fn max(&self) -> Vec3 {
+        self.position + self.half
+    }
+
+    /// Advance one step: apply gravity and `move_delta` (typically the
+    /// horizontal wish movement for this step; y is replaced by gravity),
+    /// then resolve collisions axis-by-axis.
+    pub fn update(&mut self, dt: f32, move_delta: Vec3, colliders: &[Collider], gravity: f32) {
+        let dt = dt.clamp(0.0, 0.1);
+        let feet_before = self.position.y - self.half.y;
+        self.velocity_y += gravity * dt;
+        if self.velocity_y < -50.0 {
+            self.velocity_y = -50.0;
+        }
+        self.grounded = false;
+
+        // Vertical move + resolve (ground plane, landing on collider tops).
+        self.position.y += self.velocity_y * dt + move_delta.y;
+        if self.position.y - self.half.y < 0.0 {
+            self.position.y = self.half.y;
+            self.velocity_y = 0.0;
+            self.grounded = true;
+        }
+        for c in colliders {
+            if !aabb_overlap(self.min(), self.max(), c.center - c.half, c.center + c.half) {
+                continue;
+            }
+            let top = c.center.y + c.half.y;
+            if self.velocity_y <= 0.0 && feet_before >= top - 1e-4 {
+                self.position.y = top + self.half.y;
+                self.velocity_y = 0.0;
+                self.grounded = true;
+            } else if self.position.y < c.center.y {
+                self.position.y = c.center.y - c.half.y - self.half.y;
+                self.velocity_y = self.velocity_y.min(0.0);
+            }
+        }
+
+        // Horizontal move + resolve, with step-up onto low ledges.
+        self.position.x += move_delta.x;
+        self.position.z += move_delta.z;
+        for c in colliders {
+            if !aabb_overlap(self.min(), self.max(), c.center - c.half, c.center + c.half) {
+                continue;
+            }
+            let top = c.center.y + c.half.y;
+            let feet = self.position.y - self.half.y;
+            if top - feet <= self.step_height && feet < top {
+                self.position.y = top + self.half.y;
+                self.velocity_y = 0.0;
+                self.grounded = true;
+                continue;
+            }
+            // Push out along the smaller horizontal penetration axis.
+            let dx_pos = (c.center.x + c.half.x) - self.min().x;
+            let dx_neg = self.max().x - (c.center.x - c.half.x);
+            let dz_pos = (c.center.z + c.half.z) - self.min().z;
+            let dz_neg = self.max().z - (c.center.z - c.half.z);
+            let (axis, push) = [(0, dx_pos), (0, -dx_neg), (2, dz_pos), (2, -dz_neg)]
+                .into_iter()
+                .min_by(|a, b| a.1.abs().total_cmp(&b.1.abs()))
+                .unwrap_or((0, 0.0));
+            match axis {
+                0 => self.position.x += push,
+                _ => self.position.z += push,
+            }
+        }
+    }
+}
+
 fn step_body(body: &mut RigidBody, dt: f32, gravity: f32, colliders: &[Collider]) {
     body.velocity.y += gravity * dt;
     body.position += body.velocity * dt;
@@ -250,5 +349,54 @@ mod tests {
         let mut hitch = make();
         hitch.step_fixed(10.0);
         assert!(hitch.step_acc < FIXED_STEP);
+    }
+
+    #[test]
+    fn character_falls_lands_and_steps_up() {
+        let half = Vec3::new(0.3, 0.8, 0.3);
+        // Falls and lands on the ground plane.
+        let mut ch = CharacterController::new(Vec3::new(0.0, 3.0, 0.0), half);
+        for _ in 0..120 {
+            ch.update(1.0 / 60.0, Vec3::ZERO, &[], -9.81);
+        }
+        assert!(ch.grounded);
+        assert!((ch.position.y - 0.8).abs() < 1e-3);
+
+        // Steps up onto a 0.3-high box (below step_height 0.4).
+        let step_box = Collider {
+            center: Vec3::new(1.0, 0.15, 0.0),
+            half: Vec3::new(0.5, 0.15, 0.5),
+        };
+        let mut ch = CharacterController::new(Vec3::new(0.0, 0.8, 0.0), half);
+        for _ in 0..60 {
+            ch.update(
+                1.0 / 60.0,
+                Vec3::new(1.5 / 60.0, 0.0, 0.0),
+                &[step_box],
+                -9.81,
+            );
+        }
+        assert!(
+            (ch.position.y - (0.3 + 0.8)).abs() < 1e-3,
+            "should stand on the step, y={}",
+            ch.position.y
+        );
+        assert!(ch.position.x > 0.5, "should have walked onto the box");
+
+        // A 1.2-high wall blocks instead of stepping up.
+        let wall = Collider {
+            center: Vec3::new(1.0, 0.6, 0.0),
+            half: Vec3::new(0.5, 0.6, 0.5),
+        };
+        let mut ch = CharacterController::new(Vec3::new(0.0, 0.8, 0.0), half);
+        for _ in 0..120 {
+            ch.update(1.0 / 60.0, Vec3::new(1.5 / 60.0, 0.0, 0.0), &[wall], -9.81);
+        }
+        assert!(
+            ch.position.x < 0.5 + 0.3,
+            "wall should block, x={}",
+            ch.position.x
+        );
+        assert!((ch.position.y - 0.8).abs() < 1e-3);
     }
 }

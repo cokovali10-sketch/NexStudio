@@ -15,6 +15,13 @@ pub struct Keyframe {
     pub transform: Transform,
 }
 
+/// A named marker at time `t` (seconds), fired when playback crosses it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AnimEvent {
+    pub t: f32,
+    pub label: String,
+}
+
 /// An animation clip: a sorted list of keyframes.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct AnimationClip {
@@ -28,6 +35,9 @@ pub struct AnimationClip {
     /// Hermite tension for smooth interpolation (0 = linear-ish, 1 = strong ease).
     #[serde(default = "default_tension")]
     pub tension: f32,
+    /// Named markers fired when playback crosses their time.
+    #[serde(default)]
+    pub events: Vec<AnimEvent>,
 }
 
 impl AnimationClip {
@@ -38,7 +48,40 @@ impl AnimationClip {
             duration: 0.0,
             smooth: false,
             tension: default_tension(),
+            events: Vec::new(),
         }
+    }
+
+    /// Add a named event marker at `t` (seconds, clamped to the clip range).
+    pub fn add_event(&mut self, t: f32, label: impl Into<String>) {
+        let t = t.clamp(0.0, self.duration.max(0.0));
+        self.events.push(AnimEvent {
+            t,
+            label: label.into(),
+        });
+        self.events.sort_by(|a, b| a.t.total_cmp(&b.t));
+    }
+
+    /// Event labels crossed while playing from `from` to `to` seconds.
+    /// `to < from` means playback looped: events after `from` (up to the
+    /// clip end) and events up to `to` are reported, in clip order from
+    /// the wrap point.
+    pub fn crossed_events(&self, from: f32, to: f32) -> Vec<&str> {
+        let crossed = |t: f32| {
+            if to >= from {
+                t > from && t <= to
+            } else {
+                t > from || t <= to
+            }
+        };
+        let mut hits: Vec<&AnimEvent> = self.events.iter().filter(|e| crossed(e.t)).collect();
+        if to < from {
+            hits.sort_by(|a, b| {
+                let rank = |t: f32| if t > from { t - self.duration } else { t };
+                rank(a.t).total_cmp(&rank(b.t))
+            });
+        }
+        hits.into_iter().map(|e| e.label.as_str()).collect()
     }
 
     /// Add a keyframe, keeping the list sorted by time. Returns true if added.
@@ -329,5 +372,21 @@ mod tests {
             "mid rotation should be ~0°, got euler {:?}",
             mid.rotation
         );
+    }
+
+    #[test]
+    fn crossed_events_reports_in_order_including_wrap() {
+        let mut c = AnimationClip::new("walk");
+        c.add_keyframe(0.0, Transform::default());
+        c.add_keyframe(2.0, Transform::default());
+        c.add_event(0.5, "step_l");
+        c.add_event(1.5, "step_r");
+        assert_eq!(c.crossed_events(0.0, 0.4), Vec::<&str>::new());
+        assert_eq!(c.crossed_events(0.4, 0.6), vec!["step_l"]);
+        assert_eq!(c.crossed_events(0.4, 1.6), vec!["step_l", "step_r"]);
+        // Looping from 1.6 back to 0.6 crosses step_l (after wrap), in order.
+        assert_eq!(c.crossed_events(1.6, 0.6), vec!["step_l"]);
+        assert_eq!(c.crossed_events(1.6, 1.6), Vec::<&str>::new());
+        assert_eq!(c.crossed_events(0.4, 2.0), vec!["step_l", "step_r"]);
     }
 }

@@ -43,13 +43,21 @@ impl App {
         // --- Particles + animation ----------------------------------------
         self.particles.update(dt);
         self.physics.step_fixed(dt);
-        if self.anim_state.playing
-            && self.anim_state.advance(dt)
-            && let Some(t) = self.anim_state.sample()
-            && let Some(idx) = self.anim_state.target
-            && let Some(entity) = self.scene.entities.get_mut(idx)
-        {
-            entity.transform = t;
+        if self.anim_state.playing {
+            let prev_t = self.anim_state.time;
+            if self.anim_state.advance(dt) {
+                if let Some(clip) = self.anim_state.clip.clone() {
+                    for label in clip.crossed_events(prev_t, self.anim_state.time) {
+                        self.log(Level::Info, format!("[anim event] {label}"));
+                    }
+                }
+                if let Some(t) = self.anim_state.sample()
+                    && let Some(idx) = self.anim_state.target
+                    && let Some(entity) = self.scene.entities.get_mut(idx)
+                {
+                    entity.transform = t;
+                }
+            }
         }
 
         let mut viewport = None;

@@ -8,6 +8,11 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Animation events: named markers on clips (`add_event`), fired into the
+  editor log when playback crosses them, including across loop wraps.
+- `CharacterController` in the physics engine: kinematic AABB character
+  with gravity, ground/collider landing, step-up onto low ledges and wall
+  blocking (unit-tested).
 - Shadow map resolution doubled to 2048² (PCF texel size kept in sync in
   the shader), for visibly softer/cleaner shadow edges.
 - Autosave & crash recovery: dirty projects autosave every 120 s to a

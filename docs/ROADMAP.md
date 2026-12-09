@@ -44,7 +44,7 @@ video editing, full CAD accuracy.
   sculpt brushes, shape keys, auto-weight rigging.
 - Animation: clips, timeline, Hermite interpolation, state machine, NLA stack.
 - NEX integration: lint/run, scene import, optional FFI.
-- Quality: ~175 unit tests, headless smoke + screenshot, CI.
+- Quality: ~177 unit tests, headless smoke + screenshot, CI.
 
 **Honest gaps:** triangle-only mesh editing, normal-map/tangent robustness,
 shadows are a single 2048 map with 3×3 PCF (no cascades), no post-processing
@@ -154,7 +154,9 @@ Demo: rig a character, skin it, animate a walk cycle, blend idle/walk/run.
   blend-mode toggle in the NLA panel).
 - Constraints: IK, look-at, copy transform, limit.
 - Blend tree / state machine with parameters and transitions.
-- Root motion, animation events, retargeting between skeletons.
+- 🟡 Root motion remains; animation events done (named clip markers fired
+  into the editor log during playback, loop-aware). Retargeting between
+  skeletons remains.
 
 ### M5 — Rendering and look development
 Demo: a lit interior scene at 60 fps with soft shadows, AO and bloom.
@@ -174,7 +176,9 @@ Demo: build and run a small playable level with physics, AI and audio.
   accumulator (`step_fixed`, 120 Hz, anti-spiral cap); the editor frame
   loop itself is still variable-rate. Entity prefabs, scene streaming by
   region remain.
-- Rigid-body physics + character controller + triggers.
+- 🟡 Rigid-body physics + kinematic character controller done (gravity,
+  ground/collider landing, step-up ledges, wall blocking; engine-tested).
+  Character-controller editor integration, triggers remain.
 - Audio mixer, 3D sources, music, ducking.
 - Input mapping (keyboard/mouse/gamepad), rebinding.
 - Save/load, settings, localization hooks.

@@ -25,7 +25,7 @@ pub mod statemachine;
 pub mod texture_paint;
 pub mod uv;
 
-pub use animation::{AnimationClip, AnimationState, Keyframe};
+pub use animation::{AnimEvent, AnimationClip, AnimationState, Keyframe};
 pub use blueprint::{Blueprint, BlueprintNode, NodeKind};
 pub use boolean::{BoolOp, boolean};
 pub use camera::Camera;
@@ -34,7 +34,7 @@ pub use math::{Mat4, Quat, Vec3};
 pub use modifiers::{Axis, Modifier, apply_stack};
 pub use nla::{BlendMode, NlaStack, NlaTrack};
 pub use particles::{Emitter, Particle, ParticleSystem};
-pub use physics::{Collider, PhysicsWorld, RigidBody};
+pub use physics::{CharacterController, Collider, PhysicsWorld, RigidBody};
 pub use procedural::{ProcTextureKind, fbm_2d, generate_texture, value_noise_2d, voronoi_2d};
 pub use renderer::{MeshKey, RenderStats, Renderer, ViewportRect};
 pub use retopo::{Quad, Retopo, closest_point_triangle, snap_to_surface};
