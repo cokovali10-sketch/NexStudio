@@ -44,7 +44,7 @@ video editing, full CAD accuracy.
   sculpt brushes, shape keys, auto-weight rigging.
 - Animation: clips, timeline, Hermite interpolation, state machine, NLA stack.
 - NEX integration: lint/run, scene import, optional FFI.
-- Quality: ~148 unit tests, headless smoke + screenshot, CI.
+- Quality: ~151 unit tests, headless smoke + screenshot, CI.
 
 **Honest gaps:** triangle-only mesh editing, no loop cut/knife, no edge/face
 selection in the viewport yet, normal-map/tangent robustness, shadows are a
@@ -112,9 +112,11 @@ Demo: box-model a chair from a cube, add a mirror + bevel modifier, unwrap it.
 - ✅ Face subdivide (1→4 with shared edge midpoints).
 - ✅ Subdivision surface (Catmull–Clark, weld + smooth, tri output).
 - ✅ Knife plane cut at the 3D cursor along X/Y/Z (bisect, both halves).
+- ✅ Localized loop cut (slice only selected faces) and edge-loop select.
+- ✅ Symmetrize across X/Y/Z with a watertight mirror seam.
 - ✅ Bridge two selected faces, fill boundary holes, dissolve interior edges.
 - ✅ Select none/invert, persistent snap toggle.
-- ⏳ Loop cut / edge rings, spin, symmetrize.
+- ⏳ Spin, mesh symmetrize preview, boolean, modifier stack polish.
 - ⏳ Bevel modifier with width/segments/profile; weighted normals.
 - ⏳ Boolean (union/difference/intersect) via a robust backend.
 - ⏳ Snap-to-vertex/edge/face, measurement overlay, unit grid.
@@ -185,8 +187,8 @@ Demo: build and run a small playable level with physics, AI and audio.
    options (median / individual / cursor).
 9. ✅ Select none/invert and persistent snapping.
 10. ✅ M2 core ops: merge, face subdivide, Catmull–Clark, knife plane cut,
-   bridge, fill holes, dissolve edges.
-   Next: loop cut/edge rings, boolean, modifier stack polish.
+   localized loop cut, symmetrize, bridge, fill holes, dissolve, edge loops.
+   Next: boolean CSG, spin, modifier stack polish.
 
 Acceptance: the demo above works on cube/sphere/plane, undo restores topology,
 `cargo test` and `clippy -D warnings` stay green.

@@ -22,6 +22,8 @@ pub(crate) enum MeshOp {
     Bridge,
     Fill,
     Dissolve,
+    LoopCut,
+    Symmetrize,
 }
 
 /// Unique vertex indices touched by a selection in `mode`.
@@ -100,6 +102,74 @@ pub(crate) fn element_count(em: &nex_engine::EditableMesh, mode: SelectMode) -> 
         SelectMode::Edge => App::edit_edges(em).len(),
         SelectMode::Face => em.faces.len(),
     }
+}
+
+/// Grow an edge selection along the straightest continuation through each
+/// adjacent face. On quad strips this traces an edge loop/ring; on triangle
+/// meshes it follows the least-bent edge so the walk stays on one band.
+pub(crate) fn edge_loop(em: &nex_engine::EditableMesh, seed: &BTreeSet<usize>) -> BTreeSet<usize> {
+    let edges = App::edit_edges(em);
+    if edges.is_empty() {
+        return BTreeSet::new();
+    }
+    let pos = |vi: u32| Vec3::from_array(em.vertices[vi as usize].position);
+    let mut edge_index: BTreeMap<(u32, u32), usize> = BTreeMap::new();
+    for (i, (a, b)) in edges.iter().enumerate() {
+        edge_index.insert((*a, *b), i);
+    }
+    let face_edges: Vec<[usize; 3]> = em
+        .faces
+        .iter()
+        .map(|face| {
+            let mut arr = [usize::MAX; 3];
+            for i in 0..3 {
+                let a = face.v[i];
+                let b = face.v[(i + 1) % 3];
+                let key = if a < b { (a, b) } else { (b, a) };
+                if let Some(&ei) = edge_index.get(&key) {
+                    arr[i] = ei;
+                }
+            }
+            arr
+        })
+        .collect();
+    let mut adjacent: Vec<Vec<usize>> = vec![Vec::new(); edges.len()];
+    for (fi, arr) in face_edges.iter().enumerate() {
+        for &ei in arr {
+            if ei != usize::MAX {
+                adjacent[ei].push(fi);
+            }
+        }
+    }
+    let dir = |ei: usize| {
+        let (a, b) = edges[ei];
+        (pos(b) - pos(a)).normalize()
+    };
+
+    let mut selected: BTreeSet<usize> = seed.iter().copied().filter(|e| *e < edges.len()).collect();
+    let mut stack: Vec<usize> = selected.iter().copied().collect();
+    while let Some(e) = stack.pop() {
+        let d = dir(e);
+        for &fi in &adjacent[e] {
+            let best = face_edges[fi]
+                .iter()
+                .copied()
+                .filter(|c| *c != e && *c != usize::MAX)
+                .max_by(|x, y| {
+                    dir(*x)
+                        .dot(d)
+                        .abs()
+                        .partial_cmp(&dir(*y).dot(d).abs())
+                        .unwrap_or(std::cmp::Ordering::Equal)
+                });
+            if let Some(best) = best
+                && selected.insert(best)
+            {
+                stack.push(best);
+            }
+        }
+    }
+    selected
 }
 
 /// In-progress gizmo drag on Edit Mode elements. All positions are captured at
@@ -380,6 +450,28 @@ impl App {
         self.log(Level::Info, format!("Linked select: {count} element(s)"));
     }
 
+    /// Expand the edge selection along the straightest edge band.
+    pub(crate) fn select_edge_loop(&mut self) {
+        if self.select_mode != SelectMode::Edge {
+            self.log(Level::Warn, "Edge loop select works in Edge mode (press 2)");
+            return;
+        }
+        let Some(index) = self.ensure_edit_mesh() else {
+            return;
+        };
+        if self.mesh_selection.is_empty() {
+            self.log(Level::Warn, "Select an edge first, then grow its loop");
+            return;
+        }
+        let Some(em) = self.scene.edit_meshes.get(&index).cloned() else {
+            return;
+        };
+        let grown = edge_loop(&em, &self.mesh_selection);
+        let count = grown.len();
+        self.mesh_selection = grown;
+        self.log(Level::Info, format!("Edge loop: {count} edge(s)"));
+    }
+
     /// Start dragging the element selection with the gizmo.
     pub(crate) fn begin_mesh_drag(
         &self,
@@ -618,7 +710,12 @@ impl App {
             (faces, edge_pairs)
         };
 
-        if faces.is_empty() && !matches!(op, MeshOp::SubdivideSurface | MeshOp::Fill) {
+        if faces.is_empty()
+            && !matches!(
+                op,
+                MeshOp::SubdivideSurface | MeshOp::Fill | MeshOp::Symmetrize
+            )
+        {
             self.log(
                 Level::Warn,
                 "Select mesh elements first (1/2/3 switch vertex/edge/face)",
@@ -698,6 +795,21 @@ impl App {
                 let dissolved = em.dissolve_edges(&edge_pairs);
                 clear_selection = true;
                 format!("Dissolve: {dissolved} edge(s)")
+            }
+            MeshOp::LoopCut => {
+                let origin = to_vec3(mat_transform_point(inv, cursor_world));
+                let normal = mat_transform_dir(inv, gizmo::AXES[knife_axis]).normalize();
+                let created = em.cut_plane_filtered(origin, normal, Some(&faces));
+                clear_selection = true;
+                format!(
+                    "Loop cut: {} selected face(s), +{created} vertex(es)",
+                    faces.len()
+                )
+            }
+            MeshOp::Symmetrize => {
+                let added = em.symmetrize(knife_axis);
+                clear_selection = true;
+                format!("Symmetrize: mirrored {added} vertex(es)")
             }
         };
         em.recompute_normals();
@@ -1114,5 +1226,39 @@ mod tests {
         let em = quad_patch();
         let linked = linked_faces(&em, &BTreeSet::from([0usize]));
         assert_eq!(linked, BTreeSet::from([0, 1]));
+    }
+
+    fn two_quad_strip() -> nex_engine::EditableMesh {
+        let v = |p: [f32; 3]| nex_engine::mesh::Vertex::new(p, [0.0, 0.0, 1.0], [1.0; 3]);
+        nex_engine::EditableMesh {
+            vertices: vec![
+                v([0.0, 0.0, 0.0]),
+                v([1.0, 0.0, 0.0]),
+                v([2.0, 0.0, 0.0]),
+                v([0.0, 1.0, 0.0]),
+                v([1.0, 1.0, 0.0]),
+                v([2.0, 1.0, 0.0]),
+            ],
+            faces: vec![
+                nex_engine::editable::Face { v: [0, 1, 4] },
+                nex_engine::editable::Face { v: [0, 4, 3] },
+                nex_engine::editable::Face { v: [1, 2, 5] },
+                nex_engine::editable::Face { v: [1, 5, 4] },
+            ],
+        }
+    }
+
+    #[test]
+    fn edge_loop_grows_and_stays_in_bounds() {
+        let em = two_quad_strip();
+        let edges = App::edit_edges(&em);
+        let seed = edges
+            .iter()
+            .position(|&(a, b)| a == 0 && b == 1)
+            .expect("bottom edge exists");
+        let grown = edge_loop(&em, &BTreeSet::from([seed]));
+        assert!(grown.contains(&seed));
+        assert!(grown.len() >= 2, "loop should include neighbours");
+        assert!(grown.iter().all(|e| *e < edges.len()));
     }
 }

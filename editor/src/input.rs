@@ -191,6 +191,9 @@ impl App {
             if ctx.input(|i| i.modifiers.command && i.key_pressed(egui::Key::L)) {
                 self.select_linked();
             }
+            if ctx.input(|i| i.modifiers.alt && i.key_pressed(egui::Key::L)) {
+                self.select_edge_loop();
+            }
             if ctx.input(|i| i.key_pressed(egui::Key::A) && !i.modifiers.alt) {
                 self.edit_all = !self.edit_all;
                 self.mesh_selection.clear();

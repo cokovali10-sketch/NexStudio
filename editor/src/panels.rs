@@ -519,7 +519,7 @@ impl App {
                             {
                                 self.apply_mesh_op(MeshOp::SubdivideSurface);
                             }
-                            ui.label("Knife");
+                            ui.label("Axis");
                             for (axis, label) in [(0usize, "X"), (1, "Y"), (2, "Z")] {
                                 if ui
                                     .selectable_label(self.knife_axis == axis, label)
@@ -529,13 +529,29 @@ impl App {
                                 }
                             }
                             if ui
-                                .button("Cut")
+                                .button("Knife")
                                 .on_hover_text(
-                                    "Slice at the selection pivot (or 3D cursor) along the axis",
+                                    "Slice the whole mesh at the selection pivot along the axis",
                                 )
                                 .clicked()
                             {
                                 self.apply_mesh_op(MeshOp::Knife);
+                            }
+                            if ui
+                                .button("Loop cut")
+                                .on_hover_text(
+                                    "Slice only the selected faces (a localized edge loop)",
+                                )
+                                .clicked()
+                            {
+                                self.apply_mesh_op(MeshOp::LoopCut);
+                            }
+                            if ui
+                                .button("Symmetrize")
+                                .on_hover_text("Mirror the positive half onto the negative side")
+                                .clicked()
+                            {
+                                self.apply_mesh_op(MeshOp::Symmetrize);
                             }
                         });
                         ui.horizontal(|ui| {
@@ -626,6 +642,15 @@ impl App {
                                 .clicked()
                             {
                                 self.select_linked();
+                            }
+                            if ui
+                                .button("Edge loop")
+                                .on_hover_text(
+                                    "Grow selected edges along the straightest band (Alt+L)",
+                                )
+                                .clicked()
+                            {
+                                self.select_edge_loop();
                             }
                         });
                         if let Some(em) = self.scene.edit_meshes.get(&index) {

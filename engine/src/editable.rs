@@ -538,6 +538,20 @@ impl EditableMesh {
     /// new vertices are cached per edge so neighbouring faces stay connected.
     /// Returns the number of vertices created.
     pub fn cut_plane(&mut self, origin: Vec3, normal: Vec3) -> usize {
+        self.cut_plane_filtered(origin, normal, None)
+    }
+
+    /// Like [`cut_plane`](Self::cut_plane) but only splits faces in `filter`.
+    ///
+    /// Indices in `filter` refer to the face list at call time. Unselected
+    /// faces are copied through unchanged, which makes this the "loop cut"
+    /// primitive: select a strip of faces and slice only that strip.
+    pub fn cut_plane_filtered(
+        &mut self,
+        origin: Vec3,
+        normal: Vec3,
+        filter: Option<&BTreeSet<usize>>,
+    ) -> usize {
         let normal = normal.normalize();
         if normal.length() < 1e-6 {
             return 0;
@@ -548,7 +562,13 @@ impl EditableMesh {
         let mut created = 0;
         let mut result: Vec<Face> = Vec::with_capacity(self.faces.len() * 2);
         let faces = std::mem::take(&mut self.faces);
-        for face in faces {
+        for (fi, face) in faces.into_iter().enumerate() {
+            if let Some(filter) = filter
+                && !filter.contains(&fi)
+            {
+                result.push(face);
+                continue;
+            }
             let d = [
                 signed(Vec3::from_array(self.vertices[face.v[0] as usize].position)),
                 signed(Vec3::from_array(self.vertices[face.v[1] as usize].position)),
@@ -803,6 +823,72 @@ impl EditableMesh {
             self.recompute_normals();
         }
         dissolved
+    }
+
+    /// Make the mesh symmetric across the given local axis through the origin.
+    ///
+    /// The mesh is sliced at the mirror plane, the negative half is removed and
+    /// the positive half is mirrored back with reversed winding. Vertices that
+    /// lie on the plane are shared, so the result stays watertight. Returns the
+    /// number of mirrored vertices created.
+    pub fn symmetrize(&mut self, axis: usize) -> usize {
+        let axis = axis.min(2);
+        if self.vertices.is_empty() || self.faces.is_empty() {
+            return 0;
+        }
+        self.weld_by_position(1e-5);
+        let eps = 1e-5;
+        let mut normal = Vec3::ZERO;
+        match axis {
+            0 => normal.x = 1.0,
+            1 => normal.y = 1.0,
+            _ => normal.z = 1.0,
+        }
+        // Split crossing triangles so each one lies on a single side.
+        self.cut_plane(Vec3::ZERO, normal);
+
+        // Keep only faces on the positive/on-plane side.
+        let faces = std::mem::take(&mut self.faces);
+        let coord = |p: [f32; 3]| p[axis];
+        let kept: Vec<Face> = faces
+            .into_iter()
+            .filter(|f| {
+                f.v.iter()
+                    .all(|vi| coord(self.vertices[*vi as usize].position) >= -eps)
+            })
+            .collect();
+        self.faces = kept;
+        self.compact_vertices();
+
+        let mut mirror_of: BTreeMap<u32, u32> = BTreeMap::new();
+        let mut mirrored: Vec<Face> = Vec::new();
+        let mut added = 0;
+        for face in &self.faces {
+            let mut v = [0u32; 3];
+            for i in 0..3 {
+                let vi = face.v[i];
+                v[i] = *mirror_of.entry(vi).or_insert_with(|| {
+                    let pos = self.vertices[vi as usize].position;
+                    if coord(pos).abs() <= eps {
+                        vi
+                    } else {
+                        let mut vertex = self.vertices[vi as usize];
+                        vertex.position[axis] = -vertex.position[axis];
+                        self.vertices.push(vertex);
+                        added += 1;
+                        (self.vertices.len() - 1) as u32
+                    }
+                });
+            }
+            if v[0] != v[1] && v[1] != v[2] && v[0] != v[2] {
+                mirrored.push(Face {
+                    v: [v[0], v[2], v[1]],
+                });
+            }
+        }
+        self.faces.extend(mirrored);
+        self.recompute_normals();
+        added
     }
 }
 #[cfg(test)]
@@ -1099,5 +1185,52 @@ mod tests {
                 .iter()
                 .all(|i| (*i as usize) < data.vertices.len())
         );
+    }
+
+    #[test]
+    fn filtered_cut_splits_fewer_faces_than_full_cut() {
+        let mut full = EditableMesh::cube();
+        full.weld_by_position(1e-5);
+        let mut filtered = full.clone();
+        let full_created = full.cut_plane(Vec3::ZERO, Vec3::Y);
+        let filter = BTreeSet::from([0usize]);
+        let filtered_created = filtered.cut_plane_filtered(Vec3::ZERO, Vec3::Y, Some(&filter));
+        assert!(filtered_created > 0);
+        assert!(filtered_created <= full_created);
+        assert!(filtered.faces.len() < full.faces.len());
+        let data = filtered.to_mesh_data();
+        assert!(
+            data.indices
+                .iter()
+                .all(|i| (*i as usize) < data.vertices.len())
+        );
+    }
+
+    #[test]
+    fn symmetrize_produces_mirrored_vertices() {
+        let mut m = EditableMesh::cube();
+        let added = m.symmetrize(0);
+        assert!(added > 0, "half the cube should be mirrored back");
+        for v in &m.vertices {
+            let target = [-v.position[0], v.position[1], v.position[2]];
+            assert!(
+                m.vertices.iter().any(|w| {
+                    let d = Vec3::from_array(w.position) - Vec3::from_array(target);
+                    d.length() < 1e-4
+                }),
+                "missing mirror of {:?}",
+                v.position
+            );
+        }
+        let data = m.to_mesh_data();
+        assert!(
+            data.indices
+                .iter()
+                .all(|i| (*i as usize) < data.vertices.len())
+        );
+        for face in &m.faces {
+            let n = m.face_normal(face);
+            assert!(n.length() > 0.9, "degenerate mirrored face");
+        }
     }
 }

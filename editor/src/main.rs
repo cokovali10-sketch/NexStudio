@@ -317,6 +317,15 @@ impl App {
             app.ensure_edit_mesh();
             app.apply_mesh_op(edit_mode::MeshOp::SubdivideSurface);
         }
+        // Smoke helper: mirror the half-mesh to verify symmetrize headlessly.
+        if std::env::args().any(|a| a == "--symmetrize") {
+            if let Some(i) = app.scene.entities.iter().position(|e| e.name == "Cube") {
+                app.scene.selected = Some(i);
+            }
+            app.edit_mode = true;
+            app.ensure_edit_mesh();
+            app.apply_mesh_op(edit_mode::MeshOp::Symmetrize);
+        }
         app.log(Level::Info, "Nex Studio 0.1.0 — Phase 1 (editor shell)");
         app.nex_version = nex_scripting::nex_version();
         match &app.nex_version {
