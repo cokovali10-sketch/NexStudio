@@ -3,6 +3,9 @@ name = "nex-editor"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Nex Studio editor binary: 3D viewport, Edit Mode modeling tools, node graphs and the NEX diagnostics panel."
 
 [dependencies]
 nex-engine = { path = "../engine" }

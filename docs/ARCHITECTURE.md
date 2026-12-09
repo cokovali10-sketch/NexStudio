@@ -11,12 +11,26 @@ NexStudio/
   engine/        Core engine (no windowing deps beyond wgpu/winit)
     math.rs        Mat4/Vec3, projections, frustum planes
     mesh.rs        Vertex, MeshData, primitive generators, edge lists
-    editable.rs    EditableMesh: extrude / inset / bevel
+    editable.rs    EditableMesh: extrude/inset/bevel, merge, subdivide,
+                   Catmull-Clark, knife/loop cuts, symmetrize, spin, bridge,
+                   fill, dissolve
+    boolean.rs     BSP-tree CSG (union/difference/intersection)
+    modifiers.rs   Non-destructive stack: Subdivide/Mirror/Array/Solidify
     gltf_import.rs glTF 2.0 loader (flatten to meshes)
     gltf_export.rs glTF 2.0 writer (embedded base64 buffer)
     scene.rs       Scene graph, entities, world, serialization
     animation.rs   Keyframes, clips, player (linear / smoothstep)
     rig.rs         Skeleton, skinning (CPU + SkinnedMesh)
+    sculpt.rs      Draw/Crease/Grab/Smooth brushes
+    shapekeys.rs   Morph targets (authoring + blend)
+    texture_paint.rs Vertex-color paint modes
+    retopo.rs      Quad retopo + surface snap
+    uv.rs          Smart UV Project (unwrap + island packing)
+    ecs.rs         Tiny ECS (transform systems + query filter)
+    procedural.rs  Noise/voronoi texture generation
+    blueprint.rs   Visual-script graphs -> NEX code
+    statemachine.rs Animation states + transitions
+    nla.rs         Non-linear animation stack
     particles.rs   CPU particle emitter
     physics.rs     Rigid bodies, gravity, AABB collision
     renderer.rs    wgpu renderer: PBR, culling, wireframe, particles, skinning
@@ -80,5 +94,8 @@ NexStudio/
 - Crash-safe project writes (`.tmp` + `.bak`) guard against corruption on save.
 - Headless smoke mode: `nex-editor --smoke N [--asset file.gltf]` renders N
   frames and prints stats (CI-friendly, no window).
-- CI gate (`.github/workflows/ci.yml`): `cargo fmt --check`, `cargo build`,
-  `cargo test`, and `cargo clippy -- -D warnings` block the merge.
+- CI gate (`.github/workflows/ci.yml`, Windows + Ubuntu):
+  `cargo fmt --check`, `cargo build --all-targets`,
+  `cargo test --no-fail-fast`, and `cargo clippy --all-targets -- -D warnings`
+  block the merge. Tagged `v*.*.*` pushes build release binaries via
+  `.github/workflows/release.yml`.

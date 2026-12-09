@@ -2,7 +2,7 @@
 //! the crate falls back to a pure-Rust implementation behind the `no_native`
 //! cfg (emitted by `build.rs`), so the rest of the workspace still builds.
 
-#[cfg(all(target_os = "windows", has_native))]
+#[cfg(has_native)]
 unsafe extern "C" {
     fn nex_cull_aabbs(
         planes: *const f32,
@@ -12,11 +12,6 @@ unsafe extern "C" {
         out: *mut u8,
     ) -> i32;
     fn nex_transform_points(in_xyz: *const f32, count: i32, m4x4: *const f32, out_xyz: *mut f32);
-}
-
-#[cfg(not(has_native))]
-unsafe extern "C" {
-    // Rust fallback prototypes are provided by the cfg-gated free functions below.
 }
 
 /// A 3D axis-aligned bounding box.

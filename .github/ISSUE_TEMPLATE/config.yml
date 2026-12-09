@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Roadmap & architecture
+    url: https://github.com/cokovali10-sketch/NexStudio/blob/master/docs/ROADMAP.md
+    about: Check the milestone plan and architecture notes before filing.

@@ -3,14 +3,19 @@
 [![CI](https://github.com/cokovali10-sketch/NexStudio/actions/workflows/ci.yml/badge.svg)](https://github.com/cokovali10-sketch/NexStudio/actions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-2024-orange.svg)](Cargo.toml)
+[![Tests](https://img.shields.io/badge/tests-158-brightgreen.svg)](#what-works-today)
 
-A game development studio written in Rust, with **NEX** as the scripting language,
-C++ for performance-critical paths, and a modern UI. Phase 2 adds a modeling and
-animation toolset on top of the working editor: a real 3D viewport, scene graph,
-transform gizmo, project files and NEX-powered diagnostics.
+A game development studio written in Rust, with **NEX** as the scripting
+language, C++ for performance-critical paths, and a modern UI. It ships a real
+3D viewport, scene graph, transform gizmo, project files, a full mesh-modeling
+Edit Mode (including BSP boolean CSG), and NEX-powered diagnostics.
+
+![Nex Studio editor — Edit Mode on the default scene](docs/images/editor.png)
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the crate layout and data
-flow, and [CONTRIBUTING.md](CONTRIBUTING.md) for development workflow.
+flow, [docs/ROADMAP.md](docs/ROADMAP.md) for the milestone plan,
+[CHANGELOG.md](CHANGELOG.md) for release notes, and
+[CONTRIBUTING.md](CONTRIBUTING.md) for the development workflow.
 
 ## Vision
 
@@ -30,9 +35,20 @@ cargo run -p nex-editor
 cargo test --workspace
 ```
 
-Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
+Requires Rust 1.88+ (stable; see `rust-toolchain.toml`) and a GPU with
+Vulkan/Metal/DX12 support. On Linux CI installs clang plus the winit/Wayland
+libraries (`libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev`).
 
-## What works today (Phase 2)
+Quality gates (mirrored in CI on Windows + Ubuntu):
+
+```bash
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --no-fail-fast
+cargo run -p nex-editor -- --smoke 3   # headless render check, prints stats
+```
+
+## What works today
 
 - **Studio UX** — custom dark theme, top toolbar (New/Open/Save/Play/Wireframe/
   Add/Export), bottom status bar (live fps/draws/tris/particles/bodies + dirty
@@ -113,17 +129,16 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
   `--symmetrize` mirrors the half-mesh, `--spin` revolves the ground plane,
   `--boolean` unions the cube with the sphere and `--measure` shows the distance
   overlay, so every modeling pipeline can be captured headlessly.
-- **Tests** — 158 unit tests over math, meshes (incl. cone/torus/terrain), editable
-  mesh ops, glTF import/export round-trip (incl. animations + hierarchy), scene
-  serialization, PBR world state, gizmo picking, frustum planes, native
-  culling/transform, animation, state machine, rigging/skinning, particles,
-  physics, ECS (translate/rotate/scale systems + query filter), UV smart-project
-  unwrap + island packing, non-destructive modifier stack (subdivide/mirror/
-  array/solidify) with reorder, live parameter editing and apply-to-mesh, BSP
-  boolean CSG, sculpt
-  brushes (draw/crease/grab/smooth), shape keys (morph
-  blend), auto-weight rigging (bone proximity), NEX scene parsing/FFI, and
-  crash-safe atomic project writes.
+- **Tests** — 158 unit tests over math, meshes (incl. cone/torus/terrain),
+  editable mesh ops, BSP boolean CSG, glTF import/export round-trip (incl.
+  animations + hierarchy), scene serialization, PBR world state, gizmo picking,
+  frustum planes, native culling/transform, animation, state machine,
+  rigging/skinning, particles, physics, ECS (translate/rotate/scale systems +
+  query filter), UV smart-project unwrap + island packing, non-destructive
+  modifier stack (subdivide/mirror/array/solidify) with reorder, live parameter
+  editing and apply-to-mesh, sculpt brushes (draw/crease/grab/smooth), shape
+  keys (morph blend), auto-weight rigging (bone proximity), NEX scene
+  parsing/FFI, and crash-safe atomic project writes.
 
 ## Controls
 
@@ -166,23 +181,23 @@ NexStudio/
 
 ## Roadmap
 
-- Phase 0: Foundation (rendering, math, scene graph) — done
-- Phase 1: Editor v0.1 (viewport, panels, gizmo, projects, glTF, NEX lint,
-  frustum culling, material editor, play mode, wireframe, mesh editing,
-  material node graph, UV editor, texture node) — done
-- Phase 2: Modeling + animation (UV coords, UV editor, texture node, animation
-  system, timeline, NEX scene generator + import) — done
-- Phase 2b: Modeling tools (mesh editing, UV, rigging, animation) — done:
-  Smart UV Project (unwrap + island packing), non-destructive modifier stack
-  (Subdivide/Mirror/Array/Solidify), sculpt brushes (Draw/Crease/Grab/Smooth),
-  shape keys (morph authoring + blend), auto-weight rigging (bone-proximity
-  skinning, 2-bone preview), texture paint (vertex colors), Blender hotkeys
-  (Tab/1/2/3/A)
-  - remaining: retopo, texture-paint viewport brush, animation pro, procedural
-    materials
-- Phase 3: AI integration (MCP tools, auto-error detection, patching)
-- Phase 4: AAA realism (PBR, GI, physics, audio, optimization)
-- Phase 5: Polish and release
+Milestones live in [docs/ROADMAP.md](docs/ROADMAP.md); the short version:
+
+- **M0 Foundation / M1 Editor shell** — done: wgpu PBR viewport, scene graph,
+  gizmo, projects, glTF, NEX lint bridge, CI.
+- **M2 Modeling suite** — done: Edit Mode selection + ops, knife/loop cut,
+  symmetrize, spin, boolean CSG, modifier stack, snap-to-vertex, measurement
+  overlay.
+- **M3 Materials, textures and asset pipeline** — PBR node graph polish,
+  texture painting, asset pipeline.
+- **M4 Animation suite / M5 Rendering and look development** — NLA, retopo,
+  weighted normals, bevel modifier, GI/audio groundwork.
+- **M6 Game runtime and packaging / M7 Studio scale** — play-mode runtime,
+  packaging, AI integration (MCP tools, auto-error detection).
+
+Release binaries for Windows/Linux are built by
+`.github/workflows/release.yml` on every `v*.*.*` tag; see
+[CHANGELOG.md](CHANGELOG.md).
 
 ## License
 

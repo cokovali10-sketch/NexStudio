@@ -1,9 +1,11 @@
 [package]
 name = "nex-native"
 version = "0.1.0"
-edition = "2024"
-license = "MIT"
-description = "C++ hot paths for Nex Studio (SIMD-friendly geometry/frustum)."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "C++ hot paths for Nex Studio (SIMD-friendly geometry/frustum) with a pure-Rust fallback."
 
 [lib]
 name = "nex_native"

@@ -12,6 +12,8 @@ default-members = ["editor"]
 version = "0.1.0"
 edition = "2024"
 license = "MIT"
+repository = "https://github.com/cokovali10-sketch/NexStudio"
+rust-version = "1.88"
 
 [workspace.dependencies]
 wgpu = "22.1.0"

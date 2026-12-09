@@ -14,7 +14,8 @@ cargo run -p nex-editor
 
 ### Prerequisites
 
-- Rust stable (edition 2024)
+- Rust 1.88+ stable (edition 2024; `rust-toolchain.toml` pins stable +
+  rustfmt/clippy)
 - A C++ toolchain for the `native` crate:
   - Windows: clang (e.g. llvm-mingw) — set `NEX_NATIVE_CXX` to its path
   - Linux: `clang`
@@ -25,15 +26,19 @@ cargo run -p nex-editor
 
 1. Fork and create a feature branch.
 2. Make your change; keep commits focused.
-3. Run the checks before pushing:
+3. Run the checks before pushing (this is the exact CI gate):
 
 ```bash
-cargo fmt
-cargo clippy --workspace
-cargo test --workspace
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --no-fail-fast
+cargo run -p nex-editor -- --smoke 3   # headless smoke if you touched rendering
 ```
 
-4. Open a pull request describing the change and motivation.
+4. Open a pull request (template included) describing the change and motivation.
+   For viewport/UI changes, attach a screenshot — the smoke flags
+   (`--edit`, `--subsurf`, `--symmetrize`, `--spin`, `--boolean`, `--measure`)
+   produce reproducible ones.
 
 ## Code style
 

@@ -1,0 +1,52 @@
+# Nex Studio — Changelog
+
+All notable changes to Nex Studio are documented here.
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+### Fixed
+
+- Linux CI build: the C++ extern block in `nex-native` was gated to Windows
+  only, so `has_native` builds on Linux failed with unresolved symbols.
+  CI now runs `fmt`, `build --all-targets`, `test --no-fail-fast` and
+  `clippy --all-targets -D warnings` on Windows and Ubuntu.
+
+## [0.1.0]
+
+First public milestone: a working Rust game-development studio with a 3D
+modeling toolset, built on the M0–M2 roadmap in [docs/ROADMAP.md](docs/ROADMAP.md).
+
+### Added
+
+- **Engine** — wgpu PBR renderer (GGX + hemispheric ambient, emission, AO),
+  frustum culling through a C++ hot path with a pure-Rust fallback, scene
+  graph with parenting, glTF import/export round-trip, keyframe animation,
+  CPU skinning with auto-weights, particles and rigid-body physics.
+- **Editor** — dark egui studio: hierarchy, inspector, world panel, command
+  palette, bottom status bar, profiler, toasts, crash-safe project saves
+  (`.nexproj`) and frame-accurate undo/redo.
+- **Mesh modeling (Edit Mode)** — vertex/edge/face selection with X-ray,
+  linked select and edge loops; extrude/inset/bevel, merge, subdivide,
+  Catmull–Clark subdivision surface, knife and loop cuts, symmetrize,
+  spin/revolve, bridge, fill holes, dissolve; transform gizmo with
+  median/individual/cursor pivots, grid snap and snap-to-vertex; live
+  distance measurement overlay.
+- **Modifiers & CSG** — non-destructive, reorderable modifier stack
+  (Subdivide, Mirror, Array, Solidify) with live parameters, plus BSP-tree
+  boolean CSG (union/subtract/intersect) between entities.
+- **Authoring tools** — Smart UV Project + UV editor, material node graph
+  with texture node, sculpt brushes, shape keys, texture paint, blueprint
+  node graph generating NEX code, animation state machine and NLA stack.
+- **Scripting** — NEX toolchain bridge (lint/check/run with hot reload),
+  in-process DLL FFI, `NEXSCENE` scene import, AI diagnostics panel.
+- **Headless smoke pipelines** — `nex-editor --smoke N` with flags
+  `--edit`, `--subsurf`, `--symmetrize`, `--spin`, `--boolean` and
+  `--measure` for CI-friendly screenshots and render-stat checks.
+
+### Quality
+
+- 158 unit tests (engine, editor, scripting) — all green.
+- `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt`
+  clean.

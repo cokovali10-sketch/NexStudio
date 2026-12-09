@@ -3,6 +3,9 @@ name = "nex-scripting"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Bridge to the external NEX scripting toolchain: lint, check, run, hot reload and shared-library FFI."
 
 [dependencies]
 libloading = "0.8"
