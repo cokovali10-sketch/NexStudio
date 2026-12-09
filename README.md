@@ -101,7 +101,8 @@ cargo run -p nex-editor -- --smoke 3   # headless render check, prints stats
   screen-space dragging; camera orbit/pan/zoom, fly mode, turntable, view
   presets (F1–F6) and frame-all (`Home`).
 - Frame-accurate undo/redo (`Ctrl+Z`/`Ctrl+Y`); crash-safe `project.nexproj`
-  JSON saves with atomic write + backup.
+  JSON saves with atomic write + backup, periodic autosave of dirty projects
+  and `File > Recover Autosave` after a crash.
 - Profiler window: FPS graph and draw/triangle/culled history with CPU frame
   time stats.
 

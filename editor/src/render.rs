@@ -26,6 +26,7 @@ impl App {
         }
         self.script_poll += dt;
         self.poll_script(false);
+        self.maybe_autosave();
 
         // --- Fly camera (WASD + QE + Shift) -------------------------------
         let fly = self.egui_ctx.input(|i| {

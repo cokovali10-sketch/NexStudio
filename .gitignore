@@ -13,6 +13,8 @@ Thumbs.db
 
 # Local project files (user data)
 *.nexproj
+*.nexproj.autosave
+*.nexproj.autosave.bak
 
 # Headless smoke screenshots (regenerate with --screenshot)
 smoke*.png

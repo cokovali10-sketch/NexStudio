@@ -175,6 +175,10 @@ pub(crate) struct App {
     pub(crate) console: Vec<ConsoleLine>,
     pub(crate) project_path: PathBuf,
     pub(crate) dirty: bool,
+    /// When the last autosave was written (dirty projects autosave periodically).
+    pub(crate) last_autosave: Instant,
+    /// An autosave file exists from a previous session (crash recovery).
+    pub(crate) autosave_available: bool,
 
     pub(crate) watcher: nex_scripting::ScriptWatcher,
     pub(crate) nex_version: Option<String>,
@@ -285,6 +289,8 @@ impl App {
             console: Vec::new(),
             project_path: PathBuf::from(PROJECT_FILE),
             dirty: false,
+            last_autosave: Instant::now(),
+            autosave_available: false,
             watcher: nex_scripting::ScriptWatcher::new(SCRIPT_FILE),
             nex_version: None,
             script_poll: 0.0,
@@ -379,6 +385,15 @@ impl App {
             app.ensure_edit_mesh();
             app.symmetrize_preview = true;
         }
+        // Smoke helper: write an autosave and recover it back (round-trip).
+        if std::env::args().any(|a| a == "--autosave") {
+            let json = app.scene.save_json();
+            let path = app.autosave_path();
+            if crate::crashsafe::write_atomic(&path, json.as_bytes()).is_ok() {
+                app.autosave_available = true;
+                app.recover_autosave();
+            }
+        }
         // Smoke helper: apply a bevel modifier stack to the cube.
         if std::env::args().any(|a| a == "--bevel") {
             if let Some(i) = app.scene.entities.iter().position(|e| e.name == "Cube") {
@@ -415,6 +430,14 @@ impl App {
             app.edit_mode = true;
             app.ensure_edit_mesh();
             app.apply_mesh_op(edit_mode::MeshOp::Symmetrize);
+        }
+        // Crash recovery: surface a leftover autosave from a previous session.
+        if app.autosave_path().exists() {
+            app.autosave_available = true;
+            app.log(
+                Level::Warn,
+                "Autosave found — use File > Recover Autosave to restore it",
+            );
         }
         app.log(Level::Info, "Nex Studio 0.1.0 — Phase 1 (editor shell)");
         app.nex_version = nex_scripting::nex_version();

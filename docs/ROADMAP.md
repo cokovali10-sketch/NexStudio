@@ -181,7 +181,10 @@ Demo: build and run a small playable level with physics, AI and audio.
 - `nex build` packages a standalone Windows/Linux game.
 
 ### M7 — Studio scale
-- Snapshot history, autosave, crash recovery, versioned project format.
+- 🟡 Autosave + crash recovery done (120 s sidecar autosave of dirty
+  projects, `File > Recover Autosave`, cleared on save; startup detection
+  warns about leftovers). Snapshot history UI remains. Project format is
+  versioned (`PROJECT_FORMAT`, currently 3, newer files rejected cleanly).
 - Multi-scene/prefab workflow and asset references.
 - Plugin/extension API for tools and importers.
 - AI assistant grounded in scene + diagnostics (optional, local-first).

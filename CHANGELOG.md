@@ -8,6 +8,10 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Autosave & crash recovery: dirty projects autosave every 120 s to a
+  `.autosave` sidecar (cleared on explicit save), startup warns about
+  leftovers, and `File > Recover Autosave` restores them. `--autosave`
+  smoke flag round-trips the path headlessly.
 - NLA blend modes: tracks can be Replace (weighted-averaged base pose) or
   Additive (rest-relative offset layered on top, quaternion delta for
   rotation), selectable per track in the NLA panel.

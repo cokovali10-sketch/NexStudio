@@ -57,10 +57,62 @@ impl App {
             return;
         }
         self.dirty = false;
+        self.last_autosave = std::time::Instant::now();
+        // A successful save supersedes any autosave.
+        let _ = std::fs::remove_file(self.autosave_path());
+        self.autosave_available = false;
         self.log(
             Level::Info,
             format!("Saved {}", self.project_path.display()),
         );
+    }
+
+    /// Path of the autosave sidecar for the current project.
+    pub(crate) fn autosave_path(&self) -> std::path::PathBuf {
+        std::path::PathBuf::from(format!("{}.autosave", self.project_path.display()))
+    }
+
+    /// Periodically persist a dirty scene next to the project file so a
+    /// crash/hang never loses more than the autosave interval of work.
+    pub(crate) fn maybe_autosave(&mut self) {
+        const INTERVAL: std::time::Duration = std::time::Duration::from_secs(120);
+        if !self.dirty || self.last_autosave.elapsed() < INTERVAL {
+            return;
+        }
+        let json = self.scene.save_json();
+        match crate::crashsafe::write_atomic(&self.autosave_path(), json.as_bytes()) {
+            Ok(()) => {
+                self.last_autosave = std::time::Instant::now();
+                self.autosave_available = true;
+                self.log(Level::Info, "Autosaved project");
+            }
+            Err(e) => self.log(Level::Error, format!("Autosave failed: {e}")),
+        }
+    }
+
+    /// Restore the scene from the autosave sidecar (marked dirty: it has
+    /// not been explicitly saved yet).
+    pub(crate) fn recover_autosave(&mut self) {
+        let path = self.autosave_path();
+        match std::fs::read_to_string(&path) {
+            Ok(json) => match Scene::load_json(&json) {
+                Ok(scene) => {
+                    self.scene = scene;
+                    self.dirty = true;
+                    self.undo.clear();
+                    self.redo.clear();
+                    self.anim_clip = nex_engine::AnimationClip::new("New Clip");
+                    self.anim_state = nex_engine::AnimationState::default();
+                    self.invalidate_edit_meshes();
+                    self.log(
+                        Level::Info,
+                        format!("Recovered autosave {}", path.display()),
+                    );
+                }
+                Err(e) => self.log(Level::Error, format!("Invalid autosave file: {e}")),
+            },
+            Err(e) => self.log(Level::Error, format!("Recover autosave failed: {e}")),
+        }
     }
 
     pub(crate) fn open_project(&mut self) {

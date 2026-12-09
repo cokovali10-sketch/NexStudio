@@ -26,6 +26,16 @@ impl App {
                     self.save_project();
                     ui.close_menu();
                 }
+                if ui
+                    .add_enabled(
+                        self.autosave_available,
+                        egui::Button::new("Recover Autosave…"),
+                    )
+                    .clicked()
+                {
+                    self.recover_autosave();
+                    ui.close_menu();
+                }
                 ui.separator();
                 let play_label = if self.playing {
                     "■ Stop  (Ctrl+P)"
