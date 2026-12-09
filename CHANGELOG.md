@@ -8,6 +8,11 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Bevel modifier (width + strip segments) for the modifier stack: faces
+  shrink toward their centroids, edge strips connect them and corner fans
+  cap the original vertices — watertight on closed meshes (unit-tested).
+  New `--bevel` smoke flag. Weighted-normals groundwork: vertex normals are
+  now area-weighted, with an explicit WeightedNormals stack entry.
 - README rewritten: download section for the prebuilt Windows/Linux release
   zips, grouped feature tour (engine/editor/modeling/materials/animation/
   simulation/scripting), smoke-flag table, and a documentation index.

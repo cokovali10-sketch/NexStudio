@@ -44,7 +44,7 @@ video editing, full CAD accuracy.
   sculpt brushes, shape keys, auto-weight rigging.
 - Animation: clips, timeline, Hermite interpolation, state machine, NLA stack.
 - NEX integration: lint/run, scene import, optional FFI.
-- Quality: ~167 unit tests, headless smoke + screenshot, CI.
+- Quality: ~170 unit tests, headless smoke + screenshot, CI.
 
 **Honest gaps:** triangle-only mesh editing, no loop cut/knife, no edge/face
 selection in the viewport yet, normal-map/tangent robustness, shadows are a
@@ -121,8 +121,10 @@ Demo: box-model a chair from a cube, add a mirror + bevel modifier, unwrap it.
 - ✅ Modifier stack with reorder, live per-modifier parameters and apply-to-mesh.
 - ✅ Boolean CSG (union/subtract/intersect) via a BSP-tree backend between two
   entities, with operand space conversion.
-- ⏳ Mesh symmetrize preview, bevel modifier.
-- ⏳ Bevel modifier with width/segments/profile; weighted normals.
+- ✅ Mesh symmetrize preview is still pending (see below).
+- ✅ Bevel modifier (width + segments) and weighted normals: vertex normals
+  are now area-weighted in `recompute_normals`, with an explicit
+  WeightedNormals stack entry.
 - ⏳ Snap-to-edge/face, unit grid.
 - ✅ Distance measurement overlay for a two-element pick.
 

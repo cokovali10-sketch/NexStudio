@@ -132,7 +132,12 @@ impl EditableMesh {
             v.normal = [0.0; 3];
         }
         for face in &self.faces {
-            let n = self.face_normal(face);
+            // Unnormalized cross product: magnitude = 2 * face area, so larger
+            // faces weight the vertex normal more (area-weighted normals).
+            let a = Vec3::from_array(self.vertices[face.v[0] as usize].position);
+            let b = Vec3::from_array(self.vertices[face.v[1] as usize].position);
+            let c = Vec3::from_array(self.vertices[face.v[2] as usize].position);
+            let n = (b - a).cross(c - a);
             for &vi in &face.v {
                 if let Some(v) = self.vertices.get_mut(vi as usize) {
                     v.normal[0] += n.x;

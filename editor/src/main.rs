@@ -364,6 +364,18 @@ impl App {
             app.mesh_selection.insert(0);
             app.mesh_selection.insert(1);
         }
+        // Smoke helper: apply a bevel modifier stack to the cube.
+        if std::env::args().any(|a| a == "--bevel") {
+            if let Some(i) = app.scene.entities.iter().position(|e| e.name == "Cube") {
+                app.scene.selected = Some(i);
+            }
+            app.modifiers = vec![nex_engine::Modifier::Bevel {
+                width: 0.08,
+                segments: 2,
+            }];
+            app.show_modifiers = true;
+            app.apply_modifier_stack();
+        }
         // Smoke helper: open the material graph to verify node value editing.
         if std::env::args().any(|a| a == "--materials") {
             if let Some(i) = app.scene.entities.iter().position(|e| e.name == "Cube") {

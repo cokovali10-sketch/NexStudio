@@ -1736,6 +1736,15 @@ impl App {
                         self.modifiers
                             .push(nex_engine::Modifier::Solidify { thickness: 0.1 });
                     }
+                    if ui.button("Bevel").clicked() {
+                        self.modifiers.push(nex_engine::Modifier::Bevel {
+                            width: 0.05,
+                            segments: 2,
+                        });
+                    }
+                    if ui.button("Weighted Normals").clicked() {
+                        self.modifiers.push(nex_engine::Modifier::WeightedNormals);
+                    }
                 });
                 ui.separator();
                 let mut remove: Option<usize> = None;
@@ -1799,6 +1808,19 @@ impl App {
                                 );
                             });
                         }
+                        nex_engine::Modifier::Bevel { width, segments } => {
+                            ui.horizontal(|ui| {
+                                ui.label("Width");
+                                ui.add(egui::DragValue::new(width).speed(0.005).range(0.001..=1.0));
+                                ui.add(
+                                    egui::DragValue::new(segments)
+                                        .speed(0.2)
+                                        .range(1..=8)
+                                        .prefix("segments "),
+                                );
+                            });
+                        }
+                        nex_engine::Modifier::WeightedNormals => {}
                     }
                 }
                 if let Some(i) = move_up
