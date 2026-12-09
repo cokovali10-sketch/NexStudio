@@ -512,7 +512,21 @@ impl App {
         };
         let world = self.scene.world_transform(index).matrix();
         let inv = mat_inverse(world);
-        let delta = md.drag.world_delta(pointer);
+        let mut delta = md.drag.world_delta(pointer);
+        let mut grid = snap;
+        // Vertex snapping only makes sense for translation; nudge the delta so
+        // the anchor vertex lands exactly on a nearby vertex.
+        if self.snap_vertex && md.drag.mode == gizmo::GizmoMode::Translate {
+            let anchor = md.start.first().map(|s| s.2).unwrap_or_default();
+            let exclude: BTreeSet<u32> = md.start.iter().map(|s| s.0).collect();
+            if let Some(em) = self.scene.edit_meshes.get(&index)
+                && let Some(d) =
+                    snap_translate_delta(em, world, md.drag.axis, anchor, delta, &exclude)
+            {
+                delta = d;
+                grid = None;
+            }
+        }
         let Some(em) = self.scene.edit_meshes.get_mut(&index) else {
             return;
         };
@@ -521,7 +535,7 @@ impl App {
                 md.drag.mode,
                 md.drag.axis,
                 delta,
-                snap,
+                grid,
                 pivot,
                 world,
                 inv,
@@ -1018,6 +1032,53 @@ impl App {
     }
 }
 
+/// World-space position of a local point through `world`.
+fn world_position(world: Mat4, local: Vec3) -> Vec3 {
+    let w = mat_transform_point(world, local);
+    Vec3::new(w[0], w[1], w[2])
+}
+
+/// If translating `anchor` by `delta` along `axis` lands near another vertex,
+/// return the delta that lands exactly on it (snap-to-vertex).
+///
+/// The proximity threshold scales with the mesh's world bounding diagonal so
+/// the feel is consistent on both tiny and huge meshes. Vertices in `exclude`
+/// (the ones already being moved) are ignored.
+pub(crate) fn snap_translate_delta(
+    em: &nex_engine::EditableMesh,
+    world: Mat4,
+    axis: usize,
+    anchor: Vec3,
+    delta: f32,
+    exclude: &BTreeSet<u32>,
+) -> Option<f32> {
+    if em.vertices.is_empty() {
+        return None;
+    }
+    let dir = gizmo::AXES[axis.min(2)];
+    let desired = anchor + dir * delta;
+    let mut min = Vec3::new(f32::INFINITY, f32::INFINITY, f32::INFINITY);
+    let mut max = Vec3::new(f32::NEG_INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+    for v in &em.vertices {
+        let w = world_position(world, Vec3::from_array(v.position));
+        min = Vec3::new(min.x.min(w.x), min.y.min(w.y), min.z.min(w.z));
+        max = Vec3::new(max.x.max(w.x), max.y.max(w.y), max.z.max(w.z));
+    }
+    let threshold = (max - min).length().max(1e-4) * 0.05;
+    let mut best: Option<(f32, f32)> = None;
+    for (i, v) in em.vertices.iter().enumerate() {
+        if exclude.contains(&(i as u32)) {
+            continue;
+        }
+        let w = world_position(world, Vec3::from_array(v.position));
+        let dist = (w - desired).length();
+        if dist <= threshold && best.is_none_or(|(bd, _)| dist < bd) {
+            best = Some((dist, (w - anchor).dot(dir)));
+        }
+    }
+    best.map(|(_, d)| d)
+}
+
 /// Transform one vertex from its drag-start local position.
 ///
 /// The operation runs in world space (where the gizmo axes live) and is mapped
@@ -1274,5 +1335,23 @@ mod tests {
         assert!(grown.contains(&seed));
         assert!(grown.len() >= 2, "loop should include neighbours");
         assert!(grown.iter().all(|e| *e < edges.len()));
+    }
+
+    #[test]
+    fn snap_translate_lands_on_nearest_vertex_only_when_close() {
+        let v = |p: [f32; 3]| nex_engine::mesh::Vertex::new(p, [0.0, 1.0, 0.0], [1.0; 3]);
+        let em = nex_engine::EditableMesh {
+            vertices: vec![v([0.0, 0.0, 0.0]), v([1.0, 0.0, 0.0])],
+            faces: vec![],
+        };
+        let id = identity();
+        let exclude = BTreeSet::from([0u32]);
+        let snapped =
+            snap_translate_delta(&em, id, 0, Vec3::ZERO, 0.97, &exclude).expect("near vertex");
+        assert!((snapped - 1.0).abs() < 1e-4, "delta should land on x=1");
+        assert!(
+            snap_translate_delta(&em, id, 0, Vec3::ZERO, 0.5, &exclude).is_none(),
+            "far drag must not snap"
+        );
     }
 }

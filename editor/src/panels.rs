@@ -668,6 +668,8 @@ impl App {
                         ui.horizontal(|ui| {
                             ui.checkbox(&mut self.snap_enabled, "Snap")
                                 .on_hover_text("Always snap gizmo drags (Ctrl also works)");
+                            ui.checkbox(&mut self.snap_vertex, "Vertex")
+                                .on_hover_text("Snap translation to the nearest vertex");
                             ui.add(
                                 egui::DragValue::new(&mut self.snap_size)
                                     .speed(0.01)

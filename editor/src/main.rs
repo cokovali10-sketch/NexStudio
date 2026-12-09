@@ -193,6 +193,8 @@ pub(crate) struct App {
     pub(crate) snap_size: f32,
     /// Keep gizmo snapping enabled without holding Ctrl.
     pub(crate) snap_enabled: bool,
+    /// Snap edit-mode translation to nearby vertices instead of a grid step.
+    pub(crate) snap_vertex: bool,
     /// Axis (0=X, 1=Y, 2=Z) used by the knife plane cut.
     pub(crate) knife_axis: usize,
     /// Sweep angle in degrees used by the spin operator.
@@ -294,6 +296,7 @@ impl App {
             screenshot_path: arg_value("--screenshot").map(PathBuf::from),
             snap_size: 0.25,
             snap_enabled: false,
+            snap_vertex: false,
             knife_axis: 1,
             spin_angle_deg: 360.0,
             spin_steps: 8,

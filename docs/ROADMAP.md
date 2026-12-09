@@ -44,7 +44,7 @@ video editing, full CAD accuracy.
   sculpt brushes, shape keys, auto-weight rigging.
 - Animation: clips, timeline, Hermite interpolation, state machine, NLA stack.
 - NEX integration: lint/run, scene import, optional FFI.
-- Quality: ~157 unit tests, headless smoke + screenshot, CI.
+- Quality: ~158 unit tests, headless smoke + screenshot, CI.
 
 **Honest gaps:** triangle-only mesh editing, no loop cut/knife, no edge/face
 selection in the viewport yet, normal-map/tangent robustness, shadows are a
@@ -117,13 +117,13 @@ Demo: box-model a chair from a cube, add a mirror + bevel modifier, unwrap it.
 - ✅ Spin (revolve selected profile faces around X/Y/Z with configurable
   angle and ring count; full turns share the seam).
 - ✅ Bridge two selected faces, fill boundary holes, dissolve interior edges.
-- ✅ Select none/invert, persistent snap toggle.
+- ✅ Select none/invert, persistent grid and snap-to-vertex translation.
 - ✅ Modifier stack with reorder, live per-modifier parameters and apply-to-mesh.
 - ✅ Boolean CSG (union/subtract/intersect) via a BSP-tree backend between two
   entities, with operand space conversion.
 - ⏳ Mesh symmetrize preview, bevel modifier.
 - ⏳ Bevel modifier with width/segments/profile; weighted normals.
-- ⏳ Snap-to-vertex/edge/face, measurement overlay, unit grid.
+- ⏳ Snap-to-edge/face, measurement overlay, unit grid.
 
 ### M3 — Materials, textures and asset pipeline
 Demo: build a PBR material in the node graph, paint it, save and reuse it.

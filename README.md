@@ -76,11 +76,12 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
 - **Edit Mode** — `Tab` toggles vertex/edge/face editing (`1`/`2`/`3`) with
   viewport picking, Shift multi-select, `A`/`Alt+A`/`Ctrl+I` select
   all/none/invert, `Ctrl+L` linked select, `Alt+L` edge loop grow, selected-face
-  extrude/inset/bevel and topology-aware delete, plus a live wireframe overlay. Non-X-ray mode
+  extrude/inset/bevel and topology-aware delete, plus a live wireframe overlay.
+  Non-X-ray mode
   culls back-facing geometry; `Alt+Z` enables X-ray selection. The transform
   gizmo targets the selected vertices with median / individual / cursor pivots
-  for move/rotate/scale (with optional persistent snapping), and normals are
-  recomputed after each edit.
+  for move/rotate/scale (with optional persistent grid or vertex snapping), and
+  normals are recomputed after each edit.
 - **Material node graph** — `View > Material graph` opens a draggable node
   canvas with 7 PBR nodes (base colour, metallic, roughness, emission, AO,
   normal scale, texture). Texture node loads PNG/JPEG with thumbnail preview.
@@ -111,7 +112,7 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
   `--symmetrize` mirrors the half-mesh, `--spin` revolves the ground plane and
   `--boolean` unions the cube with the sphere, so every modeling pipeline can
   be captured headlessly.
-- **Tests** — 157 unit tests over math, meshes (incl. cone/torus/terrain), editable
+- **Tests** — 158 unit tests over math, meshes (incl. cone/torus/terrain), editable
   mesh ops, glTF import/export round-trip (incl. animations + hierarchy), scene
   serialization, PBR world state, gizmo picking, frustum planes, native
   culling/transform, animation, state machine, rigging/skinning, particles,
