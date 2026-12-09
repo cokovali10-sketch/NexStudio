@@ -44,7 +44,7 @@ video editing, full CAD accuracy.
   sculpt brushes, shape keys, auto-weight rigging.
 - Animation: clips, timeline, Hermite interpolation, state machine, NLA stack.
 - NEX integration: lint/run, scene import, optional FFI.
-- Quality: ~158 unit tests, headless smoke + screenshot, CI.
+- Quality: ~160 unit tests, headless smoke + screenshot, CI.
 
 **Honest gaps:** triangle-only mesh editing, no loop cut/knife, no edge/face
 selection in the viewport yet, normal-map/tangent robustness, shadows are a

@@ -364,6 +364,13 @@ impl App {
             app.mesh_selection.insert(0);
             app.mesh_selection.insert(1);
         }
+        // Smoke helper: open the material graph to verify node value editing.
+        if std::env::args().any(|a| a == "--materials") {
+            if let Some(i) = app.scene.entities.iter().position(|e| e.name == "Cube") {
+                app.scene.selected = Some(i);
+            }
+            app.show_materials = true;
+        }
         // Smoke helper: union the cube with the sphere to verify boolean CSG.
         if std::env::args().any(|a| a == "--boolean") {
             if let Some(i) = app.scene.entities.iter().position(|e| e.name == "Cube") {

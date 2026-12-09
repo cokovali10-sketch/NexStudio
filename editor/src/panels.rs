@@ -2093,7 +2093,7 @@ impl App {
             .default_height(420.0)
             .show(ctx, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label("Drag nodes · values update the selected entity's material");
+                    ui.label("Drag nodes · click a node and edit its value · applies live to the selected entity");
                     if ui.button("Reset layout").clicked() {
                         self.material_graph = material_graph::MaterialGraph::default();
                     }
@@ -2102,8 +2102,7 @@ impl App {
                 let entity = self.scene.selected_entity_mut();
                 let changed = material_graph::draw(ui, &mut self.material_graph, entity);
                 if changed {
-                    // Material graph is a visual overlay; inline inspector edits
-                    // are the source of truth for now.
+                    self.dirty = true;
                 }
             });
         self.show_materials = open;

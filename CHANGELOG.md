@@ -6,6 +6,13 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Material graph values are now real: each node carries an editable
+  scalar/RGB value that applies live to the selected entity, and nodes are
+  laid out relative to the canvas (they were previously drawn at absolute
+  screen coordinates and clipped away). New `--materials` smoke flag.
+
 ### Fixed
 
 - Linux CI build: the C++ extern block in `nex-native` was gated to Windows

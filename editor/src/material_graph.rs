@@ -1,12 +1,13 @@
 //! Material node graph panel for the editor.
 //!
 //! A lightweight visual editor for PBR material parameters. Nodes are drawn as
-//! boxes with input/output ports; dragging a port to another connects them.
-//! The graph drives the selected entity's material fields (color, metallic,
-//! roughness, emission, AO, normal scale).
+//! boxes with input/output ports; each node carries its own editable value
+//! (scalar or RGB) which is applied live to the selected entity's material
+//! fields (color, metallic, roughness, emission, AO, normal scale).
 //!
-//! This is a Phase 1 MVP: 6 fixed nodes (one per PBR parameter) + a viewer.
-//! Arbitrary node graphs (textures, math nodes) land in Phase 2.
+//! The graph holds the canonical 7 parameter nodes. Values sync *from* the
+//! entity when the selection changes and apply *to* the entity on every edit,
+//! so the inspector and the graph can be used interchangeably.
 
 use egui::{Color32, Pos2, Rect, Sense, Stroke, Vec2};
 use nex_engine::Entity;
@@ -64,10 +65,45 @@ impl NodeKind {
 pub struct GraphNode {
     pub kind: NodeKind,
     pub pos: Pos2,
+    /// Scalar value for Metallic/Roughness/Occlusion/NormalScale nodes.
+    pub scalar: f32,
+    /// RGB value for BaseColor/Emission nodes.
+    pub rgb: [f32; 3],
     /// Loaded texture image (for Texture nodes).
     pub texture: Option<egui::TextureHandle>,
     /// Texture file path.
     pub texture_path: Option<String>,
+}
+
+impl GraphNode {
+    fn new(kind: NodeKind, pos: Pos2) -> Self {
+        let (scalar, rgb) = match kind {
+            NodeKind::BaseColor => (0.0, [0.62, 0.66, 0.74]),
+            NodeKind::Metallic => (0.0, [0.0; 3]),
+            NodeKind::Roughness => (0.55, [0.0; 3]),
+            NodeKind::Emission => (0.0, [0.0; 3]),
+            NodeKind::Occlusion => (1.0, [0.0; 3]),
+            NodeKind::NormalScale => (1.0, [0.0; 3]),
+            NodeKind::Texture => (0.0, [0.0; 3]),
+        };
+        Self {
+            kind,
+            pos,
+            scalar,
+            rgb,
+            texture: None,
+            texture_path: None,
+        }
+    }
+
+    /// Allowed range for the scalar/editable channels of this node kind.
+    pub fn scalar_range(&self) -> (f32, f32) {
+        match self.kind {
+            NodeKind::Metallic | NodeKind::Roughness | NodeKind::Occlusion => (0.0, 1.0),
+            NodeKind::NormalScale | NodeKind::Emission => (0.0, 4.0),
+            NodeKind::BaseColor | NodeKind::Texture => (0.0, 1.0),
+        }
+    }
 }
 
 /// The material graph state.
@@ -78,6 +114,9 @@ pub struct MaterialGraph {
     /// the viewer; the flag tracks whether the user has "applied" the link.
     pub connections: Vec<(usize, usize)>,
     pub selected: Option<usize>,
+    /// Name of the entity the node values were last synced from; a mismatch
+    /// triggers a re-sync so switching selection loads that entity's values.
+    pub source_entity: Option<String>,
     /// Pointer offset from node origin at drag start (avoids the node jumping).
     drag_offset: Option<Vec2>,
 }
@@ -87,42 +126,61 @@ impl Default for MaterialGraph {
         let nodes = NodeKind::ALL
             .iter()
             .enumerate()
-            .map(|(i, &kind)| GraphNode {
-                kind,
-                pos: Pos2::new(
-                    40.0 + (i as f32 % 3.0) * 180.0,
-                    40.0 + (i as f32 / 3.0) * 120.0,
-                ),
-                texture: None,
-                texture_path: None,
+            .map(|(i, &kind)| {
+                GraphNode::new(
+                    kind,
+                    Pos2::new(
+                        40.0 + (i as f32 % 3.0) * 180.0,
+                        40.0 + (i as f32 / 3.0) * 120.0,
+                    ),
+                )
             })
             .collect();
         Self {
             nodes,
             connections: Vec::new(),
-            selected: None,
+            selected: Some(0),
+            source_entity: None,
             drag_offset: None,
         }
     }
 }
 
 impl MaterialGraph {
-    /// Apply the graph's current values to an entity's material.
-    #[allow(dead_code)] // overlay only in Phase 1; wired up in Phase 2.
-    pub fn apply_to(&self, _entity: &mut Entity) {
-        for node in &self.nodes {
+    /// Copy an entity's material values into the nodes.
+    pub fn sync_from(&mut self, entity: &Entity) {
+        for node in &mut self.nodes {
             match node.kind {
-                NodeKind::BaseColor => {} // color edited inline, not via node
-                NodeKind::Metallic => {}  // scalar edited inline
-                NodeKind::Roughness => {}
-                NodeKind::Emission => {}
-                NodeKind::Occlusion => {}
-                NodeKind::NormalScale => {}
+                NodeKind::BaseColor => node.rgb = entity.color,
+                NodeKind::Metallic => node.scalar = entity.metallic,
+                NodeKind::Roughness => node.scalar = entity.roughness,
+                NodeKind::Emission => node.rgb = entity.emission,
+                NodeKind::Occlusion => node.scalar = entity.ao,
+                NodeKind::NormalScale => node.scalar = entity.normal_scale,
                 NodeKind::Texture => {}
             }
         }
-        // The graph is a visual overlay; actual values are edited inline in the
-        // inspector. This method is a placeholder for future node-driven values.
+        self.source_entity = Some(entity.name.clone());
+    }
+
+    /// Apply the node values to an entity's material (clamped to sane ranges).
+    /// The Texture node is preview-only: entities have no texture-map slot yet.
+    pub fn apply_to(&self, entity: &mut Entity) {
+        for node in &self.nodes {
+            match node.kind {
+                NodeKind::BaseColor => {
+                    entity.color = node.rgb.map(|c| c.clamp(0.0, 1.0));
+                }
+                NodeKind::Metallic => entity.metallic = node.scalar.clamp(0.0, 1.0),
+                NodeKind::Roughness => entity.roughness = node.scalar.clamp(0.0, 1.0),
+                NodeKind::Emission => {
+                    entity.emission = node.rgb.map(|c| c.clamp(0.0, 4.0));
+                }
+                NodeKind::Occlusion => entity.ao = node.scalar.clamp(0.0, 1.0),
+                NodeKind::NormalScale => entity.normal_scale = node.scalar.clamp(0.0, 4.0),
+                NodeKind::Texture => {}
+            }
+        }
     }
 }
 
@@ -154,10 +212,19 @@ fn load_texture_file(
 }
 
 /// Draw the material graph panel. Returns true if the graph changed.
-pub fn draw(ui: &mut egui::Ui, graph: &mut MaterialGraph, entity: Option<&mut Entity>) -> bool {
+pub fn draw(ui: &mut egui::Ui, graph: &mut MaterialGraph, mut entity: Option<&mut Entity>) -> bool {
     let mut changed = false;
+
+    // Load the selected entity's material into the nodes when it changes.
+    if let Some(entity) = entity.as_deref()
+        && graph.source_entity.as_deref() != Some(entity.name.as_str())
+    {
+        graph.sync_from(entity);
+    }
+    // Fixed canvas size: taking all available space expands the window to the
+    // whole screen on its first frame.
     let (canvas_rect, response) =
-        ui.allocate_exact_size(ui.available_size(), Sense::click_and_drag());
+        ui.allocate_exact_size(Vec2::new(620.0, 320.0), Sense::click_and_drag());
 
     let painter = ui.painter_at(canvas_rect);
 
@@ -182,11 +249,14 @@ pub fn draw(ui: &mut egui::Ui, graph: &mut MaterialGraph, entity: Option<&mut En
         );
     }
 
+    // Node positions are canvas-relative; painter coordinates are absolute.
+    let origin = canvas_rect.min;
+
     // Draw connections.
     for &(a, b) in &graph.connections {
         if let (Some(na), Some(nb)) = (graph.nodes.get(a), graph.nodes.get(b)) {
-            let pa = na.pos + Vec2::new(NODE_W, NODE_H * 0.5);
-            let pb = nb.pos + Vec2::new(0.0, NODE_H * 0.5);
+            let pa = origin + na.pos.to_vec2() + Vec2::new(NODE_W, NODE_H * 0.5);
+            let pb = origin + nb.pos.to_vec2() + Vec2::new(0.0, NODE_H * 0.5);
             painter.line_segment(
                 [pa, pb],
                 Stroke::new(2.0_f32, Color32::from_rgb(180, 200, 220)),
@@ -197,8 +267,10 @@ pub fn draw(ui: &mut egui::Ui, graph: &mut MaterialGraph, entity: Option<&mut En
     // Draw nodes.
     let mut drag_node: Option<usize> = None;
     let mut load_texture: Option<usize> = None;
+    let mut edit_changed = false;
     for (i, node) in graph.nodes.iter_mut().enumerate() {
-        let rect = Rect::from_min_size(node.pos, Vec2::new(NODE_W, NODE_H));
+        let npos = origin + node.pos.to_vec2();
+        let rect = Rect::from_min_size(npos, Vec2::new(NODE_W, NODE_H));
         let selected = graph.selected == Some(i);
         let fill = if selected {
             Color32::from_rgb(45, 50, 62)
@@ -214,10 +286,10 @@ pub fn draw(ui: &mut egui::Ui, graph: &mut MaterialGraph, entity: Option<&mut En
         painter.rect_stroke(rect, 4.0, stroke);
 
         // Title bar.
-        let title_rect = Rect::from_min_size(node.pos, Vec2::new(NODE_W, 22.0));
+        let title_rect = Rect::from_min_size(npos, Vec2::new(NODE_W, 22.0));
         painter.rect_filled(title_rect, 4.0, node.kind.color());
         painter.text(
-            node.pos + Vec2::new(8.0, 5.0),
+            npos + Vec2::new(8.0, 5.0),
             egui::Align2::LEFT_TOP,
             node.kind.label(),
             egui::FontId::proportional(12.0),
@@ -225,38 +297,82 @@ pub fn draw(ui: &mut egui::Ui, graph: &mut MaterialGraph, entity: Option<&mut En
         );
 
         // Output port (right side).
-        let out_port = node.pos + Vec2::new(NODE_W, NODE_H * 0.5);
+        let out_port = npos + Vec2::new(NODE_W, NODE_H * 0.5);
         painter.circle_filled(out_port, PORT_R, node.kind.color());
         painter.circle_stroke(out_port, PORT_R, Stroke::new(1.0_f32, Color32::WHITE));
 
-        // Inline value preview.
-        if let Some(entity) = entity.as_deref() {
-            let preview = match node.kind {
-                NodeKind::BaseColor => format!(
-                    "({:.2}, {:.2}, {:.2})",
-                    entity.color[0], entity.color[1], entity.color[2]
-                ),
-                NodeKind::Metallic => format!("{:.2}", entity.metallic),
-                NodeKind::Roughness => format!("{:.2}", entity.roughness),
-                NodeKind::Emission => format!(
-                    "({:.2}, {:.2}, {:.2})",
-                    entity.emission[0], entity.emission[1], entity.emission[2]
-                ),
-                NodeKind::Occlusion => format!("{:.2}", entity.ao),
-                NodeKind::NormalScale => format!("{:.2}", entity.normal_scale),
-                NodeKind::Texture => node
-                    .texture_path
-                    .as_deref()
-                    .unwrap_or("click to load")
-                    .to_string(),
-            };
-            painter.text(
-                node.pos + Vec2::new(8.0, 32.0),
-                egui::Align2::LEFT_TOP,
-                preview,
-                egui::FontId::monospace(11.0),
-                Color32::from_gray(190),
-            );
+        // Inline value preview (the node's own value, mirrored to the entity).
+        let preview = match node.kind {
+            NodeKind::BaseColor => format!(
+                "({:.2}, {:.2}, {:.2})",
+                node.rgb[0], node.rgb[1], node.rgb[2]
+            ),
+            NodeKind::Metallic
+            | NodeKind::Roughness
+            | NodeKind::Occlusion
+            | NodeKind::NormalScale => format!("{:.2}", node.scalar),
+            NodeKind::Emission => format!(
+                "({:.2}, {:.2}, {:.2})",
+                node.rgb[0], node.rgb[1], node.rgb[2]
+            ),
+            NodeKind::Texture => node
+                .texture_path
+                .as_deref()
+                .unwrap_or("click to load")
+                .to_string(),
+        };
+        painter.text(
+            npos + Vec2::new(8.0, 32.0),
+            egui::Align2::LEFT_TOP,
+            preview,
+            egui::FontId::monospace(11.0),
+            Color32::from_gray(190),
+        );
+
+        // Editable value widget on the selected node (applies live below).
+        if selected && entity.is_some() {
+            match node.kind {
+                NodeKind::Metallic
+                | NodeKind::Roughness
+                | NodeKind::Occlusion
+                | NodeKind::NormalScale => {
+                    let (min, max) = node.scalar_range();
+                    let rect = Rect::from_min_size(
+                        npos + Vec2::new(8.0, 52.0),
+                        Vec2::new(NODE_W - 16.0, 20.0),
+                    );
+                    if ui
+                        .put(
+                            rect,
+                            egui::DragValue::new(&mut node.scalar)
+                                .speed(0.01)
+                                .range(min..=max),
+                        )
+                        .changed()
+                    {
+                        edit_changed = true;
+                    }
+                }
+                NodeKind::BaseColor | NodeKind::Emission => {
+                    let (_, max) = node.scalar_range();
+                    for (c, value) in node.rgb.iter_mut().enumerate() {
+                        let rect = Rect::from_min_size(
+                            npos + Vec2::new(8.0 + c as f32 * 45.0, 52.0),
+                            Vec2::new(43.0, 20.0),
+                        );
+                        if ui
+                            .put(
+                                rect,
+                                egui::DragValue::new(value).speed(0.01).range(0.0..=max),
+                            )
+                            .changed()
+                        {
+                            edit_changed = true;
+                        }
+                    }
+                }
+                NodeKind::Texture => {}
+            }
         }
 
         // Texture preview thumbnail.
@@ -264,7 +380,7 @@ pub fn draw(ui: &mut egui::Ui, graph: &mut MaterialGraph, entity: Option<&mut En
             && let Some(tex) = &node.texture
         {
             let thumb_rect =
-                Rect::from_min_size(node.pos + Vec2::new(8.0, 52.0), Vec2::new(64.0, 24.0));
+                Rect::from_min_size(npos + Vec2::new(8.0, 52.0), Vec2::new(64.0, 24.0));
             let uv = Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0));
             painter.image(tex.id(), thumb_rect, uv, Color32::WHITE);
         }
@@ -289,7 +405,7 @@ pub fn draw(ui: &mut egui::Ui, graph: &mut MaterialGraph, entity: Option<&mut En
             && rect.contains(pointer_pos(&response))
             && graph.selected == Some(i)
         {
-            graph.drag_offset = Some(pointer_pos(&response) - node.pos);
+            graph.drag_offset = Some(pointer_pos(&response) - npos);
         }
     }
 
@@ -298,7 +414,8 @@ pub fn draw(ui: &mut egui::Ui, graph: &mut MaterialGraph, entity: Option<&mut En
             let offset = graph
                 .drag_offset
                 .unwrap_or(Vec2::new(NODE_W * 0.5, NODE_H * 0.5));
-            graph.nodes[i].pos = pointer - offset;
+            let rel = (pointer - origin) - offset;
+            graph.nodes[i].pos = Pos2::new(rel.x, rel.y);
             changed = true;
         }
     } else {
@@ -324,6 +441,14 @@ pub fn draw(ui: &mut egui::Ui, graph: &mut MaterialGraph, entity: Option<&mut En
         }
     }
 
+    // Apply edits to the entity immediately so the viewport updates live.
+    if edit_changed {
+        if let Some(entity) = entity.as_mut() {
+            graph.apply_to(entity);
+        }
+        changed = true;
+    }
+
     // Viewer node (output).
     let viewer_pos = canvas_rect.max - Vec2::new(NODE_W + 20.0, NODE_H + 20.0);
     let viewer_rect = Rect::from_min_size(viewer_pos, Vec2::new(NODE_W, NODE_H));
@@ -345,4 +470,59 @@ pub fn draw(ui: &mut egui::Ui, graph: &mut MaterialGraph, entity: Option<&mut En
     painter.circle_stroke(in_port, PORT_R, Stroke::new(1.0_f32, Color32::WHITE));
 
     changed
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use nex_engine::{Primitive, Vec3};
+
+    fn entity() -> Entity {
+        let mut e = Entity::new("MatTest", Primitive::Cube, Vec3::ZERO);
+        e.color = [0.1, 0.2, 0.3];
+        e.metallic = 0.25;
+        e.roughness = 0.4;
+        e.emission = [0.5, 0.25, 0.0];
+        e.ao = 0.8;
+        e.normal_scale = 1.5;
+        e
+    }
+
+    #[test]
+    fn sync_from_loads_entity_values_into_nodes() {
+        let mut graph = MaterialGraph::default();
+        graph.sync_from(&entity());
+        let node = |kind: NodeKind| graph.nodes.iter().find(|n| n.kind == kind).unwrap();
+        assert_eq!(node(NodeKind::BaseColor).rgb, [0.1, 0.2, 0.3]);
+        assert_eq!(node(NodeKind::Metallic).scalar, 0.25);
+        assert_eq!(node(NodeKind::Roughness).scalar, 0.4);
+        assert_eq!(node(NodeKind::Emission).rgb, [0.5, 0.25, 0.0]);
+        assert_eq!(node(NodeKind::Occlusion).scalar, 0.8);
+        assert_eq!(node(NodeKind::NormalScale).scalar, 1.5);
+        assert_eq!(graph.source_entity.as_deref(), Some("MatTest"));
+    }
+
+    #[test]
+    fn apply_to_writes_node_values_back_and_clamps() {
+        let mut graph = MaterialGraph::default();
+        graph.sync_from(&entity());
+        for node in &mut graph.nodes {
+            match node.kind {
+                NodeKind::Metallic => node.scalar = 2.0,   // clamps to 1
+                NodeKind::Roughness => node.scalar = -0.5, // clamps to 0
+                NodeKind::Emission => node.rgb = [5.0, 0.5, -1.0],
+                NodeKind::NormalScale => node.scalar = 9.0, // clamps to 4
+                _ => {}
+            }
+        }
+        let mut e = entity();
+        graph.apply_to(&mut e);
+        assert_eq!(e.metallic, 1.0);
+        assert_eq!(e.roughness, 0.0);
+        assert_eq!(e.emission, [4.0, 0.5, 0.0]);
+        assert_eq!(e.normal_scale, 4.0);
+        // Untouched channels round-trip unchanged.
+        assert_eq!(e.color, [0.1, 0.2, 0.3]);
+        assert_eq!(e.ao, 0.8);
+    }
 }
