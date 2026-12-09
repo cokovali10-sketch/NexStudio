@@ -779,7 +779,8 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) nrm: vec3<f32>, @
         });
 
         // --- Shadow mapping resources ----------------------------------------
-        let shadow_size = 1024u32;
+        // Keep in sync with the texel size in shaders/scene.wgsl (PCF taps).
+        let shadow_size = 2048u32;
         let shadow_texture = device.create_texture(&wgpu::TextureDescriptor {
             label: Some("shadow map"),
             size: wgpu::Extent3d {

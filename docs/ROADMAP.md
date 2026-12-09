@@ -46,10 +46,10 @@ video editing, full CAD accuracy.
 - NEX integration: lint/run, scene import, optional FFI.
 - Quality: ~175 unit tests, headless smoke + screenshot, CI.
 
-**Honest gaps:** triangle-only mesh editing, no loop cut/knife, no edge/face
-selection in the viewport yet, normal-map/tangent robustness, shadows are a
-single 1024 map, no post-processing, no audio, no packaging, several features are
-demo-driven rather than general.
+**Honest gaps:** triangle-only mesh editing, normal-map/tangent robustness,
+shadows are a single 2048 map with 3×3 PCF (no cascades), no post-processing
+beyond ACES tonemap, no audio, several features are demo-driven rather
+than general.
 
 ---
 
@@ -159,7 +159,8 @@ Demo: rig a character, skin it, animate a walk cycle, blend idle/walk/run.
 ### M5 — Rendering and look development
 Demo: a lit interior scene at 60 fps with soft shadows, AO and bloom.
 
-- Cascaded shadow maps, PCF/PCSS, contact shadows.
+- 🟡 Soft shadows: single 2048² shadow map with 3×3 PCF (raised from 1024²).
+  Cascaded shadow maps, PCF/PCSS tuning and contact shadows remain.
 - Image-based lighting from HDRI, specular prefiltering.
 - Post FX: bloom, tonemap choices, color grading, FXAA/TAA, SSAO.
 - Material variants, decals, terrain splatting.

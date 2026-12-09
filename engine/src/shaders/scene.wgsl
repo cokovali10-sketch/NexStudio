@@ -126,7 +126,8 @@ fn shadow_factor(sp: vec4<f32>, n_dot_l: f32) -> f32 {
     }
     let bias = max(0.0015 * (1.0 - n_dot_l), 0.0004);
     var sum = 0.0;
-    let texel = 1.0 / 1024.0;
+    // 1 / shadow-map size (2048, see renderer.rs shadow_size).
+    let texel = 1.0 / 2048.0;
     for (var x = -1; x <= 1; x++) {
         for (var y = -1; y <= 1; y++) {
             let uv = proj.xy + vec2<f32>(f32(x), f32(y)) * texel;

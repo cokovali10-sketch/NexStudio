@@ -8,6 +8,8 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Shadow map resolution doubled to 2048² (PCF texel size kept in sync in
+  the shader), for visibly softer/cleaner shadow edges.
 - Autosave & crash recovery: dirty projects autosave every 120 s to a
   `.autosave` sidecar (cleared on explicit save), startup warns about
   leftovers, and `File > Recover Autosave` restores them. `--autosave`
