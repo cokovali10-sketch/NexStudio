@@ -607,8 +607,204 @@ impl EditableMesh {
         self.recompute_normals();
         created
     }
-}
 
+    /// Bridge two disjoint triangles: remove both and stitch their vertices
+    /// with a ring of six side triangles (a tube segment).
+    ///
+    /// The second face is cyclically aligned (and optionally reversed) to
+    /// minimise vertex distance, so gaps twist as little as possible.
+    pub fn bridge_faces(&mut self, a: usize, b: usize) -> bool {
+        if a == b || a >= self.faces.len() || b >= self.faces.len() {
+            return false;
+        }
+        let fa = self.faces[a];
+        let fb = self.faces[b];
+        if fa.v.iter().any(|v| fb.v.contains(v)) {
+            return false;
+        }
+        let pa: [Vec3; 3] =
+            std::array::from_fn(|i| Vec3::from_array(self.vertices[fa.v[i] as usize].position));
+        let pb: [Vec3; 3] =
+            std::array::from_fn(|i| Vec3::from_array(self.vertices[fb.v[i] as usize].position));
+
+        let mut best = (f32::INFINITY, 0usize, false);
+        for reversed in [false, true] {
+            for offset in 0..3 {
+                let mut cost = 0.0;
+                for (i, &pa_i) in pa.iter().enumerate() {
+                    let j = if reversed {
+                        (offset + 2 - i) % 3
+                    } else {
+                        (offset + i) % 3
+                    };
+                    cost += pa_i.distance(pb[j]).powi(2);
+                }
+                if cost < best.0 {
+                    best = (cost, offset, reversed);
+                }
+            }
+        }
+        let (_, offset, reversed) = best;
+        let mapped: [u32; 3] = std::array::from_fn(|i| {
+            let j = if reversed {
+                (offset + 2 - i) % 3
+            } else {
+                (offset + i) % 3
+            };
+            fb.v[j]
+        });
+
+        let (hi, lo) = if a > b { (a, b) } else { (b, a) };
+        self.faces.remove(hi);
+        self.faces.remove(lo);
+        for i in 0..3 {
+            let next = (i + 1) % 3;
+            let (a0, a1) = (fa.v[i], fa.v[next]);
+            let (b0, b1) = (mapped[i], mapped[next]);
+            self.faces.push(Face { v: [a0, a1, b1] });
+            self.faces.push(Face { v: [a0, b1, b0] });
+        }
+        self.recompute_normals();
+        true
+    }
+
+    /// Fill every boundary loop (hole) with a triangle fan.
+    ///
+    /// Boundary edges are collected in the orientation of their adjacent face;
+    /// the loop is then reversed so the new cap faces outward. Returns the
+    /// number of holes filled.
+    pub fn fill_holes(&mut self) -> usize {
+        let mut edge_use: BTreeMap<(u32, u32), usize> = BTreeMap::new();
+        for face in &self.faces {
+            for i in 0..3 {
+                let a = face.v[i];
+                let b = face.v[(i + 1) % 3];
+                let key = if a < b { (a, b) } else { (b, a) };
+                *edge_use.entry(key).or_insert(0) += 1;
+            }
+        }
+        // Directed boundary edges, oriented as traversed by their face.
+        let mut next: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+        for face in &self.faces {
+            for i in 0..3 {
+                let a = face.v[i];
+                let b = face.v[(i + 1) % 3];
+                let key = if a < b { (a, b) } else { (b, a) };
+                if edge_use.get(&key).copied().unwrap_or(0) == 1 {
+                    next.entry(a).or_default().push(b);
+                }
+            }
+        }
+        let mut visited: BTreeSet<(u32, u32)> = BTreeSet::new();
+        let mut filled = 0;
+        let starts: Vec<(u32, u32)> = next
+            .iter()
+            .flat_map(|(a, bs)| bs.iter().map(move |b| (*a, *b)))
+            .collect();
+        for start in starts {
+            if visited.contains(&start) {
+                continue;
+            }
+            let mut loop_v = vec![start.0, start.1];
+            visited.insert(start);
+            let mut cur = start;
+            let limit = self.faces.len() * 3 + 3;
+            while loop_v.len() <= limit {
+                let current = cur.1;
+                let Some(candidates) = next.get(&current) else {
+                    break;
+                };
+                let Some(&nb) = candidates
+                    .iter()
+                    .find(|n| !visited.contains(&(current, **n)))
+                else {
+                    break;
+                };
+                visited.insert((current, nb));
+                if nb == start.0 {
+                    break;
+                }
+                loop_v.push(nb);
+                cur = (current, nb);
+            }
+            if loop_v.len() >= 3 {
+                // Boundary runs clockwise around the hole; reverse for a cap
+                // whose winding matches the surrounding surface.
+                loop_v.reverse();
+                for k in 1..loop_v.len() - 1 {
+                    self.faces.push(Face {
+                        v: [loop_v[0], loop_v[k], loop_v[k + 1]],
+                    });
+                }
+                filled += 1;
+            }
+        }
+        if filled > 0 {
+            self.recompute_normals();
+        }
+        filled
+    }
+
+    /// Dissolve interior edges: merge the two adjacent triangles into a quad
+    /// and re-triangulate it along the other diagonal, removing the edge.
+    ///
+    /// Only edges shared by exactly two consistently oriented faces are
+    /// dissolved. Returns how many edges were removed.
+    pub fn dissolve_edges(&mut self, edges: &BTreeSet<(u32, u32)>) -> usize {
+        let mut dissolved = 0;
+        for &(a, b) in edges {
+            let mut hits: Vec<usize> = Vec::new();
+            for (i, f) in self.faces.iter().enumerate() {
+                if f.v.contains(&a) && f.v.contains(&b) {
+                    hits.push(i);
+                }
+            }
+            if hits.len() != 2 {
+                continue;
+            }
+            let (i, j) = (hits[0], hits[1]);
+            if i == j {
+                continue;
+            }
+            let f1 = self.faces[i];
+            let f2 = self.faces[j];
+            let directed =
+                |f: &Face, x: u32, y: u32| (0..3).any(|k| f.v[k] == x && f.v[(k + 1) % 3] == y);
+            // Orient consistently: f1 traverses p -> q, f2 must traverse q -> p.
+            let (p, q) = if directed(&f1, a, b) {
+                (a, b)
+            } else if directed(&f1, b, a) {
+                (b, a)
+            } else {
+                continue;
+            };
+            if !directed(&f2, q, p) {
+                continue;
+            }
+            let third = |f: &Face, x: u32, y: u32| {
+                f.v.iter()
+                    .copied()
+                    .find(|v| *v != x && *v != y)
+                    .unwrap_or(x)
+            };
+            let c = third(&f1, p, q);
+            let d = third(&f2, p, q);
+            if c == d || c == p || c == q || d == p || d == q {
+                continue;
+            }
+            let (hi, lo) = if i > j { (i, j) } else { (j, i) };
+            self.faces.remove(hi);
+            self.faces.remove(lo);
+            self.faces.push(Face { v: [c, p, d] });
+            self.faces.push(Face { v: [c, d, q] });
+            dissolved += 1;
+        }
+        if dissolved > 0 {
+            self.recompute_normals();
+        }
+        dissolved
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -842,5 +1038,66 @@ mod tests {
             let has_neg = d.iter().any(|x| *x < -1e-4);
             assert!(!(has_pos && has_neg), "face still straddles the cut plane");
         }
+    }
+
+    #[test]
+    fn bridge_faces_stitches_disjoint_triangles() {
+        let mut m = EditableMesh::cube();
+        m.weld_by_position(1e-5);
+        let a = 0usize;
+        let b = m
+            .faces
+            .iter()
+            .enumerate()
+            .skip(1)
+            .find(|(_, f)| f.v.iter().all(|v| !m.faces[a].v.contains(v)))
+            .map(|(i, _)| i)
+            .expect("cube has disjoint opposite faces");
+        let before = m.faces.len();
+        assert!(m.bridge_faces(a, b));
+        assert_eq!(m.faces.len(), before + 4);
+        let data = m.to_mesh_data();
+        assert!(
+            data.indices
+                .iter()
+                .all(|i| (*i as usize) < data.vertices.len())
+        );
+        assert!(m.faces.iter().all(|f| f.v[0] != f.v[1] && f.v[1] != f.v[2]));
+    }
+
+    #[test]
+    fn fill_holes_caps_deleted_triangle() {
+        let mut m = EditableMesh::cube();
+        m.weld_by_position(1e-5);
+        m.delete_faces(&BTreeSet::from([0]));
+        assert_eq!(m.faces.len(), 11);
+        let filled = m.fill_holes();
+        assert_eq!(filled, 1);
+        assert_eq!(m.faces.len(), 12);
+        let cap = m.faces.last().copied().expect("cap face");
+        let n = m.face_normal(&cap);
+        let c = m.face_center(&cap);
+        assert!(n.dot(c) > 0.0, "cap normal should point out of the cube");
+    }
+
+    #[test]
+    fn dissolve_edge_removes_shared_diagonal() {
+        let mut m = EditableMesh::cube();
+        m.weld_by_position(1e-5);
+        let (a, b) = (m.faces[0].v[0], m.faces[0].v[1]);
+        let before_faces = m.faces.len();
+        let dissolved = m.dissolve_edges(&BTreeSet::from([(a, b)]));
+        assert_eq!(dissolved, 1);
+        assert_eq!(m.faces.len(), before_faces);
+        assert!(
+            !m.faces.iter().any(|f| f.v.contains(&a) && f.v.contains(&b)),
+            "dissolved edge must disappear from every face"
+        );
+        let data = m.to_mesh_data();
+        assert!(
+            data.indices
+                .iter()
+                .all(|i| (*i as usize) < data.vertices.len())
+        );
     }
 }

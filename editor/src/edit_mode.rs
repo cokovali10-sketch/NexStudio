@@ -19,6 +19,9 @@ pub(crate) enum MeshOp {
     Subdivide,
     SubdivideSurface,
     Knife,
+    Bridge,
+    Fill,
+    Dissolve,
 }
 
 /// Unique vertex indices touched by a selection in `mode`.
@@ -595,18 +598,53 @@ impl App {
             .unwrap_or(self.pivot_cursor);
         let world = self.scene.world_transform(index).matrix();
         let inv = mat_inverse(world);
-        let Some(em) = self.scene.edit_meshes.get_mut(&index) else {
-            return;
+
+        // Resolve the selection with an immutable borrow first so validation
+        // can log freely before taking the mutable edit borrow.
+        let (faces, edge_pairs) = {
+            let Some(em) = self.scene.edit_meshes.get(&index) else {
+                return;
+            };
+            let faces = selection_faces(em, mode, &selection);
+            let edge_pairs = if op == MeshOp::Dissolve {
+                let all = Self::edit_edges(em);
+                selection
+                    .iter()
+                    .filter_map(|ei| all.get(*ei).copied())
+                    .collect::<BTreeSet<(u32, u32)>>()
+            } else {
+                BTreeSet::new()
+            };
+            (faces, edge_pairs)
         };
-        let faces = selection_faces(em, mode, &selection);
-        if faces.is_empty() && !matches!(op, MeshOp::SubdivideSurface) {
+
+        if faces.is_empty() && !matches!(op, MeshOp::SubdivideSurface | MeshOp::Fill) {
             self.log(
                 Level::Warn,
                 "Select mesh elements first (1/2/3 switch vertex/edge/face)",
             );
             return;
         }
+        if op == MeshOp::Bridge && faces.len() != 2 {
+            self.log(Level::Warn, "Bridge needs exactly two selected faces");
+            return;
+        }
+        if op == MeshOp::Dissolve {
+            if mode != SelectMode::Edge {
+                self.log(Level::Warn, "Dissolve works on selected edges (press 2)");
+                return;
+            }
+            if edge_pairs.is_empty() {
+                self.log(Level::Warn, "Select one or more edges to dissolve");
+                return;
+            }
+        }
+
+        let Some(em) = self.scene.edit_meshes.get_mut(&index) else {
+            return;
+        };
         let before = (em.vertices.len(), em.faces.len());
+        let mut clear_selection = false;
         let message = match op {
             MeshOp::Extrude | MeshOp::Inset | MeshOp::Bevel => {
                 // Work from the highest index down: each op replaces the face
@@ -640,9 +678,33 @@ impl App {
                 let created = em.cut_plane(origin, normal);
                 format!("Knife: plane cut, +{created} vertex(es)")
             }
+            MeshOp::Bridge => {
+                let mut it = faces.iter();
+                let a = *it.next().expect("checked two faces");
+                let b = *it.next().expect("checked two faces");
+                if em.bridge_faces(a, b) {
+                    clear_selection = true;
+                    "Bridge: two faces stitched".to_string()
+                } else {
+                    "Bridge failed (faces share vertices?)".to_string()
+                }
+            }
+            MeshOp::Fill => {
+                let filled = em.fill_holes();
+                clear_selection = true;
+                format!("Fill holes: {filled} loop(s)")
+            }
+            MeshOp::Dissolve => {
+                let dissolved = em.dissolve_edges(&edge_pairs);
+                clear_selection = true;
+                format!("Dissolve: {dissolved} edge(s)")
+            }
         };
         em.recompute_normals();
         let after = (em.vertices.len(), em.faces.len());
+        if clear_selection {
+            self.mesh_selection.clear();
+        }
         self.invalidate_edit_mesh(index);
         self.log(
             Level::Info,

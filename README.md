@@ -69,8 +69,9 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
 - **Wireframe overlay** — `Z` toggles a depth-tested edge overlay (unique edge
   list generated from triangle indices).
 - **Mesh editing** — `EditableMesh` with extrude/inset/bevel, merge (weld to
-  centroid), face subdivide (1→4), Catmull–Clark subdivision surface and a
-  knife plane cut; inspector buttons edit the selected cube live.
+  centroid), face subdivide (1→4), Catmull–Clark subdivision surface, knife
+  plane cut, bridging two faces, filling holes and dissolving edges; inspector
+  buttons edit the selected mesh live.
 - **Edit Mode** — `Tab` toggles vertex/edge/face editing (`1`/`2`/`3`) with
   viewport picking, Shift multi-select, `A`/`Alt+A`/`Ctrl+I` select
   all/none/invert, `Ctrl+L` linked select, selected-face extrude/inset/bevel
@@ -107,7 +108,7 @@ Requires Rust 1.85+ and a GPU with Vulkan/Metal/DX12 support.
   a fixed number of frames, prints render stats and exits (CI-friendly).
   `--edit` boots into face Edit Mode; `--subsurf` applies a Catmull–Clark level
   so the subdivision pipeline can be captured headlessly.
-- **Tests** — 145 unit tests over math, meshes (incl. cone/torus/terrain), editable
+- **Tests** — 148 unit tests over math, meshes (incl. cone/torus/terrain), editable
   mesh ops, glTF import/export round-trip (incl. animations + hierarchy), scene
   serialization, PBR world state, gizmo picking, frustum planes, native
   culling/transform, animation, state machine, rigging/skinning, particles,

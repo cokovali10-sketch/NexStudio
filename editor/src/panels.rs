@@ -539,6 +539,29 @@ impl App {
                             }
                         });
                         ui.horizontal(|ui| {
+                            if ui
+                                .button("Bridge")
+                                .on_hover_text("Connect exactly two selected faces with a tube")
+                                .clicked()
+                            {
+                                self.apply_mesh_op(MeshOp::Bridge);
+                            }
+                            if ui
+                                .button("Fill holes")
+                                .on_hover_text("Cap every open boundary loop")
+                                .clicked()
+                            {
+                                self.apply_mesh_op(MeshOp::Fill);
+                            }
+                            if ui
+                                .button("Dissolve")
+                                .on_hover_text("Remove selected interior edges (Edge mode)")
+                                .clicked()
+                            {
+                                self.apply_mesh_op(MeshOp::Dissolve);
+                            }
+                        });
+                        ui.horizontal(|ui| {
                             ui.checkbox(&mut self.xray, "X-ray")
                                 .on_hover_text("Select and draw through the mesh (Alt+Z)");
                             ui.separator();
