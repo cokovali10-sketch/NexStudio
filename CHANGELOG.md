@@ -8,6 +8,9 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- README rewritten: download section for the prebuilt Windows/Linux release
+  zips, grouped feature tour (engine/editor/modeling/materials/animation/
+  simulation/scripting), smoke-flag table, and a documentation index.
 - Material graph values are now real: each node carries an editable
   scalar/RGB value that applies live to the selected entity, and nodes are
   laid out relative to the canvas (they were previously drawn at absolute

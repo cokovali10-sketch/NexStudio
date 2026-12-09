@@ -1,31 +1,50 @@
 # Nex Studio
 
 [![CI](https://github.com/cokovali10-sketch/NexStudio/actions/workflows/ci.yml/badge.svg)](https://github.com/cokovali10-sketch/NexStudio/actions)
+[![Latest release](https://img.shields.io/github/v/release/cokovali10-sketch/NexStudio)](https://github.com/cokovali10-sketch/NexStudio/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-2024-orange.svg)](Cargo.toml)
-[![Tests](https://img.shields.io/badge/tests-167-brightgreen.svg)](#what-works-today)
+[![Tests](https://img.shields.io/badge/tests-167-brightgreen.svg)](#features)
 
-A game development studio written in Rust, with **NEX** as the scripting
-language, C++ for performance-critical paths, and a modern UI. It ships a real
-3D viewport, scene graph, transform gizmo, project files, a full mesh-modeling
-Edit Mode (including BSP boolean CSG), and NEX-powered diagnostics.
+A game development studio in Rust: a `wgpu` PBR engine, **NEX** scripting with
+hot reload, C++ hot paths with a pure-Rust fallback — and a built-in modeling
+workspace with a full Edit Mode (extrude/inset/bevel, knife and loop cuts,
+symmetrize, spin, BSP boolean CSG), UV editing, sculpting and rigging),
+all driven by one dark, dockable editor UI.
 
-![Nex Studio editor — Edit Mode on the default scene](docs/images/editor.png)
+![Nex Studio editor in Edit Mode on the default scene](docs/images/editor.png)
 
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the crate layout and data
-flow, [docs/ROADMAP.md](docs/ROADMAP.md) for the milestone plan,
-[CHANGELOG.md](CHANGELOG.md) for release notes, and
-[CONTRIBUTING.md](CONTRIBUTING.md) for the development workflow.
+## Download
 
-## Vision
+Grab a prebuilt editor from the
+[latest GitHub Release](https://github.com/cokovali10-sketch/NexStudio/releases/latest):
 
-- **Engine core in Rust** — memory safety, ECS, asset pipeline, serialization.
-- **Scripting in NEX** — game logic, editor scripts, AI tools (hot-reload).
-- **Performance-critical paths in C++** — SIMD, physics, audio (via FFI).
-- **UI** — dockable panels, node graphs, timeline, AI assistant panel.
-- **3D modeling** built in: primitives, mesh editing, UV, rigging, animation.
-- **AI as a first-class citizen** — MCP-style tools, auto-error detection, suggestions.
-- **Target:** indie-to-AAA realism, strong optimization (LOD, culling, profiling).
+| Platform | Package |
+| --- | --- |
+| Windows x64 | `nex-studio-<version>-windows-x64.zip` |
+| Linux x64 | `nex-studio-<version>-linux-x64.zip` |
+
+Unzip and run `nex-editor` — no installation needed. A GPU with
+Vulkan/Metal/DX12 support is required. Prefer building from source? See
+[Build](#build).
+
+## Highlights
+
+- **Modeling that feels like a real tool** — vertex/edge/face Edit Mode with
+  X-ray picking, linked select, edge loops, transform gizmo with
+  median/individual/cursor pivots, grid + vertex snapping, and a live
+  distance measurement overlay.
+- **Non-destructive stack** — reorderable Subdivide/Mirror/Array/Solidify
+  modifiers with live parameters and apply-to-mesh, plus BSP boolean CSG
+  (union/subtract/intersect) between entities.
+- **Animation end-to-end** — timeline, state-machine crossfades, NLA blending
+  in quaternion space, sculpt brushes, shape keys, auto-weight rigging.
+- **Scriptable** — NEX lint/check/run with hot-reload diagnostics, Blueprint
+  node graphs that generate NEX code, in-process DLL FFI, and an AI context
+  panel that collects grounded diagnostics.
+- **CI-grade quality** — 167 unit tests, `clippy -D warnings` and `fmt` clean,
+  headless smoke pipelines for every modeling feature, green on Windows and
+  Ubuntu for every commit.
 
 ## Build
 
@@ -35,9 +54,16 @@ cargo run -p nex-editor
 cargo test --workspace
 ```
 
-Requires Rust 1.88+ (stable; see `rust-toolchain.toml`) and a GPU with
-Vulkan/Metal/DX12 support. On Linux CI installs clang plus the winit/Wayland
-libraries (`libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev`).
+Prerequisites:
+
+- **Rust 1.88+** stable (`rust-toolchain.toml` pins stable + rustfmt/clippy).
+- A GPU with Vulkan/Metal/DX12 support.
+- A C++ toolchain for the `native` crate — Windows: clang (set
+  `NEX_NATIVE_CXX`), Linux: `clang`. Without one, the crate falls back to a
+  pure-Rust implementation automatically.
+- Linux also needs: `libxkbcommon-dev libwayland-dev libx11-dev libgl1-mesa-dev`.
+- The external [NEX](https://github.com/cokovali10-sketch/NEX) toolchain is
+  optional; the editor degrades gracefully without it.
 
 Quality gates (mirrored in CI on Windows + Ubuntu):
 
@@ -48,100 +74,110 @@ cargo test --workspace --no-fail-fast
 cargo run -p nex-editor -- --smoke 3   # headless render check, prints stats
 ```
 
-## What works today
+## Features
 
-- **Studio UX** — custom dark theme, top toolbar (New/Open/Save/Play/Wireframe/
-  Add/Export), bottom status bar (live fps/draws/tris/particles/bodies + dirty
-  indicator), toast notifications, command palette (`Ctrl+K`, 30 commands with
-  fuzzy search + keyboard navigation).
-- **3D viewport** — GGX specular + hemispheric ambient PBR shading with
-  emission and AO, primitives (cube, sphere, plane), imported glTF meshes, ground
-  grid, depth buffer, per-object uniforms, HUD with FPS/draw calls/triangles/
-  culling stats.
-- **Frustum culling** — C++ hot path (`native/`) with pure-Rust fallback; culled
-  entities are excluded from draw calls (visible/culled counts in the HUD).
-- **Camera** — orbit (RMB), pan (MMB), zoom (wheel), focus (`F`).
-- **Scene graph** — hierarchy panel with filter, add/duplicate/delete, visibility.
-- **Inspector** — name, primitive/asset, colour, metallic/roughness, normal scale,
-  AO, emission, position/rotation/scale drag fields, reset, focus.
-- **World panel** — sun yaw/pitch/power/colour, sky and ground ambient, reset.
-- **Transform gizmo** — move/rotate/scale (`W`/`E`/`R`), axis picking and
-  screen-space dragging, selection outline box.
-- **Undo/redo** — frame-accurate scene diffing (`Ctrl+Z` / `Ctrl+Y`).
-- **Projects** — `project.nexproj` JSON save/load (`Ctrl+S`), dirty indicator.
-- **glTF import** — `.gltf`/`.glb` files flatten into engine meshes with baked
-  node transforms and material colours; assets are cached per file and reusable.
-- **glTF export** — `File > Export glTF` writes the scene to a self-contained
-  `.gltf` (embedded base64 buffer); round-trip export→import is unit-tested.
-- **NEX diagnostics** — `nex lint` on `scripts/main.nex` with hot-reload polling,
-  console output, AI context panel (copy diagnostics for the AI layer).
-- **Play mode** — `Ctrl+P` runs the NEX project (`nex run`), streams output.
-- **NEX FFI** — `nex build --emit sharedlib` produces a `.dll`/`.so`/`.dylib`
-  exporting `nex_main`; `nex_scripting::NexLibrary` loads it in-process and
-  resolves the entry point (opt-in test via `NEX_TEST_LIB`).
-- **Import NEX scene** — `File > Import NEX scene` runs the script, parses
-  `NEXSCENE <name> <kind> <x> <y> <z>` lines and adds them as entities. The
-  bundled `scripts/src/main.nex` generates Hero/Ball/Ground.
-- **Wireframe overlay** — `Z` toggles a depth-tested edge overlay (unique edge
-  list generated from triangle indices).
-- **Mesh editing** — `EditableMesh` with extrude/inset/bevel, merge (weld to
-  centroid), face subdivide (1→4), Catmull–Clark subdivision surface, knife
-  plane cut, localized loop cut, symmetrize, spin (revolve), bridging two faces,
-  filling holes, dissolving edges and BSP boolean CSG (union/subtract/intersect
-  against another entity); inspector buttons edit the selected mesh live.
-- **Edit Mode** — `Tab` toggles vertex/edge/face editing (`1`/`2`/`3`) with
-  viewport picking, Shift multi-select, `A`/`Alt+A`/`Ctrl+I` select
-  all/none/invert, `Ctrl+L` linked select, `Alt+L` edge loop grow, selected-face
-  extrude/inset/bevel and topology-aware delete, plus a live wireframe overlay.
-  Non-X-ray mode
-  culls back-facing geometry; `Alt+Z` enables X-ray selection. The transform
-  gizmo targets the selected vertices with median / individual / cursor pivots
-  for move/rotate/scale (with optional persistent grid or vertex snapping), and
-  normals are recomputed after each edit. Picking exactly two vertices (or one
-  edge / two faces) draws a live distance measurement line and HUD label.
-- **Material node graph** — `View > Material graph` opens a draggable node
-  canvas with 7 PBR nodes (base colour, metallic, roughness, emission, AO,
-  normal scale, texture). Click a node to edit its value inline; edits apply
-  live to the selected entity (values sync from the entity on selection
-  change). Texture node loads PNG/JPEG with thumbnail preview.
-- **UV editor** — `View > UV editor` draws the selected entity's UV layout on a
-  checker grid with triangle overlay and vertex dots (primitives, glTF, edited).
-- **Console** — level filter (All/Info/Warn/Error), auto-scroll, clear.
-- **Hierarchy** — filter, add/duplicate/delete, visibility, reparent (right-click).
-- **Status bar** — fps, draws, tris, verts, particles, bodies, anims, dirty.
-- **Lighting** — directional sun + point light + spot light (cone), IBL specular,
-  ambient sky/ground, all controllable in the World panel.
-- **Profiler** — `View > Profiler` shows an FPS line graph plus draw/triangle/
-  culled history over the last 120 frames, and CPU frame time min/avg/max (ms).
-- **Particles** — `View > Particles`: a CPU emitter (rate/speed/spread/gravity/
-  life/size/color) rendered as unlit camera-facing billboards.
-- **Physics** — `View > Physics`: rigid bodies with gravity, ground, static
-  AABB collision, restitution; add falling bodies and ground boxes live.
-- **Blueprint** — `View > Blueprint`: visual node graph (Event/Print/Move/Spawn/Branch)
-  that generates runnable NEX code (Unreal-like visual scripting).
-- **State Machine** — `View > State Machine`: named animation states with
-  crossfade transitions (walk/run), live pose blending.
-- **Screenshot** — `nex-editor --smoke N --screenshot out.png` renders N frames
-  and writes a PNG (readback), CI-friendly.
-- **Camera** — orbit (RMB), pan (MMB), zoom (wheel), fly (WASD/QE/Shift),
-  turntable (T), view presets (F1–F6), frame all (Home).
-- **Smoke mode** — `nex-editor --smoke 60 --asset assets/test_cube.gltf` renders
-  a fixed number of frames, prints render stats and exits (CI-friendly).
-  `--edit` boots into face Edit Mode; `--subsurf` applies a Catmull–Clark level,
-  `--symmetrize` mirrors the half-mesh, `--spin` revolves the ground plane,
-  `--boolean` unions the cube with the sphere, `--measure` shows the distance
-  overlay and `--materials` opens the material graph, so every modeling
-  pipeline can be captured headlessly.
-- **Tests** — 167 unit tests over math, meshes (incl. cone/torus/terrain),
-  editable mesh ops, BSP boolean CSG, glTF import/export round-trip (incl.
-  animations + hierarchy), scene serialization, PBR world state, gizmo picking,
-  frustum planes, native culling/transform, animation, state machine,
-  rigging/skinning, particles, physics, ECS (translate/rotate/scale systems +
-  query filter), UV smart-project unwrap + island packing, non-destructive
-  modifier stack (subdivide/mirror/array/solidify) with reorder, live parameter
-  editing and apply-to-mesh, sculpt brushes (draw/crease/grab/smooth), shape
-  keys (morph blend), auto-weight rigging (bone proximity), NEX scene
-  parsing/FFI, and crash-safe atomic project writes.
+### Engine & rendering
+
+- `wgpu` renderer: GGX specular + hemispheric ambient PBR with emission and
+  AO; directional sun, point light and spot light controllable in the World
+  panel.
+- Frustum culling on a C++ hot path (`native/`) with pure-Rust fallback;
+  culled entities are excluded from draw calls (HUD shows visible/culled).
+- Scene graph with parenting, visibility and per-entity transforms; glTF
+  import (`.gltf`/`.glb`, baked node transforms/materials, cached assets) and
+  self-contained glTF export with a unit-tested round-trip.
+- Primitives: cube, sphere, plane, cone, torus, terrain — plus imported
+  meshes. Depth-tested wireframe overlay (`Z`).
+
+### Editor
+
+- Dark studio theme, top toolbar, bottom status bar (fps, draws, tris, verts,
+  particles, bodies, anims, dirty indicator), toast notifications, and a
+  command palette (`Ctrl+K`, fuzzy search + keyboard navigation).
+- Hierarchy with filter/add/duplicate/delete/visibility/reparent; inspector
+  for name, mesh, colours, PBR scalars, UV transform and TRS drag fields.
+- Transform gizmo (move/rotate/scale, `W`/`E`/`R`) with axis picking and
+  screen-space dragging; camera orbit/pan/zoom, fly mode, turntable, view
+  presets (F1–F6) and frame-all (`Home`).
+- Frame-accurate undo/redo (`Ctrl+Z`/`Ctrl+Y`); crash-safe `project.nexproj`
+  JSON saves with atomic write + backup.
+- Profiler window: FPS graph and draw/triangle/culled history with CPU frame
+  time stats.
+
+### Mesh modeling (Edit Mode)
+
+Press `Tab`, then `1`/`2`/`3` for vertex/edge/face selection:
+
+- **Selection** — viewport picking with Shift multi-select, select
+  all/none/invert (`A`, `Alt+A`, `Ctrl+I`), linked select (`Ctrl+L`), edge
+  loop growth (`Alt+L`), X-ray (`Alt+Z`); back faces are occluded otherwise.
+- **Topology ops** — extrude, inset, bevel, merge/weld, face subdivide
+  (1→4), Catmull–Clark subdivision surface, knife plane cut, localized loop
+  cut, symmetrize, spin/revolve, bridge two faces, fill holes, dissolve
+  edges, topology-aware delete.
+- **Boolean CSG** — union/subtract/intersect the selected mesh against any
+  other entity (BSP tree backend, operand transformed into local space).
+- **Transforms** — gizmo targets the selection with median/individual/cursor
+  pivots, persistent grid snap and snap-to-vertex (`Ctrl` snaps per-drag);
+  normals recompute after every edit.
+- **Measurement** — pick exactly two vertices (one edge, or two faces) to see
+  a live distance line and HUD label.
+
+### Materials, UV & textures
+
+- Material node graph (`View > Material graph`): seven draggable PBR nodes
+  (base colour, metallic, roughness, emission, AO, normal scale, texture).
+  Click a node to edit its value inline — changes apply live to the selected
+  entity; the texture node loads PNG/JPEG with thumbnail preview.
+- Material presets (Gold/Plastic/Rubber/Neon) in the inspector.
+- UV editor with checker grid, triangle overlay and vertex dots; Smart UV
+  Project (unwrap + island packing) for primitives, glTF and edited meshes.
+
+### Animation & rigging
+
+- Keyframe clips with quaternion-slerp rotation interpolation, timeline
+  editing, state machine with crossfade transitions, and an NLA stack that
+  blends tracks in quaternion space.
+- Sculpt brushes (draw/crease/grab/smooth), shape keys with morph blending,
+  texture paint (vertex colours), retopo with surface snapping and smooth
+  quad normals.
+- Skeleton authoring with bone-proximity auto-weights and a 2-bone skinned
+  preview.
+
+### Simulation
+
+- CPU particles (rate/speed/spread/gravity/life/size/colour) rendered as
+  unlit camera-facing billboards.
+- Rigid-body physics: gravity, ground plane, static AABB collision and
+  restitution — add falling bodies and ground boxes live.
+- A tiny ECS (translate/rotate/scale systems + query filters) underneath.
+
+### Scripting (NEX)
+
+- Diagnostics: `nex lint`/`nex check` on hot reload, streamed console output,
+  and an AI context panel that collects diagnostics for the AI layer.
+- Play mode (`Ctrl+P`) runs the NEX project; `File > Import NEX scene` runs a
+  script and builds entities from its `NEXSCENE` output.
+- Blueprint visual scripting: Event/Print/Move/Spawn/Branch graphs that
+  generate runnable NEX code.
+- FFI: `nex build --emit sharedlib` produces a library exporting `nex_main`,
+  loaded in-process by `nex_scripting::NexLibrary`.
+
+### Headless smoke pipelines
+
+`nex-editor --smoke N` renders N frames, prints render stats and exits —
+CI-friendly. Flags compose with it:
+
+| Flag | Effect |
+| --- | --- |
+| `--screenshot <path>` | Write a PNG readback of the first frame |
+| `--edit` | Boot into face Edit Mode |
+| `--subsurf` | Apply one Catmull–Clark level to the cube |
+| `--symmetrize` | Mirror the half-mesh across an axis |
+| `--spin` | Revolve the ground plane into a curved sheet |
+| `--boolean` | Union the cube with the sphere |
+| `--measure` | Show the two-vertex distance overlay |
+| `--materials` | Open the material graph window |
 
 ## Controls
 
@@ -170,16 +206,23 @@ cargo run -p nex-editor -- --smoke 3   # headless render check, prints stats
 | `Ctrl+L` | Edit Mode: select linked |
 | `Alt+L` | Edit Mode: grow edge loop |
 | `Home` | Frame all (camera frames whole scene) |
-| `Ctrl` (drag) | Snap gizmo drag to 0.25 grid |
+| `Ctrl` (drag) | Snap gizmo drag to grid |
 
-## Layout
+## Project layout
 
 ```
 NexStudio/
-  engine/        Core engine (renderer, camera, math, meshes, glTF, scene graph)
-  editor/        Editor binary (winit + egui + viewport + gizmo)
-  nex-scripting/ NEX toolchain bridge (lint, check, run, hot-reload watcher)
-  native/        C++ hot paths (frustum culling, point transform) with Rust fallback
+  engine/         Core engine: wgpu PBR renderer, scene graph, math, meshes,
+                  glTF, editable meshes, boolean CSG, modifiers, animation,
+                  rigging, particles, physics, ECS
+  editor/         Editor binary (winit + egui): viewport, panels, gizmo,
+                  Edit Mode, material graph, UV editor, timeline
+  nex-scripting/  Bridge to the external NEX toolchain (lint, check, run,
+                  hot-reload watcher, shared-library FFI)
+  native/         C++ hot paths (frustum culling, point transform)
+                  with a pure-Rust fallback
+  scripts/        Bundled NEX project (scene generator demo)
+  docs/           Architecture, roadmap, screenshots
 ```
 
 ## Roadmap
@@ -189,8 +232,8 @@ Milestones live in [docs/ROADMAP.md](docs/ROADMAP.md); the short version:
 - **M0 Foundation / M1 Editor shell** — done: wgpu PBR viewport, scene graph,
   gizmo, projects, glTF, NEX lint bridge, CI.
 - **M2 Modeling suite** — done: Edit Mode selection + ops, knife/loop cut,
-  symmetrize, spin, boolean CSG, modifier stack, snap-to-vertex, measurement
-  overlay.
+  symmetrize, spin, boolean CSG, modifier stack, snap-to-vertex,
+  measurement overlay.
 - **M3 Materials, textures and asset pipeline** — PBR node graph polish,
   texture painting, asset pipeline.
 - **M4 Animation suite / M5 Rendering and look development** — NLA, retopo,
@@ -198,10 +241,24 @@ Milestones live in [docs/ROADMAP.md](docs/ROADMAP.md); the short version:
 - **M6 Game runtime and packaging / M7 Studio scale** — play-mode runtime,
   packaging, AI integration (MCP tools, auto-error detection).
 
-Release binaries for Windows/Linux are built by
-`.github/workflows/release.yml` on every `v*.*.*` tag; see
-[CHANGELOG.md](CHANGELOG.md).
+Release binaries are built by `.github/workflows/release.yml` on every
+`v*.*.*` tag; see [CHANGELOG.md](CHANGELOG.md) for version notes.
+
+## Documentation
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — crate layout and data flow
+- [docs/ROADMAP.md](docs/ROADMAP.md) — milestone plan (M0–M7) and quality gates
+- [CHANGELOG.md](CHANGELOG.md) — release notes
+- [CONTRIBUTING.md](CONTRIBUTING.md) — dev workflow and the CI gate
+- [SECURITY.md](SECURITY.md) — how to report vulnerabilities privately
+
+## Contributing
+
+Issues and PRs are welcome — start with the
+[issue templates](https://github.com/cokovali10-sketch/NexStudio/issues/new/choose)
+and [CONTRIBUTING.md](CONTRIBUTING.md). By contributing you agree your work is
+licensed under the MIT License below.
 
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE).
