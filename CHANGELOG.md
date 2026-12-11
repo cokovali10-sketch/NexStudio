@@ -25,7 +25,9 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
   welding, not just repeated indices.
 - `serde_json` vulnerabilities (RUSTSEC-2026-0649/0650/0659) and yanked
   `serde` 1.0.229: locked versions bumped (serde_json 1.0.157, serde
-  1.0.230); `cargo audit` is now clean and runs in CI.
+  1.0.230); `cargo audit` now reports 0 vulnerabilities and runs in CI
+  (remaining warnings are informational: unmaintained transitives plus
+  yanked `owned_ttf_parser` 0.25.1, pinned because 0.25.3 breaks `ab_glyph`).
 
 ### Changed
 
