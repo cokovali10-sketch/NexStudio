@@ -3,13 +3,13 @@
 use egui::{Color32, FontId, TextStyle, Visuals};
 
 /// Palette (Unreal/Blender-inspired dark studio).
-#[allow(dead_code)] // BG/ACCENT_HOVER reserved for Phase 2 theming.
+#[allow(dead_code)] // BG/ACCENT_HOVER reserved for future theming.
 pub const BG: Color32 = Color32::from_rgb(24, 26, 32);
 pub const PANEL: Color32 = Color32::from_rgb(30, 33, 40);
 pub const PANEL_ALT: Color32 = Color32::from_rgb(36, 40, 48);
 pub const BORDER: Color32 = Color32::from_rgb(52, 57, 68);
 pub const ACCENT: Color32 = Color32::from_rgb(90, 150, 255);
-#[allow(dead_code)] // reserved for Phase 2 theming.
+#[allow(dead_code)] // reserved for future theming.
 pub const ACCENT_HOVER: Color32 = Color32::from_rgb(120, 175, 255);
 pub const TEXT: Color32 = Color32::from_rgb(220, 224, 232);
 pub const TEXT_DIM: Color32 = Color32::from_rgb(150, 156, 168);

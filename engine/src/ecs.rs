@@ -1,6 +1,6 @@
 //! Minimal ECS (Entity-Component-System) for cache-friendly data.
 //!
-//! Phase 1: `Transform` components stored in a flat `Vec` (SoA-friendly) with
+//! `Transform` components stored in a flat `Vec` (SoA-friendly) with
 //! a sparse set of entity ids. Systems iterate the flat arrays without pointer
 //! chasing. The editor's `Scene` remains the source of truth; this is the hot
 //! path for per-frame updates (animation, physics, culling) that benefit from

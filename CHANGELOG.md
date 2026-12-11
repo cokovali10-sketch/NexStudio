@@ -34,7 +34,7 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 - Inline WGSL sources for the particle/skin/shadow/sky passes moved out of
   `renderer.rs` into `engine/src/shaders/*.wgsl` (`include_str!`).
 
-## [0.2.0] — 2026-12-09
+## [0.2.0] — 2026-12-12
 
 ### Added
 

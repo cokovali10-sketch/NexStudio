@@ -2,7 +2,7 @@
 //!
 //! A Blueprint is a directed graph of typed nodes. `generate_nex` walks the
 //! graph from the Event node and emits a NEX `main` that the studio can run via
-//! `nex run`. This is the Phase 3 "visual scripting" foundation (Unreal-like).
+//! `nex run`. This is the visual-scripting foundation (Unreal-like).
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NodeKind {

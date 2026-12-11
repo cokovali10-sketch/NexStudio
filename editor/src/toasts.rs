@@ -4,7 +4,7 @@ use egui::{Color32, FontId, Vec2};
 use std::time::Instant;
 
 #[derive(Clone, Copy, PartialEq)]
-#[allow(dead_code)] // Info/Success are part of the toast API; Phase 1 only raises Warn/Error.
+#[allow(dead_code)] // Info/Success are part of the public toast API.
 pub enum ToastKind {
     Info,
     Success,

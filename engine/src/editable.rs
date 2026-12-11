@@ -1,4 +1,4 @@
-//! Editable mesh for Phase 2 modeling operations.
+//! Editable mesh (vertices + triangle faces) used by modeling operations.
 //!
 //! A minimal half-edge-ish structure: vertices + triangle faces. The operations
 //! (extrude, inset, bevel) are implemented on a cube's face set, which is enough

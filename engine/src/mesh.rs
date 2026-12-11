@@ -1,6 +1,6 @@
 //! Procedural primitive meshes.
 //!
-//! Phase 1 ships analytic primitives (cube, sphere, plane, ground grid) so the
+//! Ships analytic primitives (cube, sphere, plane, ground grid) so the
 //! editor has something real to manipulate before the glTF importer lands.
 
 use crate::math::Vec3;

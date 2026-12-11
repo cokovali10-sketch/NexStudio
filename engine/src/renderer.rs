@@ -120,11 +120,9 @@ pub struct Renderer {
     skin_index_count: u32,
     skin_capacity: u32,
     shadow_pipeline: wgpu::RenderPipeline,
-    #[allow(dead_code)] // shadow pass wired up in Phase 3.
+    #[allow(dead_code)] // kept alive so `shadow_view` stays valid.
     shadow_texture: wgpu::Texture,
     shadow_view: wgpu::TextureView,
-    #[allow(dead_code)]
-    shadow_sampler: wgpu::Sampler,
     shadow_uniform_buffer: wgpu::Buffer,
     shadow_bind_group: wgpu::BindGroup,
     shadow_pass_bind_group: wgpu::BindGroup,
@@ -139,8 +137,6 @@ pub struct Renderer {
     debug_view: u32,
     tex_wrap: bool,
     indirect_buffer: wgpu::Buffer,
-    #[allow(dead_code)] // GPU-driven indirect draw lands in Phase 3.
-    indirect_capacity: u32,
 
     meshes: HashMap<MeshKey, Vec<GpuMesh>>,
     grid_buffer: wgpu::Buffer,
@@ -1138,7 +1134,6 @@ impl Renderer {
             shadow_pipeline,
             shadow_texture,
             shadow_view,
-            shadow_sampler,
             shadow_uniform_buffer,
             shadow_bind_group,
             shadow_pass_bind_group,
@@ -1153,7 +1148,6 @@ impl Renderer {
             debug_view: 0,
             tex_wrap: true,
             indirect_buffer,
-            indirect_capacity,
             meshes,
             grid_buffer,
             grid_vertices: grid.len() as u32,

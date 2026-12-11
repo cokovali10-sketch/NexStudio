@@ -14,7 +14,7 @@ pub struct MaterialPreset {
 }
 
 impl MaterialPreset {
-    #[allow(dead_code)] // capture API; preset UI lands in Phase 2.
+    #[allow(dead_code)] // capture API, not yet exposed in the preset UI.
     pub fn capture(name: impl Into<String>, e: &Entity) -> Self {
         Self {
             name: name.into(),

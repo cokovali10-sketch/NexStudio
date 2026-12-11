@@ -5,7 +5,7 @@
 //! the stack can be edited, reordered or removed at any time.
 //!
 //! Implemented modifiers: Subdivide (midpoint 1→4), Mirror (axis), Array (linear),
-//! Solidify (shell + rim). Boolean/Bevel are Phase 2 stretch goals.
+//! Solidify (shell + rim), bevel, weighted normals and the CSG boolean bridge.
 
 use std::collections::HashMap;
 

@@ -1,4 +1,4 @@
-//! Nex Studio editor — Phase 1 (Solid Core).
+//! Nex Studio editor — modeling, animation and game-dev workspace.
 //!
 //! The crate root holds the `App` state, construction, logging and the winit
 //! `ApplicationHandler`. Behaviour is split across child modules:
@@ -538,7 +538,7 @@ impl ApplicationHandler for App {
             })
             .unwrap_or((1366.0, 768.0));
         let attrs = Window::default_attributes()
-            .with_title("Nex Studio — Phase 1")
+            .with_title("Nex Studio")
             .with_inner_size(winit::dpi::LogicalSize::new(
                 (avail_w * 0.94).min(1600.0),
                 (avail_h * 0.92).min(950.0),
