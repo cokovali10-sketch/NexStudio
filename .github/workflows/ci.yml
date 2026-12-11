@@ -65,7 +65,7 @@ jobs:
 
       - name: Dependency audit (RustSec)
         if: runner.os == 'Linux'
-        uses: rustsec/audit-check@v2.1.0
+        uses: rustsec/audit-check@v2.0.0
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
 
