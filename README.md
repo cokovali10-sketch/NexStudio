@@ -256,6 +256,7 @@ Release binaries are built by `.github/workflows/release.yml` on every
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — crate layout and data flow
 - [docs/ROADMAP.md](docs/ROADMAP.md) — milestone plan (M0–M7) and quality gates
+- [docs/GAME_TRACK.md](docs/GAME_TRACK.md) — engine work needed for a high-FPS game
 - [CHANGELOG.md](CHANGELOG.md) — release notes
 - [CONTRIBUTING.md](CONTRIBUTING.md) — dev workflow and the CI gate
 - [SECURITY.md](SECURITY.md) — how to report vulnerabilities privately
