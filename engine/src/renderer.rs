@@ -71,6 +71,10 @@ struct LineVertex {
 const SCENE_SHADER: &str = include_str!("shaders/scene.wgsl");
 
 const LINE_SHADER: &str = include_str!("shaders/line.wgsl");
+const PARTICLE_SHADER: &str = include_str!("shaders/particle.wgsl");
+const SKIN_SHADER: &str = include_str!("shaders/skin.wgsl");
+const SHADOW_SHADER: &str = include_str!("shaders/shadow.wgsl");
+const SKY_SHADER: &str = include_str!("shaders/sky.wgsl");
 
 /// Identifies a GPU mesh: an analytic primitive or a scene asset index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -574,21 +578,7 @@ impl Renderer {
         // --- Particle pipeline (unlit camera-facing quads) -------------------
         let particle_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("particle shader"),
-            source: wgpu::ShaderSource::Wgsl(
-                r#"
-struct Globals { view_proj: mat4x4<f32>, camera_pos: vec4<f32>, light_dir: vec4<f32>, light_color: vec4<f32>, ambient_sky: vec4<f32>, ambient_ground: vec4<f32> };
-@group(0) @binding(0) var<uniform> g: Globals;
-struct VOut { @builtin(position) clip: vec4<f32>, @location(0) color: vec4<f32> };
-@vertex fn vs_main(@location(0) pos: vec3<f32>, @location(1) color: vec4<f32>) -> VOut {
-    var o: VOut;
-    o.clip = g.view_proj * vec4<f32>(pos, 1.0);
-    o.color = color;
-    return o;
-}
-@fragment fn fs_main(in: VOut) -> @location(0) vec4<f32> { return in.color; }
-"#
-                .into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(PARTICLE_SHADER.into()),
         });
         let particle_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("particle layout"),
@@ -644,48 +634,7 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) color: vec4<f32> 
         // --- GPU skinning pipeline -------------------------------------------
         let skin_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("skin shader"),
-            source: wgpu::ShaderSource::Wgsl(
-                r#"
-struct Globals { view_proj: mat4x4<f32>, camera_pos: vec4<f32>, light_dir: vec4<f32>, light_color: vec4<f32>, ambient_sky: vec4<f32>, ambient_ground: vec4<f32>, point_pos: vec4<f32>, point_color: vec4<f32>, spot_dir: vec4<f32>, spot_color: vec4<f32> };
-@group(0) @binding(0) var<uniform> g: Globals;
-@group(1) @binding(0) var<uniform> bones: array<mat4x4<f32>, 64>;
-struct VIn {
-    @location(0) pos: vec3<f32>,
-    @location(1) nrm: vec3<f32>,
-    @location(2) color: vec3<f32>,
-    @location(3) uv: vec2<f32>,
-    @location(4) joints: vec4<u32>,
-    @location(5) weights: vec4<f32>,
-};
-struct VOut { @builtin(position) clip: vec4<f32>, @location(0) nrm: vec3<f32>, @location(1) color: vec3<f32> };
-@vertex fn vs_main(in: VIn) -> VOut {
-    var skin = mat4x4<f32>(vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0), vec4<f32>(0.0));
-    var pos = vec4<f32>(in.pos, 1.0);
-    var nrm = vec4<f32>(in.nrm, 0.0);
-    for (var i = 0u; i < 4u; i++) {
-        let w = in.weights[i];
-        if (w > 0.0) {
-            let m = bones[in.joints[i]];
-            skin = skin + m * w;
-        }
-    }
-    var o: VOut;
-    let sp = skin * pos;
-    o.clip = g.view_proj * sp;
-    o.nrm = normalize((skin * nrm).xyz);
-    o.color = in.color;
-    return o;
-}
-@fragment fn fs_main(in: VOut) -> @location(0) vec4<f32> {
-    let n = normalize(in.nrm);
-    let l = normalize(g.light_dir.xyz);
-    let d = max(dot(n, l), 0.0);
-    let amb = mix(g.ambient_ground.rgb, g.ambient_sky.rgb, n.y * 0.5 + 0.5);
-    return vec4<f32>(in.color * (amb + g.light_color.rgb * d * g.light_color.w), 1.0);
-}
-"#
-                .into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(SKIN_SHADER.into()),
         });
         let skin_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("skin layout"),
@@ -837,25 +786,7 @@ struct VOut { @builtin(position) clip: vec4<f32>, @location(0) nrm: vec3<f32>, @
         });
         let shadow_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("shadow shader"),
-            source: wgpu::ShaderSource::Wgsl(
-                r#"
-struct Light { light_view_proj: mat4x4<f32> };
-@group(0) @binding(0) var<uniform> light: Light;
-struct VsIn {
-    @location(0) pos: vec3<f32>,
-    @location(4) i0: vec4<f32>,
-    @location(5) i1: vec4<f32>,
-    @location(6) i2: vec4<f32>,
-    @location(7) i3: vec4<f32>,
-};
-@vertex fn vs_main(in: VsIn) -> @builtin(position) vec4<f32> {
-    let model = mat4x4<f32>(in.i0, in.i1, in.i2, in.i3);
-    let world = model * vec4<f32>(in.pos, 1.0);
-    return light.light_view_proj * world;
-}
-"#
-                .into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(SHADOW_SHADER.into()),
         });
         let shadow_pipeline_layout =
             device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
@@ -906,28 +837,7 @@ struct VsIn {
 
         let sky_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("sky shader"),
-            source: wgpu::ShaderSource::Wgsl(
-                r#"
-struct Globals { view_proj: mat4x4<f32>, camera_pos: vec4<f32>, light_dir: vec4<f32>, light_color: vec4<f32>, ambient_sky: vec4<f32>, ambient_ground: vec4<f32> };
-@group(0) @binding(0) var<uniform> g: Globals;
-struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
-@vertex fn vs_main(@builtin(vertex_index) vi: u32) -> VsOut {
-    var pos = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
-    var o: VsOut;
-    o.clip = vec4<f32>(pos[vi], 0.999, 1.0);
-    o.uv = pos[vi] * 0.5 + 0.5;
-    return o;
-}
-@fragment fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    let t = clamp(in.uv.y, 0.0, 1.0);
-    let horizon = g.ambient_ground.rgb;
-    let zenith = g.ambient_sky.rgb;
-    let col = mix(horizon, zenith, pow(t, 0.7));
-    return vec4<f32>(col, 1.0);
-}
-"#
-                .into(),
-            ),
+            source: wgpu::ShaderSource::Wgsl(SKY_SHADER.into()),
         });
         let sky_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
             label: Some("sky layout"),
