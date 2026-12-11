@@ -40,8 +40,8 @@ jobs:
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
-          sudo apt-get install -y clang libxkbcommon-dev libwayland-dev \
-            libx11-dev libgl1-mesa-dev xvfb
+          sudo apt-get install -y clang libxkbcommon-dev libxkbcommon-x11-0 \
+            libwayland-dev libx11-dev libgl1-mesa-dev xvfb
 
       - name: Cache cargo
         uses: actions/cache@v5
