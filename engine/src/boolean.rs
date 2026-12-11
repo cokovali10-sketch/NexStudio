@@ -292,8 +292,18 @@ fn polys_mesh(polys: &[Poly]) -> EditableMesh {
         }
     }
     mesh.weld_by_position(1e-4);
-    mesh.faces
-        .retain(|f| f.v[0] != f.v[1] && f.v[1] != f.v[2] && f.v[0] != f.v[2]);
+    // Drop faces that collapsed to a line/point during welding. Checking the
+    // cross-product magnitude (2×area) is stricter than comparing indices:
+    // sliver triangles keep distinct indices but have no usable normal.
+    mesh.faces.retain(|f| {
+        if f.v[0] == f.v[1] || f.v[1] == f.v[2] || f.v[0] == f.v[2] {
+            return false;
+        }
+        let a = Vec3::from_array(mesh.vertices[f.v[0] as usize].position);
+        let b = Vec3::from_array(mesh.vertices[f.v[1] as usize].position);
+        let c = Vec3::from_array(mesh.vertices[f.v[2] as usize].position);
+        (b - a).cross(c - a).length() > 1e-6
+    });
     mesh.compact_vertices();
     mesh.recompute_normals();
     mesh
@@ -439,6 +449,34 @@ mod tests {
         // Nothing from the carved slab should remain on the +X face.
         for v in &out.vertices {
             assert!(v.position[0] <= 0.5 + 1e-3);
+        }
+    }
+
+    #[test]
+    fn boolean_works_on_sphere_and_cone() {
+        // Non-cube operands, non-tangent so the BSP surfaces cross cleanly:
+        // a sphere intersected with an offset cube, then cut by a cone.
+        let sphere = EditableMesh::from_mesh_data(&crate::mesh::sphere(0.5, 24, 16, [1.0; 3]));
+        let mut cube = EditableMesh::cube();
+        for v in &mut cube.vertices {
+            v.position[0] += 0.25;
+            v.position[1] += 0.1;
+            v.position[2] += 0.1;
+        }
+        let out = boolean(&sphere, &cube, BoolOp::Intersection);
+        assert_valid(&out);
+        for v in &out.vertices {
+            let [x, y, z] = v.position;
+            let r = (x * x + y * y + z * z).sqrt();
+            // BSP splitting/welding has a small numerical tolerance.
+            assert!(r <= 0.5 + 0.02, "outside sphere r={r} at {:?}", v.position);
+        }
+
+        let cone = EditableMesh::from_mesh_data(&crate::mesh::cone(0.35, 1.2, 24, [1.0; 3]));
+        let cut = boolean(&sphere, &cone, BoolOp::Difference);
+        assert_valid(&cut);
+        for v in &cut.vertices {
+            assert!(v.position.iter().all(|c| c.is_finite()));
         }
     }
 

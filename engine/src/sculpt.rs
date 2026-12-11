@@ -210,9 +210,12 @@ mod tests {
     #[test]
     fn smooth_changes_positions() {
         let mut m = m2();
-        let before = m.vertices[0].position;
+        // Vertex 0 is the pole, which no face references (pole triangles are
+        // skipped); pick an interior equator vertex instead.
+        let vi = 6 * 17 + 8;
+        let before = m.vertices[vi].position;
         sculpt(&mut m, Brush::Smooth, Vec3::ZERO, 10.0, 0.9, Vec3::ZERO);
-        assert_ne!(m.vertices[0].position, before);
+        assert_ne!(m.vertices[vi].position, before);
     }
 
     fn m2() -> EditableMesh {

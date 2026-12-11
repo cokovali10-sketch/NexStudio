@@ -125,7 +125,15 @@ pub fn sphere(radius: f32, segments: u32, rings: u32, color: [f32; 3]) -> MeshDa
         for seg in 0..segments {
             let a = ring * stride + seg;
             let b = a + stride;
-            indices.extend_from_slice(&[a, b, a + 1, a + 1, b, b + 1]);
+            // Outward (counter-clockwise from outside) winding. Skip the
+            // degenerate half-quad at each pole, where two ring vertices
+            // collapse onto the pole point.
+            if ring > 0 {
+                indices.extend_from_slice(&[a, a + 1, b]);
+            }
+            if ring + 1 < rings {
+                indices.extend_from_slice(&[a + 1, b + 1, b]);
+            }
         }
     }
 
@@ -304,12 +312,27 @@ mod tests {
     fn sphere_indices_in_range() {
         let m = sphere(1.0, 16, 8, [1.0, 1.0, 1.0]);
         assert_eq!(m.vertex_count(), 17 * 9);
-        assert_eq!(m.index_count(), 16 * 8 * 6);
+        // No degenerate pole triangles: two per quad minus the poles.
+        assert_eq!(m.index_count(), 16 * 7 * 6);
         assert!(m.indices.iter().all(|i| *i < m.vertex_count()));
         // Every vertex must lie on the sphere.
         for v in &m.vertices {
             let len = Vec3::from_array(v.position).length();
             assert!((len - 1.0).abs() < 1e-4, "len = {len}");
+        }
+    }
+
+    #[test]
+    fn sphere_faces_wind_outward() {
+        let m = sphere(1.0, 24, 16, [1.0; 3]);
+        for tri in m.indices.as_chunks::<3>().0 {
+            let a = Vec3::from_array(m.vertices[tri[0] as usize].position);
+            let b = Vec3::from_array(m.vertices[tri[1] as usize].position);
+            let c = Vec3::from_array(m.vertices[tri[2] as usize].position);
+            let n = (b - a).cross(c - a);
+            assert!(n.length() > 1e-6, "degenerate sphere triangle");
+            let centroid = (a + b + c) / 3.0;
+            assert!(n.dot(centroid) > 0.0, "triangle wound inward: {tri:?}");
         }
     }
 
