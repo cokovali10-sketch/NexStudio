@@ -60,6 +60,10 @@ NexStudio/
   engine/ (renderer shaders)
     src/shaders/scene.wgsl   PBR scene shader (include_str!)
     src/shaders/line.wgsl    Wireframe/line shader (include_str!)
+    src/shaders/skin.wgsl    GPU skinning (max 64 bones)
+    src/shaders/shadow.wgsl  Depth-only shadow pass
+    src/shaders/sky.wgsl     Sky/atmosphere pass
+    src/shaders/particle.wgsl Unlit particle quads
 
   nex-scripting/ NEX toolchain bridge (lint, run, scene parse, FFI loader)
   native/        C++ hot paths (frustum culling, point transform)
@@ -92,7 +96,7 @@ NexStudio/
 
 ## Testing
 
-- 177 unit tests across engine, editor, scripting and native crates.
+- 180 unit tests across engine, editor, scripting and native crates.
 - Crash-safe project writes (`.tmp` + `.bak`) guard against corruption on save.
 - Headless smoke mode: `nex-editor --smoke N [--asset file.gltf]` renders N
   frames and prints stats (CI-friendly, no window).
