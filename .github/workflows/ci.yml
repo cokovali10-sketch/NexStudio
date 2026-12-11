@@ -41,7 +41,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang libxkbcommon-dev libxkbcommon-x11-0 \
-            libwayland-dev libx11-dev libgl1-mesa-dev xvfb
+            libwayland-dev libx11-dev libgl1-mesa-dev xvfb \
+            mesa-vulkan-drivers libvulkan1
 
       - name: Cache cargo
         uses: actions/cache@v5
@@ -79,6 +80,8 @@ jobs:
 
       - name: Headless smoke (Linux)
         if: runner.os == 'Linux'
+        env:
+          WGPU_BACKEND: vulkan
         run: |
           xvfb-run -a cargo run -q -p nex-editor -- --smoke 3 --screenshot smoke_ci.png
           test -s smoke_ci.png
