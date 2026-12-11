@@ -854,8 +854,4 @@ fn on_update(dt: f64) {\n    // Called every frame by the runtime while the scri
             format!("Paint {}: {affected} vertices", self.paint_mode.label()),
         );
     }
-
-    /// Keep imports used by command paths referenced.
-    #[allow(dead_code)]
-    fn _keep_types(_: Option<MeshSource>) {}
 }

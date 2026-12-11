@@ -483,13 +483,10 @@ impl App {
                     });
                     if has_edit {
                         ui.horizontal(|ui| {
-                            for (mode, label) in [
-                                (SelectMode::Vertex, "Vertex"),
-                                (SelectMode::Edge, "Edge"),
-                                (SelectMode::Face, "Face"),
-                            ] {
+                            for mode in [SelectMode::Vertex, SelectMode::Edge, SelectMode::Face]
+                            {
                                 if ui
-                                    .selectable_label(self.select_mode == mode, label)
+                                    .selectable_label(self.select_mode == mode, mode.label())
                                     .clicked()
                                 {
                                     self.select_mode = mode;

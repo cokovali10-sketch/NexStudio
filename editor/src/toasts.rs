@@ -1,6 +1,6 @@
 //! Lightweight toast notifications.
 
-use egui::{Color32, FontId, Vec2};
+use egui::{Color32, FontId};
 use std::time::Instant;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -122,8 +122,4 @@ impl Toasts {
                 });
         }
     }
-
-    /// Unused helper to keep Vec2 import.
-    #[allow(dead_code)]
-    fn _v(_: Vec2) {}
 }

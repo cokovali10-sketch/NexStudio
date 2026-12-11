@@ -68,7 +68,6 @@ pub(crate) enum SelectMode {
 }
 
 impl SelectMode {
-    #[allow(dead_code)]
     pub(crate) fn label(self) -> &'static str {
         match self {
             SelectMode::Vertex => "Vertex",

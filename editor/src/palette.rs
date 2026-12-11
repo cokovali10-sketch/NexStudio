@@ -1,6 +1,6 @@
 //! Command palette (Ctrl+K) with fuzzy search.
 
-use egui::{Color32, Key, Rect, Sense, Stroke, Vec2};
+use egui::{Color32, Key, Sense, Vec2};
 
 /// A palette command.
 #[derive(Clone)]
@@ -279,7 +279,3 @@ pub fn draw(
 
     activated
 }
-
-/// Unused helper to keep imports tidy.
-#[allow(dead_code)]
-fn _unused(_: Rect, _: Stroke) {}
