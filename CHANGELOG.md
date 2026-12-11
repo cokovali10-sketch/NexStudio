@@ -18,9 +18,19 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- UV sphere was wound inward and emitted degenerate triangles at both
+  poles: it is now outward-wound with no zero-area faces (fixes backface
+  culling and boolean CSG leaks on spheres/imported meshes).
+- Boolean output drops sliver faces by cross-product magnitude after
+  welding, not just repeated indices.
 - `serde_json` vulnerabilities (RUSTSEC-2026-0649/0650/0659) and yanked
   `serde` 1.0.229: locked versions bumped (serde_json 1.0.157, serde
   1.0.230); `cargo audit` is now clean and runs in CI.
+
+### Changed
+
+- Inline WGSL sources for the particle/skin/shadow/sky passes moved out of
+  `renderer.rs` into `engine/src/shaders/*.wgsl` (`include_str!`).
 
 ## [0.2.0] — 2026-12-09
 
