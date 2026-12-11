@@ -556,6 +556,31 @@ mod tests {
     }
 
     #[test]
+    fn bevel_open_mesh_stays_valid() {
+        // Open plane: boundary strips rim the inset faces; indices valid.
+        let plane = EditableMesh::from_mesh_data(&crate::mesh::plane(1.0, [1.0; 3]));
+        let out = apply_stack(
+            &plane,
+            &[Modifier::Bevel {
+                width: 0.06,
+                segments: 2,
+            }],
+        );
+        assert!(out.faces.len() > plane.faces.len());
+        let data = out.to_mesh_data();
+        assert!(
+            data.indices
+                .iter()
+                .all(|i| (*i as usize) < data.vertices.len()),
+            "index out of bounds"
+        );
+        for f in &out.faces {
+            assert!(f.v[0] != f.v[1] && f.v[1] != f.v[2] && f.v[0] != f.v[2]);
+            assert!(out.face_normal(f).length() > 0.5, "degenerate bevel face");
+        }
+    }
+
+    #[test]
     fn weighted_normals_favour_large_faces() {
         // Vertex 0 is shared by a big XY triangle (normal +Z, area 2) and a
         // small one (normal -Y, area 0.5). Area weighting must tilt the

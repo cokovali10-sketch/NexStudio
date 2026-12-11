@@ -20,6 +20,7 @@ mod material_graph;
 mod material_presets;
 mod palette;
 mod panels;
+mod panels_windows;
 mod profiler;
 mod render;
 mod rig_panel;
