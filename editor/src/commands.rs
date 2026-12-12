@@ -10,6 +10,8 @@ use nex_engine::{Entity, MeshSource, Primitive, Scene, World};
 
 impl App {
     pub(crate) fn undo(&mut self) {
+        // A pending pre-edit snapshot is stale after an undo.
+        self.pending_snapshot = None;
         if let Some(prev) = self.undo.pop() {
             let current = std::mem::replace(&mut self.scene, prev);
             self.redo.push(current);
@@ -20,6 +22,7 @@ impl App {
     }
 
     pub(crate) fn redo(&mut self) {
+        self.pending_snapshot = None;
         if let Some(next) = self.redo.pop() {
             let current = std::mem::replace(&mut self.scene, next);
             self.undo.push(current);
@@ -104,6 +107,7 @@ impl App {
                 Ok(scene) => {
                     self.scene = scene;
                     self.dirty = true;
+                    self.pending_snapshot = None;
                     self.undo.clear();
                     self.redo.clear();
                     self.anim_clip = nex_engine::AnimationClip::new("New Clip");
@@ -126,6 +130,7 @@ impl App {
                 Ok(scene) => {
                     self.scene = scene;
                     self.dirty = false;
+                    self.pending_snapshot = None;
                     self.undo.clear();
                     self.redo.clear();
                     self.anim_clip = nex_engine::AnimationClip::new("New Clip");
@@ -173,6 +178,7 @@ impl App {
             _ => {}
         }
         self.dirty = true;
+        self.pending_snapshot = None;
         self.undo.clear();
         self.redo.clear();
         self.anim_clip = nex_engine::AnimationClip::new("New Clip");
@@ -194,6 +200,7 @@ impl App {
             .add(Entity::new("Cube", Primitive::Cube, Vec3::ZERO));
         self.scene.selected = Some(0);
         self.dirty = true;
+        self.pending_snapshot = None;
         self.undo.clear();
         self.redo.clear();
         self.anim_clip = nex_engine::AnimationClip::new("New Clip");

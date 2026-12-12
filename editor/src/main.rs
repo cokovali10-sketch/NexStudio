@@ -503,6 +503,12 @@ impl App {
             );
         }
         app.log(Level::Info, "Nex Studio 0.2.0 — editor shell");
+        if cfg!(debug_assertions) {
+            app.log(
+                Level::Warn,
+                "Debug build: rendering and UI are much slower than release. Use `cargo run -p nex-editor --release` for smooth interactive work.",
+            );
+        }
         app.nex_version = nex_scripting::nex_version();
         match &app.nex_version {
             Some(v) => app.log(Level::Info, format!("NEX toolchain: {v}")),

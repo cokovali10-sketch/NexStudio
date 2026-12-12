@@ -13,6 +13,7 @@ impl App {
         if self.game_mode {
             return;
         }
+        self.pending_snapshot = None;
         self.pre_game_scene = Some(self.scene.clone());
         let level = nex_engine::neon_arena();
         self.scene = level.scene.clone();
@@ -83,6 +84,7 @@ impl App {
         }
         self.set_game_cursor(false);
         if let Some(previous) = self.pre_game_scene.take() {
+            self.pending_snapshot = None;
             self.scene = previous;
         }
         self.camera = Camera::default();

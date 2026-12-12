@@ -71,6 +71,14 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Undo snapshots cost one scene clone per continuous edit instead of one per
+  interactive frame: plain pointer movement no longer triggers a clone, and
+  the pending snapshot is kept across frames until the scene actually
+  changes (a slider drag or gizmo move is a single undo step). Project
+  load/new, autosave recovery, undo/redo and game-mode transitions drop the
+  pending snapshot. A debug-build warning at startup points to
+  cargo run -p nex-editor --release, since unoptimized dependencies make
+  debug runs much slower.
 - Large-scene CPU cost: instance uniforms are uploaded with one
   `write_buffer` per frame instead of one per entity, the hierarchy list is
   virtualized (`show_rows`), and the renderer resolves each world transform

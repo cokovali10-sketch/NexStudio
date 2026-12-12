@@ -14,6 +14,27 @@ impl App {
         sum / self.fps_samples.len() as f32
     }
 
+    /// Push the pending pre-edit snapshot if the scene changed since it was
+    /// taken, otherwise keep it for the next frame (so a continuous edit or a
+    /// long camera orbit costs one scene clone, not one per frame).
+    pub(crate) fn commit_pending_snapshot(&mut self) {
+        let changed = self
+            .pending_snapshot
+            .as_ref()
+            .map(|before| !before.content_eq(&self.scene))
+            .unwrap_or(false);
+        if changed {
+            if let Some(snapshot) = self.pending_snapshot.take() {
+                self.undo.push(snapshot);
+                if self.undo.len() > 64 {
+                    self.undo.remove(0);
+                }
+                self.redo.clear();
+            }
+            self.dirty = true;
+        }
+    }
+
     pub(crate) fn render_frame(&mut self) {
         let now = Instant::now();
         let dt = now.duration_since(self.last_frame).as_secs_f32();
@@ -75,11 +96,13 @@ impl App {
             .take_egui_input(self.window.as_ref().unwrap());
 
         // Snapshot before the UI runs so a frame of edits is a single undo step.
-        // Cloning the whole scene every frame is the editor's hottest cost, so
-        // only snapshot when this frame can actually mutate the scene: a
-        // press/move/key/text/wheel event in the incoming raw input, a pointer
-        // still held from last frame (covers the release frame of clicks), or
-        // a focused widget (keyboard editing). Skip while animation plays.
+        // Cloning the whole scene is the editor's hottest cost, so a snapshot
+        // is taken at most once per continuous edit: it is kept across frames
+        // while the scene is unchanged (orbiting the camera, hovering, holding
+        // a drag) and only replaced after it has been consumed by a change.
+        // A frame counts as interactive when it can actually mutate the scene:
+        // a press/key/text/wheel event, a pointer held from last frame, or a
+        // focused widget. Pure pointer movement cannot edit anything.
         let pointer_was_down = ctx.input(|i| i.pointer.any_down());
         let widget_focused = ctx.memory(|m| m.focused()).is_some();
         let interactive = !self.game_mode
@@ -90,16 +113,13 @@ impl App {
                     matches!(
                         e,
                         egui::Event::PointerButton { pressed: true, .. }
-                            | egui::Event::PointerMoved(_)
                             | egui::Event::Key { pressed: true, .. }
                             | egui::Event::Text(_)
                             | egui::Event::MouseWheel { .. }
                     )
                 }));
-        if interactive {
+        if interactive && self.pending_snapshot.is_none() {
             self.pending_snapshot = Some(self.scene.clone());
-        } else {
-            self.pending_snapshot = None;
         }
         let full_output = ctx.run(raw_input, |ctx| {
             if !self.game_mode {
@@ -141,22 +161,7 @@ impl App {
             self.toasts.draw(ctx);
         });
 
-        let changed = self
-            .pending_snapshot
-            .as_ref()
-            .map(|before| !before.content_eq(&self.scene))
-            .unwrap_or(false);
-        if changed {
-            if let Some(snapshot) = self.pending_snapshot.take() {
-                self.undo.push(snapshot);
-                if self.undo.len() > 64 {
-                    self.undo.remove(0);
-                }
-                self.redo.clear();
-            }
-            self.dirty = true;
-        }
-        self.pending_snapshot = None;
+        self.commit_pending_snapshot();
 
         let window = match self.window.clone() {
             Some(w) => w,
@@ -301,5 +306,33 @@ cpu {:.2}ms, gpu {:.2}ms (scene {:.2} bloom {:.2} fxaa {:.2}), frame p50 {:.2}ms
             .as_mut()
             .unwrap()
             .handle_platform_output(&window, full_output.platform_output);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pending_snapshot_is_reused_until_the_scene_changes() {
+        let mut app = App::new();
+        app.pending_snapshot = Some(app.scene.clone());
+
+        // Unchanged frame: the clone survives for the next frame.
+        app.commit_pending_snapshot();
+        assert!(app.pending_snapshot.is_some());
+        assert!(app.undo.is_empty());
+
+        // Edit: the pre-edit state is pushed exactly once.
+        app.scene.entities[0].transform.position.x = 7.0;
+        app.commit_pending_snapshot();
+        assert_eq!(app.undo.len(), 1);
+        assert_eq!(app.undo[0].entities[0].transform.position.x, 0.0);
+        assert!(app.pending_snapshot.is_none());
+        assert!(app.dirty);
+
+        // A later frame without a pending snapshot adds nothing.
+        app.commit_pending_snapshot();
+        assert_eq!(app.undo.len(), 1);
     }
 }
