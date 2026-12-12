@@ -254,12 +254,13 @@ impl App {
                 let (p50, p99) = self.profiler.percentiles();
                 println!(
                     "smoke: {} frames, {} draws, {} triangles, {} entities, {} assets, \
-frame p50 {:.2}ms p99 {:.2}ms",
+cpu {:.2}ms, frame p50 {:.2}ms p99 {:.2}ms",
                     self.frames,
                     stats.draw_calls,
                     stats.triangles,
                     self.scene.entities.len(),
                     self.scene.assets.len(),
+                    stats.cpu_ms,
                     p50,
                     p99
                 );

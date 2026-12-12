@@ -93,6 +93,12 @@ impl App {
                 ui.checkbox(&mut self.show_uv, "UV editor");
                 ui.checkbox(&mut self.show_timeline, "Timeline");
                 ui.checkbox(&mut self.show_profiler, "Profiler");
+                let mut vsync = self.renderer.as_ref().map(Renderer::vsync).unwrap_or(true);
+                if ui.checkbox(&mut vsync, "VSync").changed()
+                    && let Some(r) = self.renderer.as_mut()
+                {
+                    r.set_vsync(vsync);
+                }
                 ui.checkbox(&mut self.show_particles, "Particles");
                 ui.checkbox(&mut self.show_physics, "Physics");
                 if ui.button("Add skinned demo").clicked() {
@@ -2135,8 +2141,8 @@ impl App {
                 let (p50, p99) = self.profiler.percentiles();
                 let cam = self.camera.position();
                 let hud = format!(
-                    "{fps:.0} fps · frame {p50:.1}/{p99:.1} ms · {} draws · {} tris · {} vis / {} culled · {} entities{}{}\ncamera ({:.2}, {:.2}, {:.2}) · gizmo: {}",
-                    stats.draw_calls,
+                    "{fps:.0} fps · frame {p50:.1}/{p99:.1} ms · cpu {:.1} ms · {} draws · {} tris · {} vis / {} culled · {} entities{}{}\ncamera ({:.2}, {:.2}, {:.2}) · gizmo: {}",
+                    stats.cpu_ms,                    stats.draw_calls,
                     stats.triangles,
                     stats.visible_entities,
                     stats.culled_entities,

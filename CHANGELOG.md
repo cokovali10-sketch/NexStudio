@@ -36,11 +36,16 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 ### Changed
 
 - Large-scene CPU cost: instance uniforms are uploaded with one
-  `write_buffer` per frame instead of one per entity, and the hierarchy list
-  is virtualized (`show_rows`), so 1000-entity scenes dropped from ~28 ms to
-  ~18 ms p50 in the `--instances` benchmark.
+  `write_buffer` per frame instead of one per entity, the hierarchy list is
+  virtualized (`show_rows`), and the renderer resolves each world transform
+  once per frame (root entities take an allocation-free fast path). The
+  1000-entity `--instances` benchmark now encodes the scene in ~1.6 ms CPU
+  (was ~8.4 ms) and runs at ~97 fps p50 with VSync off.
 - Inline WGSL sources for the particle/skin/shadow/sky passes moved out of
   `renderer.rs` into `engine/src/shaders/*.wgsl` (`include_str!`).
+- Runtime VSync toggle (`View > VSync`, command palette, `--novsync`) instead
+  of always-on FIFO; `RenderStats::cpu_ms` reports the per-frame CPU encode
+  cost and `--smoke`/HUD print it.
 
 ## [0.2.0] — 2026-12-12
 

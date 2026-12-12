@@ -13,14 +13,19 @@ roadmap (M0–M7) so the two can progress independently.
   animation clips/state machine/NLA, NEX scripting with hot reload.
 - Content path: primitives + glTF import, material graph, UV editor, sculpt,
   rigging, edit-mode modeling with undo.
+- Frame tooling: p50/p99 frame times, 60 Hz budget-miss ratio, per-frame CPU
+  encode cost (`RenderStats::cpu_ms`), runtime VSync toggle, and an
+  `--instances N` benchmark scene (`--smoke 120 --instances 1000 --novsync`).
+- Instanced draws (one draw call per mesh/LOD bucket) and distance LOD for
+  primitives; frustum culling of entities.
 
 ## Gaps for a 60/144 Hz game
 
-1. **Frame-time tooling** — per-pass GPU/CPU timings, frame budget HUD,
-   benchmark scene with a checked-in target (p50/p99 ms).
-2. **Draw-call reduction** — instance/batch primitives and static meshes;
-   frustum culling already exists, add occlusion and LOD selection driven by
-   distance/screen size.
+1. ~~**Frame-time tooling**~~ — shipped CPU-side p50/p99 + budget HUD; still
+   missing per-pass *GPU* timestamps (needs timestamp queries).
+2. **Draw-call reduction** — instancing for primitives is done; still need
+   static-mesh merging and material batching so imported scenes don't explode
+   draw calls, plus occlusion culling.
 3. **Culling + LOD** — real LOD chains for imported assets (renderer already
    builds one for primitives), shadow-caster culling, terrain chunking.
 4. **Materials** — bindless-ish texture arrays or material batching, plus

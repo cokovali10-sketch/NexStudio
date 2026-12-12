@@ -12,7 +12,7 @@ use winit::window::Window;
 use crate::camera::Camera;
 use crate::math::{Vec3, frustum_planes};
 use crate::mesh::{self, MeshData, Vertex};
-use crate::scene::{MeshSource, Primitive, Scene};
+use crate::scene::{MeshSource, Primitive, Scene, Transform};
 
 /// Pixel rectangle inside the swapchain (origin top-left).
 #[derive(Clone, Copy, Debug)]
@@ -99,6 +99,8 @@ pub struct Renderer {
     pub queue: wgpu::Queue,
     pub surface: wgpu::Surface<'static>,
     pub config: wgpu::SurfaceConfiguration,
+    /// Present modes the surface supports, used for the runtime VSync toggle.
+    present_modes: Vec<wgpu::PresentMode>,
 
     globals_buffer: wgpu::Buffer,
     globals_bind_group: wgpu::BindGroup,
@@ -159,6 +161,9 @@ pub struct RenderStats {
     pub visible_entities: u32,
     /// Entities culled by the frustum.
     pub culled_entities: u32,
+    /// CPU time spent encoding the scene passes this frame, in milliseconds
+    /// (excludes GPU execution and editor UI).
+    pub cpu_ms: f32,
 }
 
 impl Renderer {
@@ -1113,6 +1118,7 @@ impl Renderer {
             queue,
             surface,
             config,
+            present_modes: caps.present_modes.clone(),
             globals_buffer,
             globals_bind_group,
             object_buffer,
@@ -1168,6 +1174,30 @@ impl Renderer {
         self.surface.configure(&self.device, &self.config);
     }
 
+    /// Whether the surface currently blocks on vertical sync (FIFO present).
+    pub fn vsync(&self) -> bool {
+        self.config.present_mode == wgpu::PresentMode::Fifo
+    }
+
+    /// Toggle vertical sync at runtime. When VSync is requested but the
+    /// surface has no FIFO mode we keep the current mode; when it is disabled
+    /// we prefer Mailbox (no tearing, no blocking) and fall back to Immediate.
+    pub fn set_vsync(&mut self, enabled: bool) {
+        let mode = if enabled {
+            wgpu::PresentMode::Fifo
+        } else if self.present_modes.contains(&wgpu::PresentMode::Mailbox) {
+            wgpu::PresentMode::Mailbox
+        } else if self.present_modes.contains(&wgpu::PresentMode::Immediate) {
+            wgpu::PresentMode::Immediate
+        } else {
+            wgpu::PresentMode::Fifo
+        };
+        if self.config.present_mode != mode {
+            self.config.present_mode = mode;
+            self.surface.configure(&self.device, &self.config);
+        }
+    }
+
     fn ensure_depth(&mut self) {
         let size = (self.config.width, self.config.height);
         if self.depth_view.is_some() && self.depth_size == size {
@@ -1205,6 +1235,7 @@ impl Renderer {
         if !rect.is_valid() {
             return;
         }
+        let cpu_start = std::time::Instant::now();
         self.ensure_depth();
 
         let x = rect.x.max(0.0).floor() as u32;
@@ -1295,35 +1326,31 @@ impl Renderer {
         // extent, then cull against the 6 frustum planes (C++ hot path when
         // available, pure-Rust fallback otherwise).
         let planes = frustum_planes(camera.view_projection(aspect));
-        let candidates: Vec<(usize, nex_native::Aabb)> = scene
-            .entities
-            .iter()
-            .enumerate()
-            .filter(|(_, e)| e.visible)
-            .take(self.max_objects as usize)
-            .map(|(i, _e)| {
-                let wt = scene.world_transform(i);
-                let c = wt.position;
-                let s = wt.scale;
-                // Circumsphere radius from the largest scale axis, so the
-                // AABB is conservative under rotation and edited meshes.
-                // Use the full 3D length (cube half-extent * sqrt(3)) to avoid
-                // edge popping for rotated non-cubic meshes.
-                let radius = s.length() * 0.5;
-                let aabb = nex_native::Aabb::new(
-                    [c.x - radius, c.y - radius, c.z - radius],
-                    [c.x + radius, c.y + radius, c.z + radius],
-                );
-                (i, aabb)
-            })
-            .collect();
+        let limit = scene.entities.len().min(self.max_objects as usize);
+        let mut candidates: Vec<(usize, nex_native::Aabb, Transform)> = Vec::with_capacity(limit);
+        for (i, e) in scene.entities.iter().enumerate().take(limit) {
+            if !e.visible {
+                continue;
+            }
+            // Resolve the world transform once; it used to be recomputed
+            // (including parent composition) for the instance uniform.
+            let wt = scene.world_transform(i);
+            let c = wt.position;
+            // Circumsphere radius from the largest scale axis, so the AABB is
+            // conservative under rotation and edited meshes. Use the full 3D
+            // length (cube half-extent * sqrt(3)) to avoid edge popping for
+            // rotated non-cubic meshes.
+            let radius = wt.scale.length() * 0.5;
+            let aabb = nex_native::Aabb::new(
+                [c.x - radius, c.y - radius, c.z - radius],
+                [c.x + radius, c.y + radius, c.z + radius],
+            );
+            candidates.push((i, aabb, wt));
+        }
 
         let mut cull_flags = vec![false; candidates.len()];
-        let visible_count = nex_native::cull_aabbs(
-            &planes,
-            &candidates.iter().map(|(_, b)| *b).collect::<Vec<_>>(),
-            &mut cull_flags,
-        );
+        let aabbs: Vec<nex_native::Aabb> = candidates.iter().map(|(_, b, _)| *b).collect();
+        let visible_count = nex_native::cull_aabbs(&planes, &aabbs, &mut cull_flags);
         self.stats.culled_entities = candidates.len() as u32 - visible_count as u32;
         self.stats.visible_entities = visible_count as u32;
 
@@ -1331,13 +1358,12 @@ impl Renderer {
             .iter()
             .zip(cull_flags.iter())
             .filter(|(_, ok)| **ok)
-            .map(|((i, _), _)| {
+            .map(|((i, _, wt), _)| {
                 let e = &scene.entities[*i];
-                let model = scene.world_transform(*i).matrix();
                 (
                     *i,
                     ObjectUniform {
-                        model,
+                        model: wt.matrix(),
                         color: [e.color[0], e.color[1], e.color[2], 1.0],
                         params: [e.metallic, e.roughness, e.normal_scale, e.ao],
                         emission: [e.emission[0], e.emission[1], e.emission[2], 1.0],
@@ -1611,6 +1637,8 @@ impl Renderer {
                 self.stats.draw_calls += 1;
             }
         }
+
+        self.stats.cpu_ms = cpu_start.elapsed().as_secs_f32() * 1000.0;
     }
 
     /// Copy the given texture to a readback buffer (RGBA8). Call before present.

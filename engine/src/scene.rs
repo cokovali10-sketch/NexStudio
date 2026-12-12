@@ -374,6 +374,14 @@ impl Scene {
 
     /// Resolve an entity's world transform by walking the parent chain.
     pub fn world_transform(&self, index: usize) -> Transform {
+        let Some(entity) = self.entities.get(index) else {
+            return Transform::default();
+        };
+        // Fast path: the overwhelmingly common case (no parent) needs no
+        // allocation or matrix composition at all.
+        if entity.parent.is_none() {
+            return entity.transform;
+        }
         let mut chain = Vec::new();
         let mut cur = index;
         let mut guard = 0;
@@ -533,6 +541,19 @@ mod tests {
         scene.selected = Some(dup);
         scene.remove_selected().unwrap();
         assert!(scene.selected.unwrap() < scene.entities.len());
+    }
+
+    #[test]
+    fn world_transform_root_is_exact_passthrough() {
+        let mut scene = Scene::default();
+        let mut e = Entity::new("Root", Primitive::Cube, Vec3::new(1.0, 2.0, 3.0));
+        e.transform.rotation = Vec3::new(0.3, 0.4, 0.5);
+        e.transform.scale = Vec3::new(2.0, 3.0, 4.0);
+        let i = scene.add(e);
+        let wt = scene.world_transform(i);
+        assert_eq!(wt.position, Vec3::new(1.0, 2.0, 3.0));
+        assert_eq!(wt.rotation, Vec3::new(0.3, 0.4, 0.5));
+        assert_eq!(wt.scale, Vec3::new(2.0, 3.0, 4.0));
     }
 
     #[test]

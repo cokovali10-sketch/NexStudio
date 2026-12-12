@@ -435,6 +435,14 @@ fn on_update(dt: f64) {\n    // Called every frame by the runtime while the scri
             "panel_assets" => self.show_assets = !self.show_assets,
             "panel_console" => self.show_console = !self.show_console,
             "panel_profiler" => self.show_profiler = !self.show_profiler,
+            "toggle_vsync" => {
+                if let Some(r) = self.renderer.as_mut() {
+                    let on = !r.vsync();
+                    r.set_vsync(on);
+                    let msg = format!("VSync {}", if on { "on" } else { "off" });
+                    self.log(Level::Info, msg);
+                }
+            }
             "panel_particles" => self.show_particles = !self.show_particles,
             "panel_physics" => self.show_physics = !self.show_physics,
             "panel_timeline" => self.show_timeline = !self.show_timeline,

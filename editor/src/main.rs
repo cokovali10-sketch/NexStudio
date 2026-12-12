@@ -199,6 +199,9 @@ pub(crate) struct App {
     pub(crate) smoke_frames: Option<u32>,
     pub(crate) smoke_asset: Option<PathBuf>,
     pub(crate) smoke_instances: Option<u32>,
+    /// Disable vertical sync at startup (`--novsync`), uncapping the frame rate
+    /// for benchmarks and high-refresh displays.
+    pub(crate) novsync: bool,
     pub(crate) screenshot_path: Option<PathBuf>,
     pub(crate) snap_size: f32,
     /// Keep gizmo snapping enabled without holding Ctrl.
@@ -318,6 +321,7 @@ impl App {
             smoke_frames: arg_value("--smoke").and_then(|v| v.parse().ok()),
             smoke_asset: arg_value("--asset").map(PathBuf::from),
             smoke_instances: arg_value("--instances").and_then(|v| v.parse().ok()),
+            novsync: std::env::args().any(|a| a == "--novsync"),
             screenshot_path: arg_value("--screenshot").map(PathBuf::from),
             snap_size: 0.25,
             snap_enabled: false,
@@ -548,7 +552,7 @@ impl ApplicationHandler for App {
         let window = Arc::new(event_loop.create_window(attrs).unwrap());
         self.window = Some(window.clone());
 
-        let renderer = match pollster::block_on(Renderer::new(window.clone())) {
+        let mut renderer = match pollster::block_on(Renderer::new(window.clone())) {
             Ok(r) => r,
             Err(e) => {
                 eprintln!("failed to create renderer: {e}");
@@ -556,6 +560,9 @@ impl ApplicationHandler for App {
                 return;
             }
         };
+        if self.novsync {
+            renderer.set_vsync(false);
+        }
         let surface_format = renderer.config.format;
         self.renderer = Some(renderer);
 

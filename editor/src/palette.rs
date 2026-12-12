@@ -119,6 +119,11 @@ pub fn builtin_commands() -> Vec<Command> {
             shortcut: "",
         },
         Command {
+            id: "toggle_vsync",
+            label: "Toggle VSync",
+            shortcut: "",
+        },
+        Command {
             id: "panel_particles",
             label: "Toggle Particles",
             shortcut: "",
