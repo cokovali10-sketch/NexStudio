@@ -8,6 +8,10 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Material AO factor: the scene shader now multiplies the per-entity AO
+  (from the ORM map and instance params) by a global SSAO factor. The
+  factor defaults to 0.5 and can be disabled with `--nossao`; the value is
+  passed through the `Globals` uniform block.
 - Screen-size LOD selection: each uploaded mesh reports its bounding
   radius, and the LOD thresholds scale with radius × world scale using the
   world-space distance to the camera. Huge imported models keep full detail

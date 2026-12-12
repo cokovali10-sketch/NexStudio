@@ -11,6 +11,7 @@ struct Globals {
     spot_color: vec4<f32>,
     fog: vec4<f32>,
     post: vec4<f32>,
+    ssao: f32,
 };
 @group(0) @binding(0) var<uniform> globals: Globals;
 
@@ -155,7 +156,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let tex = textureSample(base_tex, base_samp, in.uv).rgb;
     let albedo = in.color * tex;
     let orm = textureSample(orm_tex, orm_samp, in.uv).rgb;
-    let ao = clamp(in.params.w, 0.0, 1.0) * orm.r;
+    let ao = clamp(in.params.w, 0.0, 1.0) * orm.r * globals.ssao;
     let roughness = clamp(in.params.y * orm.g, 0.045, 1.0);
     let metallic = clamp(in.params.x * orm.b, 0.0, 1.0);
 

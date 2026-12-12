@@ -593,6 +593,9 @@ impl ApplicationHandler for App {
         if std::env::args().any(|a| a == "--nofxaa") {
             renderer.fxaa = false;
         }
+        if std::env::args().any(|a| a == "--nossao") {
+            renderer.ssao = 0.0;
+        }
         if let Some(v) = arg_value("--exposure").and_then(|v| v.parse::<f32>().ok()) {
             renderer.exposure = v.clamp(0.1, 8.0);
         }

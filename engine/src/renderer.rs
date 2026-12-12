@@ -49,6 +49,9 @@ struct Globals {
     fog: [f32; 4],
     /// x = exposure (radiance multiplier before tonemapping), yzw reserved.
     post: [f32; 4],
+    /// Global SSAO multiplier (0 disables, otherwise scales material AO).
+    ssao: f32,
+    pad: [f32; 3],
 }
 
 #[repr(C)]
@@ -195,6 +198,8 @@ pub struct Renderer {
     pub bloom: f32,
     /// Radiance multiplier applied before tonemapping (1.0 = neutral).
     pub exposure: f32,
+    /// Global SSAO multiplier: 0 disables, otherwise scales the material AO.
+    pub ssao: f32,
     pub stats: RenderStats,
 }
 
@@ -343,6 +348,8 @@ impl Renderer {
                 world.fog_density,
             ],
             post: [1.0, 0.0, 0.0, 0.0],
+            ssao: 0.5,
+            pad: [0.0; 3],
         };
         let globals_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("globals"),
@@ -1294,6 +1301,7 @@ impl Renderer {
             fxaa: true,
             bloom: 0.35,
             exposure: 1.0,
+            ssao: 0.5,
             stats: RenderStats::default(),
         })
     }
@@ -1544,6 +1552,8 @@ impl Renderer {
                 world.fog_density,
             ],
             post: [self.exposure.max(0.001), 0.0, 0.0, 0.0],
+            ssao: self.ssao,
+            pad: [0.0; 3],
         };
         self.queue
             .write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
@@ -2352,6 +2362,8 @@ impl Renderer {
             spot_color: [0.0, 0.0, 0.0, 0.0],
             fog: [0.55, 0.62, 0.75, 0.015],
             post: [self.exposure.max(0.001), 0.0, 0.0, 0.0],
+            ssao: self.ssao,
+            pad: [0.0; 3],
         };
         self.queue
             .write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));

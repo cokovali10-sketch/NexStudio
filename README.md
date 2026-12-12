@@ -210,6 +210,7 @@ with it:
 | `--game` | Boot into the playable Neon Arena (first-person collectathon) |
 | `--novsync` | Disable VSync at startup (uncapped frame rate) |
 | `--nofxaa` | Skip the FXAA composite (plain blit) |
+| `--nossao` | Disable the material AO factor |
 | `--exposure X` | Override camera exposure (default 1.0) |
 | `--bloom X` | Override bloom intensity (default 0.35) |
 | `--emissive` | Make the demo cube/sphere emissive (bloom test) |
