@@ -164,65 +164,84 @@ impl App {
                 });
                 ui.separator();
 
+                // Rows are 22 px; virtualise so a 10k-entity scene only lays
+                // out the ~30 rows actually on screen.
+                const ROW_H: f32 = 22.0;
+                let filter = self.hierarchy_filter.to_lowercase();
+                let filtered: Vec<usize> = self
+                    .scene
+                    .entities
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, e)| filter.is_empty() || e.name.to_lowercase().contains(&filter))
+                    .map(|(i, _)| i)
+                    .collect();
                 let resp = egui::ScrollArea::vertical()
                     .max_height(ui.available_height() - 90.0)
                     .auto_shrink([false, false])
-                    .show(ui, |ui| -> Option<(usize, usize)> {
-                        let filter = self.hierarchy_filter.to_lowercase();
-                        let mut reparent: Option<(usize, usize)> = None;
-                        for (i, entity) in self.scene.entities.iter().enumerate() {
-                            if !filter.is_empty() && !entity.name.to_lowercase().contains(&filter) {
-                                continue;
-                            }
-                            let selected = self.scene.selected == Some(i);
-                            let label = format!(
-                                "{}  {}",
-                                if entity.visible { "◉" } else { "○" },
-                                entity.name
-                            );
-                            let response = ui.allocate_response(
-                                egui::vec2(ui.available_width(), 22.0),
-                                egui::Sense::click(),
-                            );
-                            let rect = response.rect;
-                            if selected {
-                                ui.painter().rect_filled(rect, 3.0, style::SELECTION);
-                                ui.painter().rect_filled(
-                                    egui::Rect::from_min_size(rect.min, egui::vec2(3.0, 22.0)),
-                                    egui::Rounding::same(1.5),
-                                    style::ACCENT,
+                    .show_rows(
+                        ui,
+                        ROW_H,
+                        filtered.len(),
+                        |ui, rows| -> Option<(usize, usize)> {
+                            let mut reparent: Option<(usize, usize)> = None;
+                            for row in rows {
+                                let i = filtered[row];
+                                let (name, visible, position) = {
+                                    let entity = &self.scene.entities[i];
+                                    (
+                                        entity.name.clone(),
+                                        entity.visible,
+                                        entity.transform.position,
+                                    )
+                                };
+                                let selected = self.scene.selected == Some(i);
+                                let label =
+                                    format!("{}  {}", if visible { "◉" } else { "○" }, name);
+                                let response = ui.allocate_response(
+                                    egui::vec2(ui.available_width(), ROW_H),
+                                    egui::Sense::click(),
                                 );
-                            } else if response.hovered() {
-                                ui.painter().rect_filled(rect, 3.0, style::PANEL_ALT);
-                            }
-                            ui.painter().text(
-                                rect.min + egui::vec2(10.0, 4.0),
-                                egui::Align2::LEFT_TOP,
-                                label,
-                                egui::FontId::proportional(13.0),
+                                let rect = response.rect;
                                 if selected {
-                                    egui::Color32::WHITE
-                                } else {
-                                    style::TEXT
-                                },
-                            );
-                            if response.clicked() {
-                                self.scene.selected = Some(i);
-                            }
-                            if response.secondary_clicked() {
-                                // Reparent this entity under the currently selected one.
-                                if let Some(sel) = self.scene.selected
-                                    && sel != i
-                                {
-                                    reparent = Some((i, sel));
+                                    ui.painter().rect_filled(rect, 3.0, style::SELECTION);
+                                    ui.painter().rect_filled(
+                                        egui::Rect::from_min_size(rect.min, egui::vec2(3.0, ROW_H)),
+                                        egui::Rounding::same(1.5),
+                                        style::ACCENT,
+                                    );
+                                } else if response.hovered() {
+                                    ui.painter().rect_filled(rect, 3.0, style::PANEL_ALT);
+                                }
+                                ui.painter().text(
+                                    rect.min + egui::vec2(10.0, 4.0),
+                                    egui::Align2::LEFT_TOP,
+                                    label,
+                                    egui::FontId::proportional(13.0),
+                                    if selected {
+                                        egui::Color32::WHITE
+                                    } else {
+                                        style::TEXT
+                                    },
+                                );
+                                if response.clicked() {
+                                    self.scene.selected = Some(i);
+                                }
+                                if response.secondary_clicked() {
+                                    // Reparent this entity under the currently selected one.
+                                    if let Some(sel) = self.scene.selected
+                                        && sel != i
+                                    {
+                                        reparent = Some((i, sel));
+                                    }
+                                }
+                                if response.double_clicked() {
+                                    self.camera.focus(position, 1.0);
                                 }
                             }
-                            if response.double_clicked() {
-                                self.camera.focus(entity.transform.position, 1.0);
-                            }
-                        }
-                        reparent
-                    });
+                            reparent
+                        },
+                    );
 
                 if let Some((i, sel)) = resp.inner {
                     self.scene.entities[i].parent = Some(sel);

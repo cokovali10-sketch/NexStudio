@@ -35,6 +35,10 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Changed
 
+- Large-scene CPU cost: instance uniforms are uploaded with one
+  `write_buffer` per frame instead of one per entity, and the hierarchy list
+  is virtualized (`show_rows`), so 1000-entity scenes dropped from ~28 ms to
+  ~18 ms p50 in the `--instances` benchmark.
 - Inline WGSL sources for the particle/skin/shadow/sky passes moved out of
   `renderer.rs` into `engine/src/shaders/*.wgsl` (`include_str!`).
 

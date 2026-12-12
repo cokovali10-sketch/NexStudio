@@ -1385,20 +1385,23 @@ impl Renderer {
         }
 
         // Write instances contiguously and record (key, lod, start, count).
+        // Upload once at the end: one write_buffer per entity is a driver
+        // round-trip per object and dominates CPU time on large scenes.
         let mut draws: Vec<((MeshKey, u32), u32, u32)> = Vec::new();
+        let mut instance_data: Vec<ObjectUniform> = Vec::with_capacity(visible.len());
         let mut slot = 0u32;
         for gkey in &group_order {
             let list = &groups[gkey];
             let start = slot;
             for obj in list {
-                self.queue.write_buffer(
-                    &self.object_buffer,
-                    slot as u64 * self.object_stride,
-                    bytemuck::bytes_of(obj),
-                );
+                instance_data.push(*obj);
                 slot += 1;
             }
             draws.push((*gkey, start, list.len() as u32));
+        }
+        if !instance_data.is_empty() {
+            self.queue
+                .write_buffer(&self.object_buffer, 0, bytemuck::cast_slice(&instance_data));
         }
 
         // --- Shadow pass: render scene depth from the sun --------------------
