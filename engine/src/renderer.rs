@@ -2518,10 +2518,17 @@ impl Renderer {
         self.wireframe = enabled;
     }
 
-    /// Upload mesh data for a scene asset ahead of the first draw.
-    pub fn preload_asset(&mut self, index: u32, data: &MeshData) {
-        let gpu = upload_mesh(&self.device, data);
-        self.meshes.insert(MeshKey::Asset(index), vec![gpu]);
+    /// Upload mesh data for a scene asset ahead of the first draw, with
+    /// automatically generated LOD levels for distance rendering. Returns the
+    /// number of uploaded levels.
+    pub fn preload_asset(&mut self, index: u32, data: &MeshData) -> usize {
+        let chain: Vec<GpuMesh> = crate::lod::lod_chain(data)
+            .iter()
+            .map(|d| upload_mesh(&self.device, d))
+            .collect();
+        let levels = chain.len();
+        self.meshes.insert(MeshKey::Asset(index), chain);
+        levels
     }
 
     /// Drop cached asset meshes (after re-importing a file).
@@ -2552,7 +2559,7 @@ impl Renderer {
                     return false;
                 };
                 match crate::gltf_import::load(std::path::Path::new(&asset.path)) {
-                    Ok(data) => vec![data],
+                    Ok(data) => crate::lod::lod_chain(&data),
                     Err(e) => {
                         log::error!("failed to load asset '{}': {e}", asset.path);
                         return false;

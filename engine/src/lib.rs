@@ -9,6 +9,7 @@ pub mod editable;
 pub mod game;
 pub mod gltf_export;
 pub mod gltf_import;
+pub mod lod;
 pub mod math;
 pub mod mesh;
 pub mod modifiers;

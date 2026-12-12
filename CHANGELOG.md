@@ -8,6 +8,12 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Automatic LOD chains for imported meshes: a new engine `lod` module
+  decimates meshes by vertex clustering (averaged vertices, collapsed and
+  duplicate triangles dropped, deterministic output) and the renderer
+  uploads `[full, medium, low]` levels per asset, selected by the existing
+  distance LOD. The import log reports the level count. Small props keep a
+  single level, and levels that do not reduce the mesh are skipped.
 - Background asset importing: glTF/GLB imports now run on worker threads
   with per-primitive progress, cancellation and elapsed timing in the Asset
   Browser; dropping a model file onto the editor window queues the same

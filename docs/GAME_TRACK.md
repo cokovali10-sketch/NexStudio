@@ -29,8 +29,9 @@ roadmap (M0–M7) so the two can progress independently.
 2. **Draw-call reduction** — instancing for primitives is done; still need
    static-mesh merging and material batching so imported scenes don't explode
    draw calls, plus occlusion culling.
-3. **Culling + LOD** — real LOD chains for imported assets (renderer already
-   builds one for primitives), shadow-caster culling, terrain chunking.
+3. **Culling + LOD** — LOD chains for imported assets are generated on import
+   (vertex-cluster decimation, tested); still missing shadow-caster culling,
+   terrain chunking and occlusion culling.
 4. **Materials** — bindless-ish texture arrays or material batching, plus
    alpha-blend/alpha-test pipeline variants and decals.
 5. **Lighting** — clustered forward+ (hundreds of lights), cascaded shadows

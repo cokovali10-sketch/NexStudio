@@ -257,8 +257,9 @@ fn on_update(dt: f64) {\n    // Called every frame by the runtime while the scri
             (max[2] - min[2]).abs(),
         ];
         let asset = self.scene.add_asset(name.clone(), display.clone());
+        let mut lod_levels = 1;
         if let Some(renderer) = self.renderer.as_mut() {
-            renderer.preload_asset(asset, &data);
+            lod_levels = renderer.preload_asset(asset, &data);
         }
         let entity = Entity::from_asset(name.clone(), asset, Vec3::new(0.0, -min[1], 0.0));
         let idx = self.scene.add(entity);
@@ -276,10 +277,15 @@ fn on_update(dt: f64) {\n    // Called every frame by the runtime while the scri
         } else {
             String::new()
         };
+        let lod_info = if lod_levels > 1 {
+            format!(" · {lod_levels} LODs")
+        } else {
+            String::new()
+        };
         self.log(
             Level::Info,
             format!(
-                "Imported {name}{timing}: {} vertices, {} triangles ({} × {} × {})",
+                "Imported {name}{timing}: {} vertices, {} triangles ({} × {} × {}){lod_info}",
                 data.vertex_count(),
                 data.index_count() / 3,
                 size[0],
