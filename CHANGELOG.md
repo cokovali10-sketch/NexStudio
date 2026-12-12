@@ -8,6 +8,11 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Screen-size LOD selection: each uploaded mesh reports its bounding
+  radius, and the LOD thresholds scale with radius × world scale using the
+  world-space distance to the camera. Huge imported models keep full detail
+  until they are genuinely small on screen, and parented entities no longer
+  use their local position for LOD.
 - Automatic LOD chains for imported meshes: a new engine `lod` module
   decimates meshes by vertex clustering (averaged vertices, collapsed and
   duplicate triangles dropped, deterministic output) and the renderer

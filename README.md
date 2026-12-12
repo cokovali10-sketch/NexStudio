@@ -4,7 +4,7 @@
 [![Latest release](https://img.shields.io/github/v/release/cokovali10-sketch/NexStudio)](https://github.com/cokovali10-sketch/NexStudio/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-2024-orange.svg)](Cargo.toml)
-[![Tests](https://img.shields.io/badge/tests-193-brightgreen.svg)](#features)
+[![Tests](https://img.shields.io/badge/tests-194-brightgreen.svg)](#features)
 
 A game development studio in Rust: a `wgpu` PBR engine, **NEX** scripting with
 hot reload, C++ hot paths with a pure-Rust fallback — and a built-in modeling
@@ -43,7 +43,7 @@ Vulkan/Metal/DX12 support is required. Prefer building from source? See
 - **Scriptable** — NEX lint/check/run with hot-reload diagnostics, Blueprint
   node graphs that generate NEX code, in-process DLL FFI, and an AI context
   panel that collects grounded diagnostics.
-- **CI-grade quality** — 193 unit tests, `clippy -D warnings` and `fmt` clean,
+- **CI-grade quality** — 194 unit tests, `clippy -D warnings` and `fmt` clean,
   headless smoke pipelines for every modeling feature, green on Windows and
   Ubuntu for every commit.
 
@@ -85,8 +85,9 @@ cargo run -p nex-editor -- --smoke 3   # headless render check, prints stats
 - Frustum culling on a C++ hot path (`native/`) with pure-Rust fallback;
   culled entities are excluded from draw calls (HUD shows visible/culled).
 - Distance LOD: primitives ship hand-tuned LOD chains and imported glTF
-  meshes get automatically decimated levels (vertex clustering) on import,
-  so far-away high-poly assets render cheap.
+  meshes get automatically decimated levels (vertex clustering) on import;
+  levels are chosen by on-screen size (distance relative to bounding
+  radius), so far-away high-poly assets render cheap.
 - Scene graph with parenting, visibility and per-entity transforms; glTF
   import (`.gltf`/`.glb`, baked node transforms/materials, cached assets) runs
   on background workers with progress/cancellation in the Asset Browser (or

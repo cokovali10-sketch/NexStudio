@@ -92,6 +92,9 @@ struct GpuMesh {
     vertex_count: u32,
     edge_buffer: wgpu::Buffer,
     edge_count: u32,
+    /// Local-space bounding radius around the origin, used for screen-size
+    /// LOD selection.
+    radius: f32,
 }
 
 /// Timestamp indices in the GPU query set: begin/end pairs for the shadow
@@ -1622,15 +1625,22 @@ impl Renderer {
                     MeshSource::Asset(i) => MeshKey::Asset(i),
                 }
             };
-            // Distance-based LOD: 0 = full detail, higher = simpler.
-            let dist = (entity.transform.position - cam_pos).length();
-            let lod = if dist < 15.0 {
-                0
-            } else if dist < 40.0 {
-                1
-            } else {
-                2
-            };
+            // Screen-size LOD: the distance is measured from the camera to
+            // the world position, and thresholds scale with the object's
+            // bounding radius (mesh radius × world scale), so a huge model
+            // keeps detail until it is actually small on screen.
+            let world = &obj.model;
+            let dist = (Vec3::new(world[3][0], world[3][1], world[3][2]) - cam_pos).length();
+            let max_scale = (0..3)
+                .map(|c| (world[c][0].powi(2) + world[c][1].powi(2) + world[c][2].powi(2)).sqrt())
+                .fold(0.0f32, f32::max);
+            let mesh_radius = self
+                .meshes
+                .get(&key)
+                .and_then(|chain| chain.first())
+                .map(|gpu| gpu.radius)
+                .unwrap_or(0.5);
+            let lod = crate::lod::select(dist, (mesh_radius * max_scale).max(0.05));
             let gkey = (key, lod);
             match groups.get_mut(&gkey) {
                 Some(list) => list.push(*obj),
@@ -2477,7 +2487,19 @@ fn upload_mesh(device: &wgpu::Device, data: &MeshData) -> GpuMesh {
         vertex_count: data.vertex_count(),
         edge_buffer,
         edge_count,
+        radius: bounding_radius(data),
     }
+}
+
+/// Farthest vertex from the origin: a conservative bounding-sphere radius.
+fn bounding_radius(data: &MeshData) -> f32 {
+    data.vertices
+        .iter()
+        .map(|v| {
+            let [x, y, z] = v.position;
+            (x * x + y * y + z * z).sqrt()
+        })
+        .fold(0.0f32, f32::max)
 }
 
 impl Renderer {

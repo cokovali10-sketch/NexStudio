@@ -138,6 +138,27 @@ pub fn decimate(data: &MeshData, grid: u32) -> MeshData {
     MeshData { vertices, indices }
 }
 
+/// Distance thresholds expressed as multiples of the object's bounding
+/// radius, so large models keep detail until they are actually small on
+/// screen (a 100-unit building should not drop to LOD 2 at 41 units).
+pub const LOD1_RADIUS_MULTIPLE: f32 = 30.0;
+pub const LOD2_RADIUS_MULTIPLE: f32 = 80.0;
+
+/// Pick the LOD level for an object of bounding `radius` seen at `distance`.
+/// For a radius-0.5 primitive this reproduces the original 15/40 thresholds.
+pub fn select(distance: f32, radius: f32) -> u32 {
+    let radius = radius.max(1e-3);
+    let near = LOD1_RADIUS_MULTIPLE * radius;
+    let far = LOD2_RADIUS_MULTIPLE * radius;
+    if distance < near {
+        0
+    } else if distance < far {
+        1
+    } else {
+        2
+    }
+}
+
 /// Build the LOD chain used by the renderer: `[full, medium, low]`, skipping
 /// levels that do not actually reduce the mesh and tiny props entirely.
 pub fn lod_chain(data: &MeshData) -> Vec<MeshData> {
@@ -162,6 +183,22 @@ pub fn lod_chain(data: &MeshData) -> Vec<MeshData> {
 mod tests {
     use super::*;
     use crate::mesh;
+
+    #[test]
+    fn selection_scales_with_object_size() {
+        // A unit-ish primitive keeps the historical 15/40 thresholds.
+        assert_eq!(select(14.9, 0.5), 0);
+        assert_eq!(select(15.0, 0.5), 1);
+        assert_eq!(select(39.9, 0.5), 1);
+        assert_eq!(select(40.0, 0.5), 2);
+        // A 10x larger object keeps full detail 10x further away.
+        assert_eq!(select(149.0, 5.0), 0);
+        assert_eq!(select(399.0, 5.0), 1);
+        assert_eq!(select(400.0, 5.0), 2);
+        // Degenerate radius never divides by zero.
+        assert_eq!(select(0.0, 0.0), 0);
+        assert!(select(1.0, 0.0) <= 2);
+    }
 
     #[test]
     fn decimation_shrinks_and_stays_valid() {
