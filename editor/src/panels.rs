@@ -2106,10 +2106,17 @@ impl App {
                     .map(|r| r.stats)
                     .unwrap_or_default();
                 let fps = self.fps();
-                self.profiler.push(fps, stats.draw_calls, stats.triangles, stats.culled_entities);
+                self.profiler.push(
+                    fps,
+                    self.last_dt_ms,
+                    stats.draw_calls,
+                    stats.triangles,
+                    stats.culled_entities,
+                );
+                let (p50, p99) = self.profiler.percentiles();
                 let cam = self.camera.position();
                 let hud = format!(
-                    "{fps:.0} fps · {} draws · {} tris · {} vis / {} culled · {} entities{}{}\ncamera ({:.2}, {:.2}, {:.2}) · gizmo: {}",
+                    "{fps:.0} fps · frame {p50:.1}/{p99:.1} ms · {} draws · {} tris · {} vis / {} culled · {} entities{}{}\ncamera ({:.2}, {:.2}, {:.2}) · gizmo: {}",
                     stats.draw_calls,
                     stats.triangles,
                     stats.visible_entities,
@@ -2122,12 +2129,19 @@ impl App {
                     cam.z,
                     self.gizmo_mode.label(),
                 );
+                let hud_color = if p99 > profiler::BUDGET_MS * 1.25 {
+                    Color32::from_rgb(255, 140, 120)
+                } else if p99 > profiler::BUDGET_MS {
+                    Color32::from_rgb(245, 205, 120)
+                } else {
+                    Color32::from_rgba_unmultiplied(210, 220, 235, 220)
+                };
                 painter.text(
                     rect.min + egui::vec2(10.0, 8.0),
                     egui::Align2::LEFT_TOP,
                     hud,
                     FontId::monospace(12.0),
-                    Color32::from_rgba_unmultiplied(210, 220, 235, 220),
+                    hud_color,
                 );
 
                 if self.scene.selected.is_none() {

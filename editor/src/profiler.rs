@@ -1,9 +1,14 @@
-//! Profiler panel: FPS graph and render-stat history.
+//! Profiler panel: FPS graph, frame-time percentiles and render-stat history.
 
 use egui::{Color32, Pos2, Rect, Stroke, Vec2};
 use std::collections::VecDeque;
 
-const HISTORY: usize = 120;
+const HISTORY: usize = 240;
+/// Startup frames include shader compilation/pipeline creation spikes, which
+/// would poison p99; skip them before recording.
+const WARMUP_FRAMES: u32 = 10;
+/// 60 Hz frame budget in milliseconds.
+pub const BUDGET_MS: f32 = 1000.0 / 60.0;
 
 /// Rolling history of per-frame stats.
 #[derive(Default)]
@@ -13,16 +18,20 @@ pub struct ProfilerHistory {
     pub triangles: VecDeque<u32>,
     pub culled: VecDeque<u32>,
     pub frame_ms: VecDeque<f32>,
+    warmup: u32,
 }
 
 impl ProfilerHistory {
-    pub fn push(&mut self, fps: f32, draws: u32, triangles: u32, culled: u32) {
+    pub fn push(&mut self, fps: f32, frame_ms: f32, draws: u32, triangles: u32, culled: u32) {
+        if self.warmup < WARMUP_FRAMES {
+            self.warmup += 1;
+            return;
+        }
         self.fps.push_back(fps);
         self.draws.push_back(draws);
         self.triangles.push_back(triangles);
         self.culled.push_back(culled);
-        let ms = if fps > 0.0 { 1000.0 / fps } else { 0.0 };
-        self.frame_ms.push_back(ms);
+        self.frame_ms.push_back(frame_ms);
         if self.fps.len() > HISTORY {
             self.fps.pop_front();
             self.draws.pop_front();
@@ -32,14 +41,32 @@ impl ProfilerHistory {
         }
     }
 
-    pub fn frame_time_stats(&self) -> (f32, f32, f32) {
+    /// Percentile of frame time over the window (`p` in 0..=100).
+    pub fn frame_time_percentile(&self, p: f32) -> f32 {
         if self.frame_ms.is_empty() {
-            return (0.0, 0.0, 0.0);
+            return 0.0;
         }
-        let min = self.frame_ms.iter().cloned().fold(f32::INFINITY, f32::min);
-        let max = self.frame_ms.iter().cloned().fold(0.0f32, f32::max);
-        let avg = self.frame_ms.iter().sum::<f32>() / self.frame_ms.len() as f32;
-        (min, avg, max)
+        let mut sorted: Vec<f32> = self.frame_ms.iter().copied().collect();
+        sorted.sort_by(f32::total_cmp);
+        let idx = ((p / 100.0) * (sorted.len() - 1) as f32).round() as usize;
+        sorted[idx.min(sorted.len() - 1)]
+    }
+
+    /// 50th/99th percentile frame time in milliseconds.
+    pub fn percentiles(&self) -> (f32, f32) {
+        (
+            self.frame_time_percentile(50.0),
+            self.frame_time_percentile(99.0),
+        )
+    }
+
+    /// Share of frames in the window that missed the 60 Hz budget (0..1).
+    pub fn budget_miss_ratio(&self) -> f32 {
+        if self.frame_ms.is_empty() {
+            return 0.0;
+        }
+        let misses = self.frame_ms.iter().filter(|ms| **ms > BUDGET_MS).count();
+        misses as f32 / self.frame_ms.len() as f32
     }
 
     pub fn avg_fps(&self) -> f32 {
@@ -109,22 +136,58 @@ pub fn draw(ui: &mut egui::Ui, hist: &ProfilerHistory) {
         Stroke::new(1.5_f32, Color32::from_rgb(120, 220, 140)),
     ));
 
-    // Stats text.
+    // Stats text: p50/p99 are what actually matters for smoothness, not avg.
     let avg = hist.avg_fps();
     let last_draws = hist.draws.back().copied().unwrap_or(0);
     let last_tris = hist.triangles.back().copied().unwrap_or(0);
     let last_culled = hist.culled.back().copied().unwrap_or(0);
-    let (mn, av, mx) = hist.frame_time_stats();
+    let (p50, p99) = hist.percentiles();
+    let misses = hist.budget_miss_ratio() * 100.0;
+    let color = if p99 > BUDGET_MS * 1.25 {
+        Color32::from_rgb(255, 120, 110)
+    } else if p99 > BUDGET_MS {
+        Color32::from_rgb(240, 200, 110)
+    } else {
+        Color32::from_gray(180)
+    };
     painter.text(
         graph_rect.min + Vec2::new(6.0, 4.0),
         egui::Align2::LEFT_TOP,
         format!(
-            "avg {:.0} fps · {} draws · {} tris · {} culled · frame {:.1}/{:.1}/{:.1}ms",
-            avg, last_draws, last_tris, last_culled, mn, av, mx
+            "avg {:.0} fps · p50 {:.1}ms · p99 {:.1}ms · miss {:.0}% · {} draws · {} tris · {} culled",
+            avg, p50, p99, misses, last_draws, last_tris, last_culled
         ),
         egui::FontId::monospace(10.0),
-        Color32::from_gray(180),
+        color,
     );
 
     let _ = Rect::from_min_size(Pos2::ZERO, Vec2::ZERO); // silence unused import
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn percentiles_track_spikes() {
+        let mut hist = ProfilerHistory {
+            warmup: WARMUP_FRAMES,
+            ..Default::default()
+        };
+        for i in 0..100 {
+            // 5% of frames spike to 40 ms, the rest run at 10 ms.
+            hist.push(100.0, if i % 20 == 0 { 40.0 } else { 10.0 }, 1, 1, 0);
+        }
+        let (p50, p99) = hist.percentiles();
+        assert!((p50 - 10.0).abs() < 1e-6, "p50 = {p50}");
+        assert!((p99 - 40.0).abs() < 1e-6, "p99 = {p99}");
+        assert!((hist.budget_miss_ratio() - 0.05).abs() < 1e-6);
+    }
+
+    #[test]
+    fn empty_history_is_zeroed() {
+        let hist = ProfilerHistory::default();
+        assert_eq!(hist.percentiles(), (0.0, 0.0));
+        assert_eq!(hist.budget_miss_ratio(), 0.0);
+    }
 }

@@ -103,8 +103,9 @@ cargo run -p nex-editor -- --smoke 3   # headless render check, prints stats
 - Frame-accurate undo/redo (`Ctrl+Z`/`Ctrl+Y`); crash-safe `project.nexproj`
   JSON saves with atomic write + backup, periodic autosave of dirty projects
   and `File > Recover Autosave` after a crash.
-- Profiler window: FPS graph and draw/triangle/culled history with CPU frame
-  time stats.
+- Profiler window: FPS graph plus p50/p99 frame times, 60 Hz budget-miss
+  ratio and draw/triangle/culled history; the viewport HUD turns amber/red
+  when p99 blows the frame budget.
 
 ### Mesh modeling (Edit Mode)
 
@@ -168,8 +169,9 @@ Press `Tab`, then `1`/`2`/`3` for vertex/edge/face selection:
 
 ### Headless smoke pipelines
 
-`nex-editor --smoke N` renders N frames, prints render stats and exits —
-CI-friendly. Flags compose with it:
+`nex-editor --smoke N` renders N frames, prints render stats plus p50/p99
+frame times (after a 10-frame warmup) and exits — CI-friendly. Flags compose
+with it:
 
 | Flag | Effect |
 | --- | --- |
@@ -185,6 +187,10 @@ CI-friendly. Flags compose with it:
 | `--sympreview` | Show the symmetrize ghost preview |
 | `--boxselect` | Box-select all visible elements |
 | `--autosave` | Write + recover an autosave (round-trip) |
+| `--instances N` | Spawn N cubes (draw-call/frame-time benchmark) |
+
+Benchmark a scene: `cargo run -p nex-editor -- --smoke 120 --instances 5000`
+prints the p50/p99 frame times and draw calls for that load.
 
 ## Controls
 

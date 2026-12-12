@@ -8,6 +8,10 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Frame-budget profiling: profiler window reports p50/p99 frame times and the
+  share of frames missing the 60 Hz budget, the viewport HUD turns amber/red
+  when p99 exceeds it, and `--smoke` prints p50/p99 after a warmup (plus
+  `--instances N` for quick draw-call/frame-time benchmarks).
 - Box select in Edit Mode: drag a rectangle on empty viewport area to select
   every vertex/edge/face inside it (Shift unions), respecting X-ray rules.
 - Audit fixes: no more per-frame scene clone for undo snapshots (only

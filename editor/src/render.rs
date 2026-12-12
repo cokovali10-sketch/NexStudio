@@ -18,6 +18,7 @@ impl App {
         let now = Instant::now();
         let dt = now.duration_since(self.last_frame).as_secs_f32();
         self.last_frame = now;
+        self.last_dt_ms = dt * 1000.0;
         if dt > 0.0 {
             self.fps_samples.push_back(1.0 / dt);
             if self.fps_samples.len() > 90 {
@@ -250,13 +251,17 @@ impl App {
             self.frames += 1;
             if self.frames >= limit {
                 let stats = renderer.stats;
+                let (p50, p99) = self.profiler.percentiles();
                 println!(
-                    "smoke: {} frames, {} draws, {} triangles, {} entities, {} assets",
+                    "smoke: {} frames, {} draws, {} triangles, {} entities, {} assets, \
+frame p50 {:.2}ms p99 {:.2}ms",
                     self.frames,
                     stats.draw_calls,
                     stats.triangles,
                     self.scene.entities.len(),
-                    self.scene.assets.len()
+                    self.scene.assets.len(),
+                    p50,
+                    p99
                 );
                 std::process::exit(0);
             }

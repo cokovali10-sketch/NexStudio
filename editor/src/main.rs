@@ -188,6 +188,8 @@ pub(crate) struct App {
 
     pub(crate) fps_samples: VecDeque<f32>,
     pub(crate) last_frame: Instant,
+    /// Duration of the previous frame in milliseconds (for the frame budget HUD).
+    pub(crate) last_dt_ms: f32,
 
     pub(crate) undo: Vec<Scene>,
     pub(crate) redo: Vec<Scene>,
@@ -307,6 +309,7 @@ impl App {
             script_poll: 0.0,
             fps_samples: VecDeque::with_capacity(90),
             last_frame: Instant::now(),
+            last_dt_ms: 0.0,
             undo: Vec::new(),
             redo: Vec::new(),
             pending_snapshot: None,
