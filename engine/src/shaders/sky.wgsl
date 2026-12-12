@@ -1,4 +1,17 @@
-struct Globals { view_proj: mat4x4<f32>, camera_pos: vec4<f32>, light_dir: vec4<f32>, light_color: vec4<f32>, ambient_sky: vec4<f32>, ambient_ground: vec4<f32> };
+struct Globals {
+    view_proj: mat4x4<f32>,
+    camera_pos: vec4<f32>,
+    light_dir: vec4<f32>,
+    light_color: vec4<f32>,
+    ambient_sky: vec4<f32>,
+    ambient_ground: vec4<f32>,
+    point_pos: vec4<f32>,
+    point_color: vec4<f32>,
+    spot_dir: vec4<f32>,
+    spot_color: vec4<f32>,
+    fog: vec4<f32>,
+    post: vec4<f32>,
+};
 @group(0) @binding(0) var<uniform> g: Globals;
 struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
 @vertex fn vs_main(@builtin(vertex_index) vi: u32) -> VsOut {
@@ -12,6 +25,6 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
     let t = clamp(in.uv.y, 0.0, 1.0);
     let horizon = g.ambient_ground.rgb;
     let zenith = g.ambient_sky.rgb;
-    let col = mix(horizon, zenith, pow(t, 0.7));
+    let col = mix(horizon, zenith, pow(t, 0.7)) * max(g.post.x, 0.001);
     return vec4<f32>(col, 1.0);
 }

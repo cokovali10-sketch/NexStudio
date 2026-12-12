@@ -563,6 +563,9 @@ impl ApplicationHandler for App {
         if self.novsync {
             renderer.set_vsync(false);
         }
+        if std::env::args().any(|a| a == "--nofxaa") {
+            renderer.fxaa = false;
+        }
         let surface_format = renderer.config.format;
         self.renderer = Some(renderer);
 

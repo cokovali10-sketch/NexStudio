@@ -8,6 +8,10 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Post-processing composite: the scene renders offscreen and an FXAA 3.11
+  pass writes it to the swapchain (`View > FXAA`, command palette,
+  `--nofxaa`), plus a camera exposure slider applied before ACES tonemapping.
+  Toggling FXAA off keeps the same path as a plain blit.
 - Frame-budget profiling: profiler window reports p50/p99 frame times and the
   share of frames missing the 60 Hz budget, the viewport HUD turns amber/red
   when p99 exceeds it, and `--smoke` prints p50/p99 after a warmup (plus

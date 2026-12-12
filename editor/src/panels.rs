@@ -99,6 +99,12 @@ impl App {
                 {
                     r.set_vsync(vsync);
                 }
+                let mut fxaa = self.renderer.as_ref().map(|r| r.fxaa).unwrap_or(true);
+                if ui.checkbox(&mut fxaa, "FXAA").changed()
+                    && let Some(r) = self.renderer.as_mut()
+                {
+                    r.fxaa = fxaa;
+                }
                 ui.checkbox(&mut self.show_particles, "Particles");
                 ui.checkbox(&mut self.show_physics, "Physics");
                 if ui.button("Add skinned demo").clicked() {
@@ -880,6 +886,21 @@ impl App {
                         .color_edit_button_rgb(&mut world.ambient_ground)
                         .changed();
                 });
+
+                ui.separator();
+                ui.label(RichText::new("Camera").strong());
+                let mut exposure = self.renderer.as_ref().map(|r| r.exposure).unwrap_or(1.0);
+                if ui
+                    .add(
+                        egui::Slider::new(&mut exposure, 0.1..=4.0)
+                            .logarithmic(true)
+                            .text("Exposure"),
+                    )
+                    .changed()
+                    && let Some(r) = self.renderer.as_mut()
+                {
+                    r.exposure = exposure;
+                }
 
                 ui.separator();
                 if ui.button("Reset lighting").clicked() {

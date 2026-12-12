@@ -32,8 +32,8 @@ roadmap (M0–M7) so the two can progress independently.
    alpha-blend/alpha-test pipeline variants and decals.
 5. **Lighting** — clustered forward+ (hundreds of lights), cascaded shadows
    for large worlds, SSAO/SSR as optional passes.
-6. **Post-processing** — tonemap (ACES) with exposure, bloom, FXAA/TAA,
-   optional SSAO/DOF; currently only debug views.
+6. **Post-processing** — ACES tonemap + exposure and FXAA are shipped;
+   still missing bloom, TAA, SSAO/DOF and HDR bloom thresholds.
 7. **Streaming** — async asset loading with a budget per frame; the editor
    currently loads glTF synchronously while building meshes.
 8. **Audio** — mixer, spatial sources, streaming music (no audio layer yet).

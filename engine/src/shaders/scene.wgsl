@@ -10,6 +10,7 @@ struct Globals {
     spot_dir: vec4<f32>,
     spot_color: vec4<f32>,
     fog: vec4<f32>,
+    post: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> globals: Globals;
 
@@ -201,6 +202,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let dist = length(globals.camera_pos.xyz - in.world_pos);
     let fog_factor = 1.0 - exp(-dist * globals.fog.w);
     color = mix(color, globals.fog.rgb, clamp(fog_factor, 0.0, 0.85));
+
+    // Exposure is a radiance multiplier applied before the tonemapper.
+    color *= max(globals.post.x, 0.001);
 
     // ACES filmic tone mapping.
     let aces_a = 2.51; let aces_b = 0.03; let aces_c = 2.43; let aces_d = 0.59; let aces_e = 0.14;

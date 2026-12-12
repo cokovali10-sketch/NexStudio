@@ -47,6 +47,8 @@ struct Globals {
     spot_dir: [f32; 4],
     spot_color: [f32; 4],
     fog: [f32; 4],
+    /// x = exposure (radiance multiplier before tonemapping), yzw reserved.
+    post: [f32; 4],
 }
 
 #[repr(C)]
@@ -63,6 +65,13 @@ struct ObjectUniform {
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+struct PostUniform {
+    /// xy = 1 / target size, zw reserved.
+    texel: [f32; 4],
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct LineVertex {
     position: [f32; 3],
     color: [f32; 3],
@@ -75,6 +84,7 @@ const PARTICLE_SHADER: &str = include_str!("shaders/particle.wgsl");
 const SKIN_SHADER: &str = include_str!("shaders/skin.wgsl");
 const SHADOW_SHADER: &str = include_str!("shaders/shadow.wgsl");
 const SKY_SHADER: &str = include_str!("shaders/sky.wgsl");
+const FXAA_SHADER: &str = include_str!("shaders/fxaa.wgsl");
 
 /// Identifies a GPU mesh: an analytic primitive or a scene asset index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -101,6 +111,14 @@ pub struct Renderer {
     pub config: wgpu::SurfaceConfiguration,
     /// Present modes the surface supports, used for the runtime VSync toggle.
     present_modes: Vec<wgpu::PresentMode>,
+
+    fxaa_pipeline: wgpu::RenderPipeline,
+    post_layout: wgpu::BindGroupLayout,
+    post_sampler: wgpu::Sampler,
+    post_uniform: wgpu::Buffer,
+    post_texture: Option<Arc<wgpu::TextureView>>,
+    post_bind_group: Option<wgpu::BindGroup>,
+    post_size: (u32, u32),
 
     globals_buffer: wgpu::Buffer,
     globals_bind_group: wgpu::BindGroup,
@@ -149,6 +167,10 @@ pub struct Renderer {
     depth_size: (u32, u32),
 
     pub wireframe: bool,
+    /// Whether the FXAA composite pass runs (scene renders offscreen).
+    pub fxaa: bool,
+    /// Radiance multiplier applied before tonemapping (1.0 = neutral).
+    pub exposure: f32,
     pub stats: RenderStats,
 }
 
@@ -264,6 +286,7 @@ impl Renderer {
                 world.fog_color[2],
                 world.fog_density,
             ],
+            post: [1.0, 0.0, 0.0, 0.0],
         };
         let globals_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("globals"),
@@ -630,6 +653,85 @@ impl Renderer {
             size: (particle_capacity as u64) * 7 * 4 * 6,
             usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
+        });
+
+        // --- Post-processing (FXAA composite) --------------------------------
+        let fxaa_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("fxaa shader"),
+            source: wgpu::ShaderSource::Wgsl(FXAA_SHADER.into()),
+        });
+        let post_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("post layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+            ],
+        });
+        let post_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("post sampler"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
+        });
+        let post_uniform = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("post uniform"),
+            size: std::mem::size_of::<PostUniform>() as u64,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let post_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("post pipeline layout"),
+            bind_group_layouts: &[&post_layout],
+            push_constant_ranges: &[],
+        });
+        let fxaa_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("fxaa pipeline"),
+            layout: Some(&post_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &fxaa_shader,
+                entry_point: "vs_main",
+                buffers: &[],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &fxaa_shader,
+                entry_point: "fs_main",
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: None,
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState::default(),
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
         });
 
         // --- GPU skinning pipeline -------------------------------------------
@@ -1119,6 +1221,13 @@ impl Renderer {
             surface,
             config,
             present_modes: caps.present_modes.clone(),
+            fxaa_pipeline,
+            post_layout,
+            post_sampler,
+            post_uniform,
+            post_texture: None,
+            post_bind_group: None,
+            post_size: (0, 0),
             globals_buffer,
             globals_bind_group,
             object_buffer,
@@ -1161,6 +1270,8 @@ impl Renderer {
             depth_view: None,
             depth_size: (0, 0),
             wireframe: false,
+            fxaa: true,
+            exposure: 1.0,
             stats: RenderStats::default(),
         })
     }
@@ -1172,6 +1283,52 @@ impl Renderer {
         self.config.width = width;
         self.config.height = height;
         self.surface.configure(&self.device, &self.config);
+    }
+
+    /// Create (or reuse) the offscreen scene target and its bind group. The
+    /// FXAA pass samples this texture and writes the result to the swapchain.
+    fn ensure_post_target(&mut self) -> Arc<wgpu::TextureView> {
+        let size = (self.config.width, self.config.height);
+        if self.post_texture.is_none() || self.post_size != size {
+            let texture = self.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("post scene texture"),
+                size: wgpu::Extent3d {
+                    width: size.0.max(1),
+                    height: size.1.max(1),
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: self.config.format,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                    | wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            });
+            let view = texture.create_view(&wgpu::TextureViewDescriptor::default());
+            let bind_group = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                label: Some("post bind group"),
+                layout: &self.post_layout,
+                entries: &[
+                    wgpu::BindGroupEntry {
+                        binding: 0,
+                        resource: wgpu::BindingResource::TextureView(&view),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 1,
+                        resource: wgpu::BindingResource::Sampler(&self.post_sampler),
+                    },
+                    wgpu::BindGroupEntry {
+                        binding: 2,
+                        resource: self.post_uniform.as_entire_binding(),
+                    },
+                ],
+            });
+            self.post_texture = Some(Arc::new(view));
+            self.post_bind_group = Some(bind_group);
+            self.post_size = size;
+        }
+        self.post_texture.clone().expect("post view created")
     }
 
     /// Whether the surface currently blocks on vertical sync (FIFO present).
@@ -1236,6 +1393,9 @@ impl Renderer {
             return;
         }
         let cpu_start = std::time::Instant::now();
+        // With FXAA enabled the scene renders into an offscreen target that the
+        // composite pass samples; otherwise it draws straight to the swapchain.
+        let scene_target = self.ensure_post_target();
         self.ensure_depth();
 
         let x = rect.x.max(0.0).floor() as u32;
@@ -1317,6 +1477,7 @@ impl Renderer {
                 world.fog_color[2],
                 world.fog_density,
             ],
+            post: [self.exposure.max(0.001), 0.0, 0.0, 0.0],
         };
         self.queue
             .write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
@@ -1491,7 +1652,7 @@ impl Renderer {
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("scene pass"),
             color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: target,
+                view: &scene_target,
                 resolve_target: None,
                 ops: wgpu::Operations {
                     load: wgpu::LoadOp::Clear(wgpu::Color {
@@ -1634,6 +1795,49 @@ impl Renderer {
                 pass.set_bind_group(0, &self.globals_bind_group, &[]);
                 pass.set_vertex_buffer(0, self.particle_buffer.slice(..));
                 pass.draw(0..verts.len() as u32, 0..1);
+                self.stats.draw_calls += 1;
+            }
+        }
+
+        drop(pass);
+
+        // --- Composite (FXAA when enabled, plain blit otherwise) -------------
+        {
+            let post = PostUniform {
+                texel: [
+                    1.0 / self.post_size.0.max(1) as f32,
+                    1.0 / self.post_size.1.max(1) as f32,
+                    if self.fxaa { 1.0 } else { 0.0 },
+                    0.0,
+                ],
+            };
+            self.queue
+                .write_buffer(&self.post_uniform, 0, bytemuck::bytes_of(&post));
+            let mut composite = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                label: Some("fxaa composite"),
+                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                    view: target,
+                    resolve_target: None,
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color {
+                            r: 0.055,
+                            g: 0.062,
+                            b: 0.078,
+                            a: 1.0,
+                        }),
+                        store: wgpu::StoreOp::Store,
+                    },
+                })],
+                depth_stencil_attachment: None,
+                occlusion_query_set: None,
+                timestamp_writes: None,
+            });
+            composite.set_viewport(x as f32, y as f32, width as f32, height as f32, 0.0, 1.0);
+            composite.set_scissor_rect(x, y, width, height);
+            composite.set_pipeline(&self.fxaa_pipeline);
+            if let Some(bind) = &self.post_bind_group {
+                composite.set_bind_group(0, bind, &[]);
+                composite.draw(0..3, 0..1);
                 self.stats.draw_calls += 1;
             }
         }
@@ -2048,6 +2252,7 @@ impl Renderer {
             spot_dir: [0.0, -1.0, 0.0, 0.0],
             spot_color: [0.0, 0.0, 0.0, 0.0],
             fog: [0.55, 0.62, 0.75, 0.015],
+            post: [self.exposure.max(0.001), 0.0, 0.0, 0.0],
         };
         self.queue
             .write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
