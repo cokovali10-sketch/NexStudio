@@ -24,8 +24,8 @@ roadmap (M0–M7) so the two can progress independently.
 
 ## Gaps for a 60/144 Hz game
 
-1. ~~**Frame-time tooling**~~ — shipped CPU-side p50/p99 + budget HUD; still
-   missing per-pass *GPU* timestamps (needs timestamp queries).
+1. ~~**Frame-time tooling**~~ — shipped CPU p50/p99 + budget HUD and
+   asynchronous per-pass *GPU* timestamps (shadow/scene/bloom/tonemap/FXAA).
 2. **Draw-call reduction** — instancing for primitives is done; still need
    static-mesh merging and material batching so imported scenes don't explode
    draw calls, plus occlusion culling.

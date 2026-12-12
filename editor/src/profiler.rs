@@ -18,11 +18,20 @@ pub struct ProfilerHistory {
     pub triangles: VecDeque<u32>,
     pub culled: VecDeque<u32>,
     pub frame_ms: VecDeque<f32>,
+    pub gpu_ms: VecDeque<f32>,
     warmup: u32,
 }
 
 impl ProfilerHistory {
-    pub fn push(&mut self, fps: f32, frame_ms: f32, draws: u32, triangles: u32, culled: u32) {
+    pub fn push(
+        &mut self,
+        fps: f32,
+        frame_ms: f32,
+        gpu_ms: f32,
+        draws: u32,
+        triangles: u32,
+        culled: u32,
+    ) {
         if self.warmup < WARMUP_FRAMES {
             self.warmup += 1;
             return;
@@ -32,12 +41,14 @@ impl ProfilerHistory {
         self.triangles.push_back(triangles);
         self.culled.push_back(culled);
         self.frame_ms.push_back(frame_ms);
+        self.gpu_ms.push_back(gpu_ms);
         if self.fps.len() > HISTORY {
             self.fps.pop_front();
             self.draws.pop_front();
             self.triangles.pop_front();
             self.culled.pop_front();
             self.frame_ms.pop_front();
+            self.gpu_ms.pop_front();
         }
     }
 
@@ -74,6 +85,14 @@ impl ProfilerHistory {
             return 0.0;
         }
         self.fps.iter().sum::<f32>() / self.fps.len() as f32
+    }
+
+    /// Mean summed GPU pass time over the window (0 without timestamp support).
+    pub fn avg_gpu_ms(&self) -> f32 {
+        if self.gpu_ms.is_empty() {
+            return 0.0;
+        }
+        self.gpu_ms.iter().sum::<f32>() / self.gpu_ms.len() as f32
     }
 }
 
@@ -143,6 +162,7 @@ pub fn draw(ui: &mut egui::Ui, hist: &ProfilerHistory) {
     let last_culled = hist.culled.back().copied().unwrap_or(0);
     let (p50, p99) = hist.percentiles();
     let misses = hist.budget_miss_ratio() * 100.0;
+    let gpu = hist.avg_gpu_ms();
     let color = if p99 > BUDGET_MS * 1.25 {
         Color32::from_rgb(255, 120, 110)
     } else if p99 > BUDGET_MS {
@@ -154,8 +174,8 @@ pub fn draw(ui: &mut egui::Ui, hist: &ProfilerHistory) {
         graph_rect.min + Vec2::new(6.0, 4.0),
         egui::Align2::LEFT_TOP,
         format!(
-            "avg {:.0} fps · p50 {:.1}ms · p99 {:.1}ms · miss {:.0}% · {} draws · {} tris · {} culled",
-            avg, p50, p99, misses, last_draws, last_tris, last_culled
+            "avg {:.0} fps · p50 {:.1}ms · p99 {:.1}ms · gpu {:.1}ms · miss {:.0}% · {} draws · {} tris · {} culled",
+            avg, p50, p99, gpu, misses, last_draws, last_tris, last_culled
         ),
         egui::FontId::monospace(10.0),
         color,
@@ -176,12 +196,13 @@ mod tests {
         };
         for i in 0..100 {
             // 5% of frames spike to 40 ms, the rest run at 10 ms.
-            hist.push(100.0, if i % 20 == 0 { 40.0 } else { 10.0 }, 1, 1, 0);
+            hist.push(100.0, if i % 20 == 0 { 40.0 } else { 10.0 }, 2.5, 1, 1, 0);
         }
         let (p50, p99) = hist.percentiles();
         assert!((p50 - 10.0).abs() < 1e-6, "p50 = {p50}");
         assert!((p99 - 40.0).abs() < 1e-6, "p99 = {p99}");
         assert!((hist.budget_miss_ratio() - 0.05).abs() < 1e-6);
+        assert!((hist.avg_gpu_ms() - 2.5).abs() < 1e-6);
     }
 
     #[test]

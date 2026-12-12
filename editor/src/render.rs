@@ -241,6 +241,7 @@ impl App {
         }
 
         renderer.queue.submit(std::iter::once(encoder.finish()));
+        renderer.poll_gpu_times();
 
         // Screenshot: read back the frame before present.
         if let Some(path) = self.screenshot_path.clone()
@@ -276,13 +277,17 @@ impl App {
                     .unwrap_or_default();
                 println!(
                     "smoke: {} frames, {} draws, {} triangles, {} entities, {} assets, \
-cpu {:.2}ms, frame p50 {:.2}ms p99 {:.2}ms{}",
+cpu {:.2}ms, gpu {:.2}ms (scene {:.2} bloom {:.2} fxaa {:.2}), frame p50 {:.2}ms p99 {:.2}ms{}",
                     self.frames,
                     stats.draw_calls,
                     stats.triangles,
                     self.scene.entities.len(),
                     self.scene.assets.len(),
                     stats.cpu_ms,
+                    stats.gpu_total_ms(),
+                    stats.gpu_scene_ms,
+                    stats.gpu_bloom_ms,
+                    stats.gpu_fxaa_ms,
                     p50,
                     p99,
                     game_info

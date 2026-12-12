@@ -2184,6 +2184,7 @@ impl App {
                 self.profiler.push(
                     fps,
                     self.last_dt_ms,
+                    stats.gpu_total_ms(),
                     stats.draw_calls,
                     stats.triangles,
                     stats.culled_entities,
@@ -2191,8 +2192,10 @@ impl App {
                 let (p50, p99) = self.profiler.percentiles();
                 let cam = self.camera.position();
                 let hud = format!(
-                    "{fps:.0} fps · frame {p50:.1}/{p99:.1} ms · cpu {:.1} ms · {} draws · {} tris · {} vis / {} culled · {} entities{}{}\ncamera ({:.2}, {:.2}, {:.2}) · gizmo: {}",
-                    stats.cpu_ms,                    stats.draw_calls,
+                    "{fps:.0} fps · frame {p50:.1}/{p99:.1} ms · cpu {:.1} ms · gpu {:.1} ms · {} draws · {} tris · {} vis / {} culled · {} entities{}{}\ncamera ({:.2}, {:.2}, {:.2}) · gizmo: {}",
+                    stats.cpu_ms,
+                    stats.gpu_total_ms(),
+                    stats.draw_calls,
                     stats.triangles,
                     stats.visible_entities,
                     stats.culled_entities,

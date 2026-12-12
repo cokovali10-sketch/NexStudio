@@ -107,7 +107,8 @@ cargo run -p nex-editor -- --smoke 3   # headless render check, prints stats
   ACES tonemapping and FXAA 3.11 composite (`View > FXAA` or `--nofxaa`);
   Exposure/Bloom sliders live in the World panel.
 - Profiler window: FPS graph plus p50/p99 frame times, 60 Hz budget-miss
-  ratio, per-frame CPU encode time and draw/triangle/culled history; the
+  ratio, per-frame CPU encode time, asynchronous GPU pass timestamps
+  (shadow/scene/bloom/tonemap/FXAA) and draw/triangle/culled history; the
   viewport HUD turns amber/red when p99 blows the frame budget. `View > VSync`
   (or `--novsync`) toggles vertical sync for uncapped benchmarks.
 - Playable Neon Arena (`File > Play Neon Arena`, command palette, or

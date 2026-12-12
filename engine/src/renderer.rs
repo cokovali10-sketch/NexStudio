@@ -4,7 +4,7 @@
 //! module to draw the scene into a sub-rectangle of it, and then overlays egui.
 
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use wgpu::util::DeviceExt;
 use winit::window::Window;
@@ -94,6 +94,19 @@ struct GpuMesh {
     edge_count: u32,
 }
 
+/// Timestamp indices in the GPU query set: begin/end pairs for the shadow
+/// pass, the main scene pass and the five post passes.
+const TS_COUNT: u32 = 14;
+const GPU_READBACK_SLOTS: usize = 4;
+
+/// One staging slot for asynchronous timestamp readback.
+/// State: 0 idle, 1 copied (waiting for poll), 2 mapping, 3 ready.
+struct GpuReadback {
+    buffer: Arc<wgpu::Buffer>,
+    ticks: Arc<Mutex<[u64; TS_COUNT as usize]>>,
+    state: Arc<Mutex<u8>>,
+}
+
 pub struct Renderer {
     pub instance: wgpu::Instance,
     pub adapter: wgpu::Adapter,
@@ -145,6 +158,26 @@ pub struct Renderer {
     indirect_buffer: wgpu::Buffer,
 
     meshes: HashMap<MeshKey, Vec<GpuMesh>>,
+
+    // Reused per-frame scratch (culling/grouping/instancing). Taking these
+    // out of `self` at the start of draw_scene keeps the hot path free of
+    // heap churn after the first frames.
+    scratch_candidates: Vec<(usize, nex_native::Aabb, Transform)>,
+    scratch_cull_flags: Vec<bool>,
+    scratch_aabbs: Vec<nex_native::Aabb>,
+    scratch_visible: Vec<(usize, ObjectUniform)>,
+    scratch_groups: HashMap<(MeshKey, u32), Vec<ObjectUniform>>,
+    scratch_group_order: Vec<(MeshKey, u32)>,
+    scratch_group_pool: Vec<Vec<ObjectUniform>>,
+    scratch_draws: Vec<((MeshKey, u32), u32, u32)>,
+    scratch_instances: Vec<ObjectUniform>,
+
+    gpu_query_set: Option<wgpu::QuerySet>,
+    gpu_resolve_buffer: Option<wgpu::Buffer>,
+    gpu_readbacks: Vec<GpuReadback>,
+    gpu_readback_cursor: usize,
+    gpu_period_ns: f32,
+
     grid_buffer: wgpu::Buffer,
     grid_vertices: u32,
     grid_visible: bool,
@@ -174,6 +207,27 @@ pub struct RenderStats {
     /// CPU time spent encoding the scene passes this frame, in milliseconds
     /// (excludes GPU execution and editor UI).
     pub cpu_ms: f32,
+    /// GPU time of the shadow pass (last resolved frame), in milliseconds.
+    pub gpu_shadow_ms: f32,
+    /// GPU time of the main scene pass, in milliseconds.
+    pub gpu_scene_ms: f32,
+    /// GPU time of the bloom bright + both blur passes, in milliseconds.
+    pub gpu_bloom_ms: f32,
+    /// GPU time of the tonemap pass, in milliseconds.
+    pub gpu_tonemap_ms: f32,
+    /// GPU time of the FXAA composite pass, in milliseconds.
+    pub gpu_fxaa_ms: f32,
+}
+
+impl RenderStats {
+    /// Sum of the measured GPU pass times (0 when timestamps are unavailable).
+    pub fn gpu_total_ms(&self) -> f32 {
+        self.gpu_shadow_ms
+            + self.gpu_scene_ms
+            + self.gpu_bloom_ms
+            + self.gpu_tonemap_ms
+            + self.gpu_fxaa_ms
+    }
 }
 
 impl Renderer {
@@ -190,8 +244,19 @@ impl Renderer {
             .await
             .ok_or_else(|| anyhow::anyhow!("no suitable GPU adapter"))?;
 
+        let required_features = if adapter.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
+            wgpu::Features::TIMESTAMP_QUERY
+        } else {
+            wgpu::Features::empty()
+        };
         let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor::default(), None)
+            .request_device(
+                &wgpu::DeviceDescriptor {
+                    required_features,
+                    ..Default::default()
+                },
+                None,
+            )
             .await?;
 
         let caps = surface.get_capabilities(&adapter);
@@ -1124,6 +1189,40 @@ impl Renderer {
 
         let post = crate::post::PostChain::new(&device, format);
 
+        // Optional GPU pass timestamps (shadow / scene / bloom / tonemap /
+        // FXAA). Ring of staging buffers resolves asynchronously so the
+        // frame never stalls waiting for the GPU.
+        let gpu_period_ns = queue.get_timestamp_period();
+        let (gpu_query_set, gpu_resolve_buffer, gpu_readbacks) =
+            if device.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
+                let query_set = device.create_query_set(&wgpu::QuerySetDescriptor {
+                    label: Some("gpu pass timestamps"),
+                    ty: wgpu::QueryType::Timestamp,
+                    count: TS_COUNT,
+                });
+                let resolve_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+                    label: Some("gpu timestamp resolve"),
+                    size: TS_COUNT as u64 * 8,
+                    usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
+                    mapped_at_creation: false,
+                });
+                let readbacks = (0..GPU_READBACK_SLOTS)
+                    .map(|i| GpuReadback {
+                        buffer: Arc::new(device.create_buffer(&wgpu::BufferDescriptor {
+                            label: Some(&format!("gpu timestamp readback {i}")),
+                            size: TS_COUNT as u64 * 8,
+                            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+                            mapped_at_creation: false,
+                        })),
+                        ticks: Arc::new(Mutex::new([0; TS_COUNT as usize])),
+                        state: Arc::new(Mutex::new(0)),
+                    })
+                    .collect();
+                (Some(query_set), Some(resolve_buffer), readbacks)
+            } else {
+                (None, None, Vec::new())
+            };
+
         Ok(Self {
             instance,
             adapter,
@@ -1169,6 +1268,20 @@ impl Renderer {
             tex_wrap: true,
             indirect_buffer,
             meshes,
+            scratch_candidates: Vec::new(),
+            scratch_cull_flags: Vec::new(),
+            scratch_aabbs: Vec::new(),
+            scratch_visible: Vec::new(),
+            scratch_groups: HashMap::new(),
+            scratch_group_order: Vec::new(),
+            scratch_group_pool: Vec::new(),
+            scratch_draws: Vec::new(),
+            scratch_instances: Vec::new(),
+            gpu_query_set,
+            gpu_resolve_buffer,
+            gpu_readbacks,
+            gpu_readback_cursor: 0,
+            gpu_period_ns,
             grid_buffer,
             grid_vertices: grid.len() as u32,
             grid_visible: true,
@@ -1215,6 +1328,80 @@ impl Renderer {
         }
     }
 
+    /// Whether GPU pass timestamps are available on this adapter.
+    pub fn gpu_timestamps_enabled(&self) -> bool {
+        self.gpu_query_set.is_some()
+    }
+
+    fn timestamp_writes(&self, begin: u32) -> Option<wgpu::RenderPassTimestampWrites<'_>> {
+        self.gpu_query_set
+            .as_ref()
+            .map(|query_set| wgpu::RenderPassTimestampWrites {
+                query_set,
+                beginning_of_pass_write_index: Some(begin),
+                end_of_pass_write_index: Some(begin + 1),
+            })
+    }
+
+    /// Poll asynchronous GPU timestamp readbacks and fold any finished slot
+    /// into `stats`. Call once per submitted frame; never blocks.
+    pub fn poll_gpu_times(&mut self) {
+        if self.gpu_query_set.is_none() || self.gpu_readbacks.is_empty() {
+            return;
+        }
+        self.device.poll(wgpu::Maintain::Poll);
+        for slot in &self.gpu_readbacks {
+            let mut state = slot.state.lock().unwrap();
+            match *state {
+                1 => {
+                    *state = 2;
+                    drop(state);
+                    let slice = slot.buffer.slice(..);
+                    let callback_buffer = slot.buffer.clone();
+                    let ticks = slot.ticks.clone();
+                    let callback_state = slot.state.clone();
+                    slice.map_async(wgpu::MapMode::Read, move |result| {
+                        if result.is_ok() {
+                            let callback_slice = callback_buffer.slice(..);
+                            let data = callback_slice.get_mapped_range();
+                            let mut values = [0u64; TS_COUNT as usize];
+                            for (i, value) in values.iter_mut().enumerate() {
+                                let start = i * 8;
+                                if let Some(bytes) = data.get(start..start + 8) {
+                                    *value = u64::from_le_bytes(bytes.try_into().unwrap());
+                                }
+                            }
+                            drop(data);
+                            *ticks.lock().unwrap() = values;
+                            callback_buffer.unmap();
+                        }
+                        *callback_state.lock().unwrap() = if result.is_ok() { 3 } else { 0 };
+                    });
+                }
+                3 => {
+                    let ticks = *slot.ticks.lock().unwrap();
+                    *state = 0;
+                    drop(state);
+                    let ms = |begin: u32, end: u32| -> f32 {
+                        let b = ticks[begin as usize];
+                        let e = ticks[end as usize];
+                        if e > b {
+                            ((e - b) as f64 * f64::from(self.gpu_period_ns) / 1_000_000.0) as f32
+                        } else {
+                            0.0
+                        }
+                    };
+                    self.stats.gpu_shadow_ms = ms(0, 1);
+                    self.stats.gpu_scene_ms = ms(2, 3);
+                    self.stats.gpu_bloom_ms = ms(4, 5) + ms(6, 7) + ms(8, 9);
+                    self.stats.gpu_tonemap_ms = ms(10, 11);
+                    self.stats.gpu_fxaa_ms = ms(12, 13);
+                }
+                _ => {}
+            }
+        }
+    }
+
     fn ensure_depth(&mut self) {
         let size = (self.config.width, self.config.height);
         if self.depth_view.is_some() && self.depth_size == size {
@@ -1248,7 +1435,21 @@ impl Renderer {
         rect: ViewportRect,
         particles: &[crate::particles::Particle],
     ) {
+        // Keep the last resolved GPU timings across the per-frame reset:
+        // readback is asynchronous, so a frame may have no fresh slot yet.
+        let prev_gpu = (
+            self.stats.gpu_shadow_ms,
+            self.stats.gpu_scene_ms,
+            self.stats.gpu_bloom_ms,
+            self.stats.gpu_tonemap_ms,
+            self.stats.gpu_fxaa_ms,
+        );
         self.stats = RenderStats::default();
+        self.stats.gpu_shadow_ms = prev_gpu.0;
+        self.stats.gpu_scene_ms = prev_gpu.1;
+        self.stats.gpu_bloom_ms = prev_gpu.2;
+        self.stats.gpu_tonemap_ms = prev_gpu.3;
+        self.stats.gpu_fxaa_ms = prev_gpu.4;
         if !rect.is_valid() {
             return;
         }
@@ -1350,7 +1551,8 @@ impl Renderer {
         // available, pure-Rust fallback otherwise).
         let planes = frustum_planes(camera.view_projection(aspect));
         let limit = scene.entities.len().min(self.max_objects as usize);
-        let mut candidates: Vec<(usize, nex_native::Aabb, Transform)> = Vec::with_capacity(limit);
+        let mut candidates = std::mem::take(&mut self.scratch_candidates);
+        candidates.clear();
         for (i, e) in scene.entities.iter().enumerate().take(limit) {
             if !e.visible {
                 continue;
@@ -1371,41 +1573,44 @@ impl Renderer {
             candidates.push((i, aabb, wt));
         }
 
-        let mut cull_flags = vec![false; candidates.len()];
-        let aabbs: Vec<nex_native::Aabb> = candidates.iter().map(|(_, b, _)| *b).collect();
+        let mut cull_flags = std::mem::take(&mut self.scratch_cull_flags);
+        cull_flags.clear();
+        cull_flags.resize(candidates.len(), false);
+        let mut aabbs = std::mem::take(&mut self.scratch_aabbs);
+        aabbs.clear();
+        aabbs.extend(candidates.iter().map(|(_, b, _)| *b));
         let visible_count = nex_native::cull_aabbs(&planes, &aabbs, &mut cull_flags);
         self.stats.culled_entities = candidates.len() as u32 - visible_count as u32;
         self.stats.visible_entities = visible_count as u32;
 
-        let visible: Vec<(usize, ObjectUniform)> = candidates
-            .iter()
-            .zip(cull_flags.iter())
-            .filter(|(_, ok)| **ok)
-            .map(|((i, _, wt), _)| {
-                let e = &scene.entities[*i];
-                (
-                    *i,
-                    ObjectUniform {
-                        model: wt.matrix(),
-                        color: [e.color[0], e.color[1], e.color[2], 1.0],
-                        params: [e.metallic, e.roughness, e.normal_scale, e.ao],
-                        emission: [e.emission[0], e.emission[1], e.emission[2], 1.0],
-                        uv_transform: [
-                            e.uv_scale[0],
-                            e.uv_scale[1],
-                            e.uv_offset[0],
-                            e.uv_offset[1],
-                        ],
-                    },
-                )
-            })
-            .collect();
+        let mut visible = std::mem::take(&mut self.scratch_visible);
+        visible.clear();
+        for ((i, _, wt), ok) in candidates.iter().zip(cull_flags.iter()) {
+            if !*ok {
+                continue;
+            }
+            let e = &scene.entities[*i];
+            visible.push((
+                *i,
+                ObjectUniform {
+                    model: wt.matrix(),
+                    color: [e.color[0], e.color[1], e.color[2], 1.0],
+                    params: [e.metallic, e.roughness, e.normal_scale, e.ao],
+                    emission: [e.emission[0], e.emission[1], e.emission[2], 1.0],
+                    uv_transform: [e.uv_scale[0], e.uv_scale[1], e.uv_offset[0], e.uv_offset[1]],
+                },
+            ));
+        }
+        self.scratch_candidates = candidates;
+        self.scratch_cull_flags = cull_flags;
+        self.scratch_aabbs = aabbs;
 
         // Group instances by mesh key (preserving first-seen order) for
         // instanced draws: one draw call per mesh, N instances.
-        let mut group_order: Vec<(MeshKey, u32)> = Vec::new();
-        let mut groups: std::collections::HashMap<(MeshKey, u32), Vec<ObjectUniform>> =
-            std::collections::HashMap::new();
+        let mut group_order = std::mem::take(&mut self.scratch_group_order);
+        group_order.clear();
+        let mut groups = std::mem::take(&mut self.scratch_groups);
+        let mut group_pool = std::mem::take(&mut self.scratch_group_pool);
         let cam_pos = camera.position();
         for (entity_index, obj) in &visible {
             let entity = &scene.entities[*entity_index];
@@ -1427,17 +1632,24 @@ impl Renderer {
                 2
             };
             let gkey = (key, lod);
-            if !groups.contains_key(&gkey) {
-                group_order.push(gkey);
+            match groups.get_mut(&gkey) {
+                Some(list) => list.push(*obj),
+                None => {
+                    group_order.push(gkey);
+                    let mut list = group_pool.pop().unwrap_or_default();
+                    list.push(*obj);
+                    groups.insert(gkey, list);
+                }
             }
-            groups.entry(gkey).or_default().push(*obj);
         }
 
         // Write instances contiguously and record (key, lod, start, count).
         // Upload once at the end: one write_buffer per entity is a driver
         // round-trip per object and dominates CPU time on large scenes.
-        let mut draws: Vec<((MeshKey, u32), u32, u32)> = Vec::new();
-        let mut instance_data: Vec<ObjectUniform> = Vec::with_capacity(visible.len());
+        let mut draws = std::mem::take(&mut self.scratch_draws);
+        draws.clear();
+        let mut instance_data = std::mem::take(&mut self.scratch_instances);
+        instance_data.clear();
         let mut slot = 0u32;
         for gkey in &group_order {
             let list = &groups[gkey];
@@ -1452,15 +1664,19 @@ impl Renderer {
             self.queue
                 .write_buffer(&self.object_buffer, 0, bytemuck::cast_slice(&instance_data));
         }
+        self.scratch_instances = instance_data;
 
         // --- Shadow pass: render scene depth from the sun --------------------
         // `sun` points *towards* the light, so place the shadow camera that way.
-        let center = scene
-            .entities
-            .iter()
-            .filter(|e| e.visible)
-            .fold(Vec3::ZERO, |acc, e| acc + e.transform.position)
-            / scene.entities.iter().filter(|e| e.visible).count().max(1) as f32;
+        let mut center = Vec3::ZERO;
+        let mut center_count = 0u32;
+        for e in &scene.entities {
+            if e.visible {
+                center += e.transform.position;
+                center_count += 1;
+            }
+        }
+        let center = center / center_count.max(1) as f32;
         let light_pos = center + sun * 30.0;
         let light_view = crate::math::mat_look_at(light_pos, center, Vec3::Y);
         let light_proj = crate::math::mat_ortho(-20.0, 20.0, -20.0, 20.0, 0.1, 80.0);
@@ -1482,7 +1698,7 @@ impl Renderer {
                     }),
                     stencil_ops: None,
                 }),
-                timestamp_writes: None,
+                timestamp_writes: self.timestamp_writes(0),
                 occlusion_query_set: None,
             });
             shadow_pass.set_pipeline(&self.shadow_pipeline);
@@ -1535,7 +1751,7 @@ impl Renderer {
                 stencil_ops: None,
             }),
             occlusion_query_set: None,
-            timestamp_writes: None,
+            timestamp_writes: self.timestamp_writes(2),
         });
 
         pass.set_viewport(x as f32, y as f32, width as f32, height as f32, 0.0, 1.0);
@@ -1677,8 +1893,43 @@ impl Renderer {
             self.exposure,
             self.bloom,
             self.fxaa,
+            self.gpu_query_set.as_ref(),
         );
         self.stats.draw_calls += 5;
+
+        // Resolve this frame's pass timestamps into the next idle staging
+        // slot; poll_gpu_times() maps it asynchronously after submit.
+        if let (Some(query_set), Some(resolve)) = (&self.gpu_query_set, &self.gpu_resolve_buffer) {
+            encoder.resolve_query_set(query_set, 0..TS_COUNT, resolve, 0);
+            let slot_count = self.gpu_readbacks.len();
+            let start = self.gpu_readback_cursor;
+            let slot_idx = (0..slot_count).find_map(|offset| {
+                let idx = (start + offset) % slot_count;
+                (*self.gpu_readbacks[idx].state.lock().unwrap() == 0).then_some(idx)
+            });
+            if let Some(idx) = slot_idx {
+                *self.gpu_readbacks[idx].state.lock().unwrap() = 1;
+                encoder.copy_buffer_to_buffer(
+                    resolve,
+                    0,
+                    &self.gpu_readbacks[idx].buffer,
+                    0,
+                    TS_COUNT as u64 * 8,
+                );
+                self.gpu_readback_cursor = (idx + 1) % slot_count;
+            }
+        }
+
+        // Return scratch buffers for the next frame.
+        for (_, mut list) in groups.drain() {
+            list.clear();
+            group_pool.push(list);
+        }
+        self.scratch_groups = groups;
+        self.scratch_group_order = group_order;
+        self.scratch_group_pool = group_pool;
+        self.scratch_draws = draws;
+        self.scratch_visible = visible;
 
         self.stats.cpu_ms = cpu_start.elapsed().as_secs_f32() * 1000.0;
     }

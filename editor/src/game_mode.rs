@@ -225,6 +225,7 @@ impl App {
         self.profiler.push(
             fps,
             self.last_dt_ms,
+            stats.gpu_total_ms(),
             stats.draw_calls,
             stats.triangles,
             stats.culled_entities,
@@ -249,13 +250,13 @@ impl App {
 
         // Score / timer panel (top-left).
         let (p50, p99) = self.profiler.percentiles();
-        let panel = Rect::from_min_size(rect.min + egui::vec2(10.0, 10.0), egui::vec2(300.0, 92.0));
+        let panel = Rect::from_min_size(rect.min + egui::vec2(10.0, 10.0), egui::vec2(340.0, 92.0));
         painter.rect_filled(panel, 6.0, Color32::from_rgba_unmultiplied(7, 11, 19, 175));
         painter.text(
             panel.min + egui::vec2(10.0, 8.0),
             Align2::LEFT_TOP,
             format!(
-                "NEON ARENA\norbs {}/{} · time {:.1}s · score {}\n{:.0} fps · frame {:.1}/{:.1} ms · cpu {:.1} ms · {} draws",
+                "NEON ARENA\norbs {}/{} · time {:.1}s · score {}\n{:.0} fps · frame {:.1}/{:.1} ms · cpu {:.1} · gpu {:.1} ms · {} draws",
                 session.collected_count(),
                 session.total_count(),
                 session.elapsed,
@@ -264,6 +265,7 @@ impl App {
                 p50,
                 p99,
                 stats.cpu_ms,
+                stats.gpu_total_ms(),
                 stats.draw_calls,
             ),
             FontId::monospace(13.0),

@@ -8,6 +8,12 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- GPU pass timings in the studio profiler: when the adapter supports
+  timestamp queries, shadow/scene/bloom/tonemap/FXAA durations are resolved
+  asynchronously (ring of staging buffers, no frame stall) into
+  `RenderStats::gpu_*_ms` and shown in the HUD, profiler and `--smoke`
+  output. The renderer's culling/grouping scratch buffers are also reused
+  across frames instead of allocating new vectors/maps every draw.
 - Playable Neon Arena game mode (`File > Play Neon Arena`, command palette,
   `--game`): first-person controller with sprint FOV kick, jumping with
   coyote time and input buffering, AABB collision against a generated neon

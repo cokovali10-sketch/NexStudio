@@ -295,8 +295,18 @@ impl PostChain {
         exposure: f32,
         bloom: f32,
         fxaa: bool,
+        gpu_query_set: Option<&wgpu::QuerySet>,
     ) {
         self.write_params(queue, exposure, bloom, fxaa);
+        // Timestamp indices 4..14 are owned by the post chain (begin/end
+        // pairs for bright, blur H, blur V, tonemap and FXAA).
+        let ts = |begin: u32| {
+            gpu_query_set.map(|query_set| wgpu::RenderPassTimestampWrites {
+                query_set,
+                beginning_of_pass_write_index: Some(begin),
+                end_of_pass_write_index: Some(begin + 1),
+            })
+        };
 
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -311,7 +321,7 @@ impl PostChain {
                 })],
                 depth_stencil_attachment: None,
                 occlusion_query_set: None,
-                timestamp_writes: None,
+                timestamp_writes: ts(4),
             });
             pass.set_pipeline(&self.bright_pipeline);
             if let Some(bind) = &self.bright_bind {
@@ -333,7 +343,7 @@ impl PostChain {
                 })],
                 depth_stencil_attachment: None,
                 occlusion_query_set: None,
-                timestamp_writes: None,
+                timestamp_writes: ts(6),
             });
             pass.set_pipeline(&self.blur_pipeline);
             if let Some(bind) = &self.blur_bind {
@@ -355,7 +365,7 @@ impl PostChain {
                 })],
                 depth_stencil_attachment: None,
                 occlusion_query_set: None,
-                timestamp_writes: None,
+                timestamp_writes: ts(8),
             });
             pass.set_pipeline(&self.blur_v_pipeline);
             if let Some(bind) = &self.blur_v_bind {
@@ -377,7 +387,7 @@ impl PostChain {
                 })],
                 depth_stencil_attachment: None,
                 occlusion_query_set: None,
-                timestamp_writes: None,
+                timestamp_writes: ts(10),
             });
             pass.set_viewport(
                 rect.x as f32,
@@ -413,7 +423,7 @@ impl PostChain {
                 })],
                 depth_stencil_attachment: None,
                 occlusion_query_set: None,
-                timestamp_writes: None,
+                timestamp_writes: ts(12),
             });
             pass.set_viewport(
                 rect.x as f32,
