@@ -4,35 +4,111 @@
 //! transforms and material base colours into per-vertex data.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result, anyhow};
 
 use crate::math::{Mat4, mat_mul};
 use crate::mesh::{MeshData, Vertex};
 
+/// Progress snapshot reported by [`load_with_progress`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImportProgress {
+    /// `"reading"` while the file/buffers load, `"building"` while the
+    /// flattened mesh is assembled primitive by primitive.
+    pub phase: &'static str,
+    pub done: usize,
+    pub total: usize,
+}
+
+struct ImportState<'a> {
+    done: usize,
+    total: usize,
+    cancel: &'a AtomicBool,
+    progress: &'a (dyn Fn(ImportProgress) + Send + Sync),
+}
+
+impl ImportState<'_> {
+    fn cancelled(&self) -> bool {
+        self.cancel.load(Ordering::Relaxed)
+    }
+
+    fn report(&self) {
+        (self.progress)(ImportProgress {
+            phase: "building",
+            done: self.done,
+            total: self.total,
+        });
+    }
+}
+
 /// Load a glTF/GLB file into engine mesh data.
 pub fn load(path: &Path) -> Result<MeshData> {
+    load_with_progress(path, &AtomicBool::new(false), &|_| {})
+}
+
+/// Like [`load`], but reports progress and honours cancellation between
+/// primitives (the file read itself is one `gltf::import` call). Suitable
+/// for running on a worker thread behind an editor job list.
+pub fn load_with_progress(
+    path: &Path,
+    cancel: &AtomicBool,
+    progress: &(dyn Fn(ImportProgress) + Send + Sync),
+) -> Result<MeshData> {
+    progress(ImportProgress {
+        phase: "reading",
+        done: 0,
+        total: 1,
+    });
+    if cancel.load(Ordering::Relaxed) {
+        return Err(anyhow!("import cancelled"));
+    }
     let (document, buffers, _images) =
         gltf::import(path).with_context(|| format!("failed to read {}", path.display()))?;
+    if cancel.load(Ordering::Relaxed) {
+        return Err(anyhow!("import cancelled"));
+    }
+
+    let total: usize = document.meshes().map(|m| m.primitives().count()).sum();
+    let mut state = ImportState {
+        done: 0,
+        total,
+        cancel,
+        progress,
+    };
+    state.report();
 
     let mut out = MeshData::default();
     let identity = crate::math::mat_identity();
-
-    match document
+    let completed = match document
         .default_scene()
         .or_else(|| document.scenes().next())
     {
         Some(scene) => {
+            let mut ok = true;
             for node in scene.nodes() {
-                visit_node(&node, identity, &buffers, &mut out);
+                ok = visit_node(&node, identity, &buffers, &mut out, &mut state);
+                if !ok {
+                    break;
+                }
             }
+            ok
         }
         None => {
+            let mut ok = true;
             for mesh in document.meshes() {
-                append_mesh(&mesh, identity, &buffers, &mut out);
+                ok = append_mesh(&mesh, identity, &buffers, &mut out, &mut state);
+                if !ok {
+                    break;
+                }
             }
+            ok
         }
+    };
+    if !completed || state.cancelled() {
+        return Err(anyhow!("import cancelled"));
     }
+    state.report();
 
     if out.vertices.is_empty() {
         return Err(anyhow!("glTF file contains no geometry"));
@@ -61,14 +137,23 @@ fn visit_node(
     parent: Mat4,
     buffers: &[gltf::buffer::Data],
     out: &mut MeshData,
-) {
+    state: &mut ImportState<'_>,
+) -> bool {
+    if state.cancelled() {
+        return false;
+    }
     let world = mat_mul(parent, node.transform().matrix());
-    if let Some(mesh) = node.mesh() {
-        append_mesh(&mesh, world, buffers, out);
+    if let Some(mesh) = node.mesh()
+        && !append_mesh(&mesh, world, buffers, out, state)
+    {
+        return false;
     }
     for child in node.children() {
-        visit_node(&child, world, buffers, out);
+        if !visit_node(&child, world, buffers, out, state) {
+            return false;
+        }
     }
+    true
 }
 
 fn append_mesh(
@@ -76,8 +161,14 @@ fn append_mesh(
     world: Mat4,
     buffers: &[gltf::buffer::Data],
     out: &mut MeshData,
-) {
+    state: &mut ImportState<'_>,
+) -> bool {
     for primitive in mesh.primitives() {
+        if state.cancelled() {
+            return false;
+        }
+        state.done += 1;
+        state.report();
         let reader = primitive.reader(|buffer| Some(&buffers[buffer.index()]));
 
         let Some(positions) = reader.read_positions() else {
@@ -119,6 +210,7 @@ fn append_mesh(
         }
         out.indices.extend(indices.iter().map(|i| base + *i));
     }
+    true
 }
 
 fn transform_point(m: Mat4, p: [f32; 3]) -> [f32; 3] {
@@ -177,6 +269,29 @@ mod tests {
         let (min, max) = bounds(&data);
         assert_eq!(min, [0.0, 0.0, 0.0]);
         assert_eq!(max, [1.0, 2.0, 3.0]);
+    }
+
+    #[test]
+    fn load_with_progress_reports_and_cancels() {
+        use std::sync::{Arc, Mutex};
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/test_cube.gltf");
+        let seen = Arc::new(Mutex::new(Vec::new()));
+        let seen2 = seen.clone();
+        let data = load_with_progress(&path, &AtomicBool::new(false), &move |p| {
+            seen2.lock().unwrap().push(p)
+        })
+        .expect("progress load imports");
+        assert_eq!(data.vertex_count(), 24);
+        let seen = seen.lock().unwrap();
+        assert!(seen.iter().any(|p| p.phase == "reading"));
+        assert!(
+            seen.iter()
+                .any(|p| p.phase == "building" && p.total > 0 && p.done == p.total)
+        );
+
+        let err = load_with_progress(&path, &AtomicBool::new(true), &|_| {})
+            .expect_err("preset cancel must fail");
+        assert!(err.to_string().contains("cancelled"), "{err}");
     }
 
     #[test]

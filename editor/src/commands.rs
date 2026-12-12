@@ -222,49 +222,71 @@ fn on_update(dt: f64) {\n    // Called every frame by the runtime while the scri
         }
     }
 
+    /// Start a background glTF import (see `import_jobs`).
     pub(crate) fn import_gltf(&mut self, path: PathBuf) {
+        self.start_import_gltf(path);
+    }
+
+    /// Blocking import used by deterministic smoke runs (`--asset`), where a
+    /// screenshot may be taken on the very first frame.
+    pub(crate) fn import_gltf_sync(&mut self, path: PathBuf) {
         let display = path.display().to_string();
         match nex_engine::gltf_import::load(&path) {
-            Ok(data) => {
-                let name = path
-                    .file_stem()
-                    .map(|s| s.to_string_lossy().to_string())
-                    .unwrap_or_else(|| "mesh".to_string());
-                let (min, max) = nex_engine::gltf_import::bounds(&data);
-                let size = [
-                    (max[0] - min[0]).abs(),
-                    (max[1] - min[1]).abs(),
-                    (max[2] - min[2]).abs(),
-                ];
-                let asset = self.scene.add_asset(name.clone(), display.clone());
-                if let Some(renderer) = self.renderer.as_mut() {
-                    renderer.preload_asset(asset, &data);
-                }
-                let entity = Entity::from_asset(name.clone(), asset, Vec3::new(0.0, -min[1], 0.0));
-                let idx = self.scene.add(entity);
-                self.scene.selected = Some(idx);
-                self.camera.focus(
-                    Vec3::new(
-                        (min[0] + max[0]) * 0.5,
-                        (min[1] + max[1]) * 0.5,
-                        (min[2] + max[2]) * 0.5,
-                    ),
-                    size.iter().fold(0.0f32, |a, b| a.max(*b)) * 0.5,
-                );
-                self.log(
-                    Level::Info,
-                    format!(
-                        "Imported {name}: {} vertices, {} triangles ({} × {} × {})",
-                        data.vertex_count(),
-                        data.index_count() / 3,
-                        size[0],
-                        size[1],
-                        size[2]
-                    ),
-                );
-            }
+            Ok(data) => self.apply_imported_mesh(path, data, 0.0),
             Err(e) => self.log(Level::Error, format!("Import failed for {display}: {e}")),
         }
+    }
+
+    /// Register an imported mesh in the scene and frame it. Runs on the main
+    /// thread for both background jobs and the blocking smoke path.
+    pub(crate) fn apply_imported_mesh(
+        &mut self,
+        path: PathBuf,
+        data: nex_engine::mesh::MeshData,
+        elapsed_secs: f64,
+    ) {
+        let display = path.display().to_string();
+        let name = path
+            .file_stem()
+            .map(|s| s.to_string_lossy().to_string())
+            .unwrap_or_else(|| "mesh".to_string());
+        let (min, max) = nex_engine::gltf_import::bounds(&data);
+        let size = [
+            (max[0] - min[0]).abs(),
+            (max[1] - min[1]).abs(),
+            (max[2] - min[2]).abs(),
+        ];
+        let asset = self.scene.add_asset(name.clone(), display.clone());
+        if let Some(renderer) = self.renderer.as_mut() {
+            renderer.preload_asset(asset, &data);
+        }
+        let entity = Entity::from_asset(name.clone(), asset, Vec3::new(0.0, -min[1], 0.0));
+        let idx = self.scene.add(entity);
+        self.scene.selected = Some(idx);
+        self.camera.focus(
+            Vec3::new(
+                (min[0] + max[0]) * 0.5,
+                (min[1] + max[1]) * 0.5,
+                (min[2] + max[2]) * 0.5,
+            ),
+            size.iter().fold(0.0f32, |a, b| a.max(*b)) * 0.5,
+        );
+        let timing = if elapsed_secs > 0.0 {
+            format!(" in {elapsed_secs:.2}s")
+        } else {
+            String::new()
+        };
+        self.log(
+            Level::Info,
+            format!(
+                "Imported {name}{timing}: {} vertices, {} triangles ({} × {} × {})",
+                data.vertex_count(),
+                data.index_count() / 3,
+                size[0],
+                size[1],
+                size[2]
+            ),
+        );
     }
 
     pub(crate) fn poll_script(&mut self, force: bool) {

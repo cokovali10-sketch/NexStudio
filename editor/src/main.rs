@@ -16,6 +16,7 @@ mod crashsafe;
 mod edit_mode;
 mod game_mode;
 mod gizmo;
+mod import_jobs;
 mod input;
 mod material_graph;
 mod material_presets;
@@ -185,6 +186,8 @@ pub(crate) struct App {
     pub(crate) autosave_available: bool,
 
     pub(crate) watcher: nex_scripting::ScriptWatcher,
+    pub(crate) import_jobs: Vec<import_jobs::ImportJob>,
+    pub(crate) next_import_id: u64,
     pub(crate) nex_version: Option<String>,
     pub(crate) script_poll: f32,
 
@@ -317,6 +320,8 @@ impl App {
             last_autosave: Instant::now(),
             autosave_available: false,
             watcher: nex_scripting::ScriptWatcher::new(SCRIPT_FILE),
+            import_jobs: Vec::new(),
+            next_import_id: 1,
             nex_version: None,
             script_poll: 0.0,
             fps_samples: VecDeque::with_capacity(90),
@@ -623,7 +628,8 @@ impl ApplicationHandler for App {
             style.spacing.item_spacing = egui::vec2(6.0, 4.0);
         });
         if let Some(path) = self.smoke_asset.clone() {
-            self.import_gltf(path);
+            // Smoke screenshots must be deterministic: load synchronously.
+            self.import_gltf_sync(path);
         }
         if let Some(n) = self.smoke_instances {
             for i in 0..n {
@@ -665,6 +671,20 @@ impl ApplicationHandler for App {
             WindowEvent::Resized(size) => {
                 if let Some(r) = self.renderer.as_mut() {
                     r.resize(size.width, size.height);
+                }
+            }
+            WindowEvent::DroppedFile(path) => {
+                let is_gltf = path
+                    .extension()
+                    .map(|e| e.eq_ignore_ascii_case("gltf") || e.eq_ignore_ascii_case("glb"))
+                    .unwrap_or(false);
+                if is_gltf {
+                    self.import_gltf(path);
+                } else {
+                    self.log(
+                        Level::Warn,
+                        format!("Unsupported dropped file: {}", path.display()),
+                    );
                 }
             }
             WindowEvent::KeyboardInput { event, .. }

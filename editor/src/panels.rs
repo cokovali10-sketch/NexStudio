@@ -995,6 +995,49 @@ impl App {
                                 .color(Color32::from_gray(140)),
                         );
                     });
+                    if !self.import_jobs.is_empty() {
+                        ui.separator();
+                        let mut cancel_ids = Vec::new();
+                        let jobs: Vec<(u64, String, String, Option<f32>, f64, bool)> = self
+                            .import_jobs
+                            .iter()
+                            .map(|job| {
+                                let (phase, cancelled) = {
+                                    let progress = job.progress.lock().unwrap();
+                                    (progress.phase.clone(), progress.cancelled)
+                                };
+                                (
+                                    job.id,
+                                    job.path
+                                        .file_name()
+                                        .map(|n| n.to_string_lossy().to_string())
+                                        .unwrap_or_else(|| "mesh".to_string()),
+                                    phase,
+                                    job.fraction(),
+                                    job.started.elapsed().as_secs_f64(),
+                                    cancelled,
+                                )
+                            })
+                            .collect();
+                        for (id, name, phase, fraction, elapsed, cancelled) in jobs {
+                            ui.horizontal(|ui| {
+                                ui.spinner();
+                                ui.label(format!(
+                                    "Importing {name} · {phase} · {elapsed:.1}s{}",
+                                    if cancelled { " · cancelling…" } else { "" }
+                                ));
+                                if let Some(fraction) = fraction {
+                                    ui.add(egui::ProgressBar::new(fraction).desired_width(170.0));
+                                }
+                                if ui.button("Cancel").clicked() {
+                                    cancel_ids.push(id);
+                                }
+                            });
+                        }
+                        for id in cancel_ids {
+                            self.cancel_import_job(id);
+                        }
+                    }
                     if !self.scene.assets.is_empty() {
                         ui.separator();
                         ui.horizontal(|ui| {

@@ -27,6 +27,7 @@ impl App {
         }
         self.script_poll += dt;
         self.poll_script(false);
+        self.poll_import_jobs();
         self.maybe_autosave();
 
         // --- Game mode or fly camera ---------------------------------------

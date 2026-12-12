@@ -8,6 +8,12 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Background asset importing: glTF/GLB imports now run on worker threads
+  with per-primitive progress, cancellation and elapsed timing in the Asset
+  Browser; dropping a model file onto the editor window queues the same
+  pipeline. Results are applied on the main thread (asset registration, GPU
+  preload, camera focus) so the UI never stalls on large models. The
+  deterministic `--asset` smoke path stays synchronous.
 - GPU pass timings in the studio profiler: when the adapter supports
   timestamp queries, shadow/scene/bloom/tonemap/FXAA durations are resolved
   asynchronously (ring of staging buffers, no frame stall) into
