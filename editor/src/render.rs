@@ -29,16 +29,20 @@ impl App {
         self.poll_script(false);
         self.maybe_autosave();
 
-        // --- Fly camera (WASD + QE + Shift) -------------------------------
-        let fly = self.egui_ctx.input(|i| {
-            let f = (i.key_down(egui::Key::W) as i32 - i.key_down(egui::Key::S) as i32) as f32;
-            let r = (i.key_down(egui::Key::D) as i32 - i.key_down(egui::Key::A) as i32) as f32;
-            let u = (i.key_down(egui::Key::E) as i32 - i.key_down(egui::Key::Q) as i32) as f32;
-            (f, r, u, i.modifiers.shift)
-        });
-        if fly.0 != 0.0 || fly.1 != 0.0 || fly.2 != 0.0 {
-            let boost = if fly.3 { 3.0 } else { 1.0 };
-            self.camera.fly(fly.0, fly.1, fly.2, dt * boost);
+        // --- Game mode or fly camera ---------------------------------------
+        if self.game_mode {
+            self.update_game_mode(dt);
+        } else {
+            let fly = self.egui_ctx.input(|i| {
+                let f = (i.key_down(egui::Key::W) as i32 - i.key_down(egui::Key::S) as i32) as f32;
+                let r = (i.key_down(egui::Key::D) as i32 - i.key_down(egui::Key::A) as i32) as f32;
+                let u = (i.key_down(egui::Key::E) as i32 - i.key_down(egui::Key::Q) as i32) as f32;
+                (f, r, u, i.modifiers.shift)
+            });
+            if fly.0 != 0.0 || fly.1 != 0.0 || fly.2 != 0.0 {
+                let boost = if fly.3 { 3.0 } else { 1.0 };
+                self.camera.fly(fly.0, fly.1, fly.2, dt * boost);
+            }
         }
 
         // --- Particles + animation ----------------------------------------
@@ -77,7 +81,8 @@ impl App {
         // a focused widget (keyboard editing). Skip while animation plays.
         let pointer_was_down = ctx.input(|i| i.pointer.any_down());
         let widget_focused = ctx.memory(|m| m.focused()).is_some();
-        let interactive = !self.anim_state.playing
+        let interactive = !self.game_mode
+            && !self.anim_state.playing
             && (pointer_was_down
                 || widget_focused
                 || raw_input.events.iter().any(|e| {
@@ -96,38 +101,42 @@ impl App {
             self.pending_snapshot = None;
         }
         let full_output = ctx.run(raw_input, |ctx| {
-            egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
-                self.ui_menu(ctx, ui);
-            });
-            self.handle_shortcuts(ctx);
-            if self.show_hierarchy {
-                self.ui_hierarchy(ctx);
+            if !self.game_mode {
+                egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
+                    self.ui_menu(ctx, ui);
+                });
+                self.handle_shortcuts(ctx);
+                if self.show_hierarchy {
+                    self.ui_hierarchy(ctx);
+                }
+                if self.show_inspector {
+                    self.ui_inspector(ctx);
+                }
+                self.ui_world(ctx);
+                self.ui_bottom(ctx);
+                self.ui_menu_bar(ctx);
+                self.ui_toolbar(ctx);
+                self.ui_statusbar(ctx);
             }
-            if self.show_inspector {
-                self.ui_inspector(ctx);
-            }
-            self.ui_world(ctx);
-            self.ui_bottom(ctx);
-            self.ui_menu_bar(ctx);
-            self.ui_toolbar(ctx);
-            self.ui_statusbar(ctx);
             viewport = self.ui_viewport(ctx);
-            self.ui_ai_window(ctx);
-            self.ui_material_graph(ctx);
-            self.ui_uv_editor(ctx);
-            self.ui_timeline(ctx);
-            self.ui_statemachine(ctx);
-            self.ui_blueprint(ctx);
-            self.ui_modifiers(ctx);
-            self.ui_sculpt(ctx);
-            self.ui_shapekeys(ctx);
-            self.ui_paint(ctx);
-            self.ui_retopo(ctx);
-            self.ui_nla(ctx);
-            self.ui_profiler(ctx);
-            self.ui_particles(ctx);
-            self.ui_physics(ctx);
-            self.ui_palette(ctx);
+            if !self.game_mode {
+                self.ui_ai_window(ctx);
+                self.ui_material_graph(ctx);
+                self.ui_uv_editor(ctx);
+                self.ui_timeline(ctx);
+                self.ui_statemachine(ctx);
+                self.ui_blueprint(ctx);
+                self.ui_modifiers(ctx);
+                self.ui_sculpt(ctx);
+                self.ui_shapekeys(ctx);
+                self.ui_paint(ctx);
+                self.ui_retopo(ctx);
+                self.ui_nla(ctx);
+                self.ui_profiler(ctx);
+                self.ui_particles(ctx);
+                self.ui_physics(ctx);
+                self.ui_palette(ctx);
+            }
             self.toasts.draw(ctx);
         });
 
@@ -252,9 +261,22 @@ impl App {
             if self.frames >= limit {
                 let stats = renderer.stats;
                 let (p50, p99) = self.profiler.percentiles();
+                let game_info = self
+                    .game_session
+                    .as_ref()
+                    .map(|s| {
+                        format!(
+                            ", game {}/{} orbs, {:.2}s, {:?}",
+                            s.collected_count(),
+                            s.total_count(),
+                            s.final_time.unwrap_or(s.elapsed),
+                            s.phase
+                        )
+                    })
+                    .unwrap_or_default();
                 println!(
                     "smoke: {} frames, {} draws, {} triangles, {} entities, {} assets, \
-cpu {:.2}ms, frame p50 {:.2}ms p99 {:.2}ms",
+cpu {:.2}ms, frame p50 {:.2}ms p99 {:.2}ms{}",
                     self.frames,
                     stats.draw_calls,
                     stats.triangles,
@@ -262,7 +284,8 @@ cpu {:.2}ms, frame p50 {:.2}ms p99 {:.2}ms",
                     self.scene.assets.len(),
                     stats.cpu_ms,
                     p50,
-                    p99
+                    p99,
+                    game_info
                 );
                 std::process::exit(0);
             }

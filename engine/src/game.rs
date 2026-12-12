@@ -1,0 +1,853 @@
+//! Reusable first-person gameplay: movement, jumping, collectible sessions
+//! and a ready-made neon arena level.
+//!
+//! This is the fast path from an empty editor scene to a playable prototype:
+//! [`neon_arena`] builds a lit, collidable level out of primitives, and
+//! [`GameSession`] owns the player, timer and pickups with a fixed-step,
+//! framerate-independent update.
+
+use crate::math::Vec3;
+use crate::physics::{CharacterController, Collider};
+use crate::scene::{Entity, Primitive, Scene, World};
+
+/// Player AABB half-extents (0.7 m wide, 1.8 m tall).
+pub const PLAYER_HALF: Vec3 = Vec3::new(0.35, 0.9, 0.35);
+/// Gravity used by the arena session: snappier than the physical default.
+pub const GAME_GRAVITY: f32 = -19.0;
+const WALK_SPEED: f32 = 6.2;
+const SPRINT_SPEED: f32 = 10.5;
+const JUMP_SPEED: f32 = 7.4;
+const FIXED_STEP: f32 = 1.0 / 120.0;
+const EYE_OFFSET_Y: f32 = 0.72;
+
+/// One frame of player input, in camera-relative axes (-1..=1).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct PlayerInput {
+    /// -1 = backward, +1 = forward.
+    pub move_forward: f32,
+    /// -1 = left, +1 = right.
+    pub move_right: f32,
+    pub sprint: bool,
+    /// Edge-triggered: true only on the frame the jump key goes down.
+    pub jump_pressed: bool,
+}
+
+/// First-person character controller on top of the AABB
+/// [`CharacterController`]: smoothed acceleration, sprint, coyote time and
+/// jump buffering so platforming feels right at any frame rate.
+#[derive(Clone, Debug)]
+pub struct PlayerController {
+    pub body: CharacterController,
+    /// Editor-camera yaw convention (0 looks down -Z). Degrees.
+    pub yaw_deg: f32,
+    /// Positive looks up. Degrees, clamped to +/-89 by [`Self::add_look`].
+    pub pitch_deg: f32,
+    pub horizontal_velocity: Vec3,
+    coyote_timer: f32,
+    jump_buffer: f32,
+    step_acc: f32,
+    sprinting: bool,
+}
+
+impl PlayerController {
+    /// Spawn with feet at `feet`, facing `yaw_deg` (0 = -Z).
+    pub fn new(feet: Vec3, yaw_deg: f32) -> Self {
+        let mut p = Self {
+            body: CharacterController::new(feet + Vec3::new(0.0, PLAYER_HALF.y, 0.0), PLAYER_HALF),
+            yaw_deg,
+            pitch_deg: 0.0,
+            horizontal_velocity: Vec3::ZERO,
+            coyote_timer: 0.0,
+            jump_buffer: 0.0,
+            step_acc: 0.0,
+            sprinting: false,
+        };
+        p.body.step_height = 0.45;
+        p
+    }
+
+    pub fn reset(&mut self, feet: Vec3, yaw_deg: f32) {
+        *self = Self::new(feet, yaw_deg);
+    }
+
+    /// Full 3D look direction (unit).
+    pub fn forward(&self) -> Vec3 {
+        let yaw = self.yaw_deg.to_radians();
+        let pitch = self.pitch_deg.to_radians();
+        Vec3::new(
+            -yaw.sin() * pitch.cos(),
+            pitch.sin(),
+            -yaw.cos() * pitch.cos(),
+        )
+    }
+
+    /// Horizontal forward (movement basis).
+    pub fn forward_horizontal(&self) -> Vec3 {
+        let yaw = self.yaw_deg.to_radians();
+        Vec3::new(-yaw.sin(), 0.0, -yaw.cos())
+    }
+
+    pub fn right(&self) -> Vec3 {
+        let yaw = self.yaw_deg.to_radians();
+        Vec3::new(yaw.cos(), 0.0, -yaw.sin())
+    }
+
+    /// Mouse look in pixels. Right/down motion turns right/down.
+    pub fn add_look(&mut self, delta_x_px: f32, delta_y_px: f32) {
+        const SENSITIVITY: f32 = 0.18;
+        self.yaw_deg = (self.yaw_deg - delta_x_px * SENSITIVITY).rem_euclid(360.0);
+        self.pitch_deg = (self.pitch_deg - delta_y_px * SENSITIVITY).clamp(-89.0, 89.0);
+    }
+
+    /// Optional helper for callers that lower input on keydown instead of
+    /// passing `jump_pressed` through [`PlayerInput`].
+    pub fn queue_jump(&mut self) {
+        self.jump_buffer = 0.12;
+    }
+
+    pub fn feet_position(&self) -> Vec3 {
+        self.body.position - Vec3::new(0.0, PLAYER_HALF.y, 0.0)
+    }
+
+    pub fn eye_position(&self) -> Vec3 {
+        self.body.position + Vec3::new(0.0, EYE_OFFSET_Y, 0.0)
+    }
+
+    pub fn horizontal_speed(&self) -> f32 {
+        Vec3::new(self.horizontal_velocity.x, 0.0, self.horizontal_velocity.z).length()
+    }
+
+    pub fn is_sprinting(&self) -> bool {
+        self.sprinting
+    }
+
+    /// Advance with an internal 120 Hz accumulator; at most 8 substeps run
+    /// per call and any backlog is dropped (no spiral of death).
+    pub fn update(&mut self, dt: f32, input: PlayerInput, colliders: &[Collider], gravity: f32) {
+        if input.jump_pressed {
+            self.jump_buffer = 0.12;
+        }
+        self.sprinting = input.sprint;
+        self.step_acc += dt.clamp(0.0, 0.1);
+        let mut steps = 0;
+        while self.step_acc >= FIXED_STEP && steps < 8 {
+            self.step(FIXED_STEP, &input, colliders, gravity);
+            self.step_acc -= FIXED_STEP;
+            steps += 1;
+        }
+        if steps == 8 {
+            self.step_acc = 0.0;
+        }
+    }
+
+    fn step(&mut self, dt: f32, input: &PlayerInput, colliders: &[Collider], gravity: f32) {
+        // Jump: grounded or within coyote time, consuming the buffered press.
+        let can_jump = self.body.grounded || self.coyote_timer > 0.0;
+        if self.jump_buffer > 0.0 && can_jump {
+            self.body.velocity_y = JUMP_SPEED;
+            self.body.grounded = false;
+            self.coyote_timer = 0.0;
+            self.jump_buffer = 0.0;
+        } else {
+            self.jump_buffer = (self.jump_buffer - dt).max(0.0);
+        }
+        if self.body.grounded {
+            self.coyote_timer = 0.12;
+        } else {
+            self.coyote_timer = (self.coyote_timer - dt).max(0.0);
+        }
+
+        let forward_amt = input.move_forward.clamp(-1.0, 1.0);
+        let right_amt = input.move_right.clamp(-1.0, 1.0);
+        let wish = self.forward_horizontal() * forward_amt + self.right() * right_amt;
+        let wish_len = wish.length();
+        let speed = if input.sprint {
+            SPRINT_SPEED
+        } else {
+            WALK_SPEED
+        };
+        let desired = if wish_len > 1e-6 {
+            wish.normalize() * speed * wish_len.min(1.0)
+        } else {
+            Vec3::ZERO
+        };
+        let rate = if self.body.grounded { 14.0 } else { 3.0 };
+        let blend = 1.0 - (-rate * dt).exp();
+        self.horizontal_velocity += (desired - self.horizontal_velocity) * blend;
+
+        let delta = Vec3::new(
+            self.horizontal_velocity.x * dt,
+            0.0,
+            self.horizontal_velocity.z * dt,
+        );
+        self.body.update(dt, delta, colliders, gravity);
+        if self.body.grounded {
+            self.coyote_timer = 0.12;
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GamePhase {
+    Playing,
+    Paused,
+    Won,
+}
+
+#[derive(Clone, Debug)]
+pub struct Collectible {
+    pub entity: usize,
+    pub base_position: Vec3,
+    pub base_rotation: Vec3,
+    pub collected: bool,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct GameUpdate {
+    /// World positions of orbs collected this frame (for VFX).
+    pub collected_positions: Vec<Vec3>,
+    pub just_won: bool,
+}
+
+/// A playable level: the scene to render plus its collision/pickup data.
+pub struct GameLevel {
+    pub scene: Scene,
+    pub colliders: Vec<Collider>,
+    pub collectibles: Vec<Collectible>,
+    pub spawn_feet: Vec3,
+    pub spawn_yaw_deg: f32,
+}
+
+/// Owns one run of a [`GameLevel`]: player, orbs, timer and phase.
+#[derive(Clone, Debug)]
+pub struct GameSession {
+    pub player: PlayerController,
+    pub colliders: Vec<Collider>,
+    pub collectibles: Vec<Collectible>,
+    pub elapsed: f32,
+    pub final_time: Option<f32>,
+    pub phase: GamePhase,
+    spawn_feet: Vec3,
+    spawn_yaw_deg: f32,
+}
+
+impl GameSession {
+    pub fn from_level(level: GameLevel) -> Self {
+        Self {
+            player: PlayerController::new(level.spawn_feet, level.spawn_yaw_deg),
+            colliders: level.colliders,
+            collectibles: level.collectibles,
+            elapsed: 0.0,
+            final_time: None,
+            phase: GamePhase::Playing,
+            spawn_feet: level.spawn_feet,
+            spawn_yaw_deg: level.spawn_yaw_deg,
+        }
+    }
+
+    pub fn collected_count(&self) -> usize {
+        self.collectibles.iter().filter(|c| c.collected).count()
+    }
+
+    pub fn total_count(&self) -> usize {
+        self.collectibles.len()
+    }
+
+    pub fn reset(&mut self, scene: &mut Scene) {
+        self.player.reset(self.spawn_feet, self.spawn_yaw_deg);
+        self.elapsed = 0.0;
+        self.final_time = None;
+        self.phase = GamePhase::Playing;
+        for c in &mut self.collectibles {
+            c.collected = false;
+            if let Some(e) = scene.entities.get_mut(c.entity) {
+                e.visible = true;
+                e.transform.position = c.base_position;
+                e.transform.rotation = c.base_rotation;
+            }
+        }
+    }
+
+    pub fn toggle_pause(&mut self) {
+        self.phase = match self.phase {
+            GamePhase::Playing => GamePhase::Paused,
+            GamePhase::Paused => GamePhase::Playing,
+            GamePhase::Won => GamePhase::Won,
+        };
+    }
+
+    /// Fixed-step player movement, orb animation and pickup checks.
+    pub fn update(&mut self, dt: f32, input: PlayerInput, scene: &mut Scene) -> GameUpdate {
+        let mut events = GameUpdate::default();
+        if self.phase != GamePhase::Playing {
+            return events;
+        }
+        let dt = dt.clamp(0.0, 0.1);
+        self.player.update(dt, input, &self.colliders, GAME_GRAVITY);
+        self.elapsed += dt;
+
+        // Bob and spin the remaining orbs.
+        for (i, c) in self.collectibles.iter().enumerate() {
+            if c.collected {
+                continue;
+            }
+            if let Some(e) = scene.entities.get_mut(c.entity) {
+                e.transform.position = c.base_position
+                    + Vec3::new(0.0, (self.elapsed * 2.2 + i as f32 * 0.7).sin() * 0.12, 0.0);
+                e.transform.rotation.y = c.base_rotation.y + self.elapsed * 120.0;
+            }
+        }
+
+        let center = self.player.body.position;
+        for c in &mut self.collectibles {
+            if c.collected {
+                continue;
+            }
+            let Some(e) = scene.entities.get_mut(c.entity) else {
+                continue;
+            };
+            if center.distance(e.transform.position) < 1.2 {
+                c.collected = true;
+                e.visible = false;
+                events.collected_positions.push(c.base_position);
+            }
+        }
+
+        if self.collectibles.iter().all(|c| c.collected) && !self.collectibles.is_empty() {
+            self.phase = GamePhase::Won;
+            self.final_time = Some(self.elapsed);
+            events.just_won = true;
+        }
+        events
+    }
+}
+
+struct LevelBuilder {
+    scene: Scene,
+    colliders: Vec<Collider>,
+    collectibles: Vec<Collectible>,
+}
+
+impl LevelBuilder {
+    #[allow(clippy::too_many_arguments)]
+    fn entity(
+        &mut self,
+        name: &str,
+        primitive: Primitive,
+        position: Vec3,
+        scale: Vec3,
+        color: [f32; 3],
+        emission: [f32; 3],
+        roughness: f32,
+        solid: bool,
+    ) -> usize {
+        let mut e = Entity::new(name, primitive, position);
+        e.transform.scale = scale;
+        e.color = color;
+        e.emission = emission;
+        e.roughness = roughness;
+        let idx = self.scene.add(e);
+        if solid {
+            self.colliders.push(Collider {
+                center: position,
+                half: scale * 0.5,
+            });
+        }
+        idx
+    }
+
+    fn orb(&mut self, position: Vec3, emission: [f32; 3]) {
+        let idx = self.entity(
+            "Orb",
+            Primitive::Sphere,
+            position,
+            Vec3::splat(0.55),
+            emission.map(|v| (v * 0.3).min(1.0)),
+            emission,
+            0.25,
+            false,
+        );
+        self.collectibles.push(Collectible {
+            entity: idx,
+            base_position: position,
+            base_rotation: Vec3::ZERO,
+            collected: false,
+        });
+    }
+}
+
+/// The neon arena: a walled courtyard with stairs, platforms, glowing trim
+/// and 12 orbs. Built entirely from instanced primitives behind the HDR
+/// bloom pipeline, so it stays at a handful of draw calls.
+pub fn neon_arena() -> GameLevel {
+    let mut b = LevelBuilder {
+        scene: Scene {
+            name: "Neon Arena".to_string(),
+            entities: Vec::new(),
+            assets: Vec::new(),
+            world: World {
+                sun_yaw: 35.0,
+                sun_pitch: 38.0,
+                sun_intensity: 1.15,
+                sun_color: [1.0, 0.82, 0.65],
+                ambient_sky: [0.16, 0.22, 0.36],
+                ambient_ground: [0.05, 0.06, 0.10],
+                point_enabled: true,
+                point_color: [1.0, 0.8, 0.6],
+                point_power: 14.0,
+                fog_color: [0.35, 0.42, 0.58],
+                fog_density: 0.008,
+                ..World::default()
+            },
+            selected: None,
+            edit_meshes: Default::default(),
+            animations: Vec::new(),
+        },
+        colliders: Vec::new(),
+        collectibles: Vec::new(),
+    };
+
+    let slate = [0.13, 0.16, 0.24];
+    let dark = [0.08, 0.10, 0.15];
+    let cyan = [0.0, 2.2, 2.8];
+    let magenta = [2.8, 0.3, 2.2];
+    let amber = [3.0, 1.6, 0.3];
+
+    // Ground and plaza.
+    b.entity(
+        "Ground",
+        Primitive::Plane,
+        Vec3::ZERO,
+        Vec3::new(19.0, 1.0, 19.0),
+        dark,
+        [0.0; 3],
+        0.9,
+        false,
+    );
+    b.entity(
+        "Plaza",
+        Primitive::Cube,
+        Vec3::new(0.0, 0.1, 0.0),
+        Vec3::new(9.0, 0.2, 9.0),
+        [0.15, 0.18, 0.25],
+        [0.0; 3],
+        0.8,
+        true,
+    );
+
+    // Neon floor grid: cheap speed cues that stay under the bloom threshold.
+    for i in -4..=4 {
+        let t = i as f32 * 4.0;
+        b.entity(
+            "GridX",
+            Primitive::Cube,
+            Vec3::new(t, 0.03, 0.0),
+            Vec3::new(0.06, 0.05, 31.0),
+            [0.02, 0.12, 0.16],
+            [0.0, 0.22, 0.28],
+            0.5,
+            false,
+        );
+        b.entity(
+            "GridZ",
+            Primitive::Cube,
+            Vec3::new(0.0, 0.03, t),
+            Vec3::new(31.0, 0.05, 0.06),
+            [0.02, 0.12, 0.16],
+            [0.0, 0.22, 0.28],
+            0.5,
+            false,
+        );
+    }
+
+    // Spawn and finish pads.
+    b.entity(
+        "SpawnPad",
+        Primitive::Cube,
+        Vec3::new(0.0, 0.06, 12.0),
+        Vec3::new(3.0, 0.12, 3.0),
+        [0.05, 0.3, 0.35],
+        [0.0, 0.7, 0.9],
+        0.6,
+        true,
+    );
+    b.entity(
+        "FinishPad",
+        Primitive::Cube,
+        Vec3::new(0.0, 0.06, -13.0),
+        Vec3::new(5.0, 0.12, 3.0),
+        [0.35, 0.05, 0.30],
+        [0.9, 0.0, 0.7],
+        0.6,
+        true,
+    );
+
+    // Perimeter walls with emissive top trim and corner towers.
+    for (pos, scale) in [
+        (Vec3::new(0.0, 1.2, -16.0), Vec3::new(33.0, 2.4, 1.0)),
+        (Vec3::new(0.0, 1.2, 16.0), Vec3::new(33.0, 2.4, 1.0)),
+        (Vec3::new(-16.0, 1.2, 0.0), Vec3::new(1.0, 2.4, 33.0)),
+        (Vec3::new(16.0, 1.2, 0.0), Vec3::new(1.0, 2.4, 33.0)),
+    ] {
+        b.entity(
+            "Wall",
+            Primitive::Cube,
+            pos,
+            scale,
+            slate,
+            [0.0; 3],
+            0.85,
+            true,
+        );
+    }
+    for (pos, scale, glow) in [
+        (
+            Vec3::new(0.0, 2.5, -16.0),
+            Vec3::new(33.0, 0.18, 0.3),
+            magenta,
+        ),
+        (Vec3::new(0.0, 2.5, 16.0), Vec3::new(33.0, 0.18, 0.3), cyan),
+        (Vec3::new(-16.0, 2.5, 0.0), Vec3::new(0.3, 0.18, 33.0), cyan),
+        (
+            Vec3::new(16.0, 2.5, 0.0),
+            Vec3::new(0.3, 0.18, 33.0),
+            magenta,
+        ),
+    ] {
+        b.entity(
+            "WallTrim",
+            Primitive::Cube,
+            pos,
+            scale,
+            glow.map(|v| v * 0.3),
+            glow,
+            0.4,
+            false,
+        );
+    }
+    for sx in [-15.0, 15.0] {
+        for sz in [-15.0, 15.0] {
+            b.entity(
+                "Tower",
+                Primitive::Cube,
+                Vec3::new(sx, 2.0, sz),
+                Vec3::new(2.0, 4.0, 2.0),
+                slate,
+                [0.0; 3],
+                0.85,
+                true,
+            );
+            b.entity(
+                "TowerLight",
+                Primitive::Sphere,
+                Vec3::new(sx, 4.3, sz),
+                Vec3::splat(0.7),
+                [0.3, 0.3, 0.4],
+                amber,
+                0.3,
+                false,
+            );
+        }
+    }
+
+    // West staircase up to a viewpoint platform.
+    b.entity(
+        "Steps1",
+        Primitive::Cube,
+        Vec3::new(-11.0, 0.25, -1.0),
+        Vec3::new(4.0, 0.5, 2.5),
+        slate,
+        [0.0; 3],
+        0.8,
+        true,
+    );
+    b.entity(
+        "Steps2",
+        Primitive::Cube,
+        Vec3::new(-11.0, 0.5, -3.5),
+        Vec3::new(4.0, 1.0, 2.5),
+        slate,
+        [0.0; 3],
+        0.8,
+        true,
+    );
+    b.entity(
+        "Steps3",
+        Primitive::Cube,
+        Vec3::new(-11.0, 0.75, -6.0),
+        Vec3::new(4.0, 1.5, 2.5),
+        slate,
+        [0.0; 3],
+        0.8,
+        true,
+    );
+    b.entity(
+        "ViewPlatform",
+        Primitive::Cube,
+        Vec3::new(-11.0, 0.75, -9.5),
+        Vec3::new(5.0, 1.5, 4.0),
+        [0.20, 0.24, 0.34],
+        [0.0; 3],
+        0.8,
+        true,
+    );
+
+    // East floating platforms linked by a mid step.
+    b.entity(
+        "EastPlatform1",
+        Primitive::Cube,
+        Vec3::new(10.0, 0.6, -2.0),
+        Vec3::new(4.0, 1.2, 3.0),
+        slate,
+        [0.0; 3],
+        0.8,
+        true,
+    );
+    b.entity(
+        "EastStep",
+        Primitive::Cube,
+        Vec3::new(10.0, 0.8, -4.8),
+        Vec3::new(3.0, 1.6, 2.2),
+        slate,
+        [0.0; 3],
+        0.8,
+        true,
+    );
+    b.entity(
+        "EastPlatform2",
+        Primitive::Cube,
+        Vec3::new(10.0, 1.0, -7.5),
+        Vec3::new(3.5, 2.0, 3.0),
+        slate,
+        [0.0; 3],
+        0.8,
+        true,
+    );
+
+    // Central pillars (obstacles with glowing tips) and the finish ring.
+    for (x, z) in [(-3.0, -3.0), (3.0, -3.0), (-3.0, 3.0), (3.0, 3.0)] {
+        b.entity(
+            "Pillar",
+            Primitive::Cone,
+            Vec3::new(x, 1.5, z),
+            Vec3::new(1.4, 3.0, 1.4),
+            [0.22, 0.26, 0.36],
+            [0.0; 3],
+            0.7,
+            true,
+        );
+        b.entity(
+            "PillarTip",
+            Primitive::Sphere,
+            Vec3::new(x, 3.2, z),
+            Vec3::splat(0.45),
+            [0.3, 0.9, 1.0],
+            cyan,
+            0.3,
+            false,
+        );
+    }
+    let ring = b.entity(
+        "FinishRing",
+        Primitive::Torus,
+        Vec3::new(0.0, 2.4, -13.5),
+        Vec3::splat(2.4),
+        magenta.map(|v| v * 0.3),
+        magenta,
+        0.35,
+        false,
+    );
+    // Torus primitives lie in the XZ plane; stand the finish ring up to face spawn.
+    b.scene.entities[ring].transform.rotation.x = 90.0;
+    b.entity(
+        "FinishPillarL",
+        Primitive::Cube,
+        Vec3::new(-2.6, 1.4, -13.5),
+        Vec3::new(0.8, 2.8, 0.8),
+        slate,
+        [0.0; 3],
+        0.8,
+        true,
+    );
+    b.entity(
+        "FinishPillarR",
+        Primitive::Cube,
+        Vec3::new(2.6, 1.4, -13.5),
+        Vec3::new(0.8, 2.8, 0.8),
+        slate,
+        [0.0; 3],
+        0.8,
+        true,
+    );
+
+    // Twelve orbs: a route from spawn, up both staircases, to the finish.
+    for (pos, glow) in [
+        (Vec3::new(0.0, 1.4, 9.0), cyan),
+        (Vec3::new(-5.0, 1.3, 5.0), cyan),
+        (Vec3::new(5.0, 1.3, 5.0), cyan),
+        (Vec3::new(-11.0, 1.1, -1.0), amber),
+        (Vec3::new(-11.0, 1.6, -3.5), amber),
+        (Vec3::new(-11.0, 2.1, -6.0), amber),
+        (Vec3::new(-11.0, 2.1, -9.5), amber),
+        (Vec3::new(10.0, 1.8, -2.0), magenta),
+        (Vec3::new(10.0, 2.2, -4.8), magenta),
+        (Vec3::new(10.0, 2.6, -7.5), magenta),
+        (Vec3::new(0.0, 1.4, -6.0), cyan),
+        (Vec3::new(0.0, 2.0, -13.0), magenta),
+    ] {
+        b.orb(pos, glow);
+    }
+
+    GameLevel {
+        scene: b.scene,
+        colliders: b.colliders,
+        collectibles: b.collectibles,
+        spawn_feet: Vec3::new(0.0, 0.12, 12.0),
+        spawn_yaw_deg: 0.0,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn run_player(player: &mut PlayerController, input: PlayerInput, seconds: f32) {
+        let dt = 1.0 / 60.0;
+        let steps = (seconds / dt) as usize;
+        for _ in 0..steps {
+            player.update(dt, input, &[], GAME_GRAVITY);
+        }
+    }
+
+    #[test]
+    fn sprint_is_faster_than_walk_and_yaw_turns_right() {
+        let mut walk = PlayerController::new(Vec3::ZERO, 0.0);
+        run_player(
+            &mut walk,
+            PlayerInput {
+                move_forward: 1.0,
+                ..Default::default()
+            },
+            1.0,
+        );
+        let mut sprint = PlayerController::new(Vec3::ZERO, 0.0);
+        run_player(
+            &mut sprint,
+            PlayerInput {
+                move_forward: 1.0,
+                sprint: true,
+                ..Default::default()
+            },
+            1.0,
+        );
+        assert!(sprint.feet_position().z < walk.feet_position().z - 2.0);
+        assert!(sprint.horizontal_speed() > walk.horizontal_speed() + 2.0);
+
+        // Mouse right (positive dx) turns the -Z heading toward +X (right).
+        let mut p = PlayerController::new(Vec3::ZERO, 0.0);
+        p.add_look(500.0, 0.0);
+        assert!(
+            p.forward_horizontal().x > 0.9,
+            "forward = {:?}",
+            p.forward_horizontal()
+        );
+        p.add_look(0.0, -1000.0);
+        assert!(p.pitch_deg > 80.0);
+    }
+
+    #[test]
+    fn jump_leaves_ground_and_lands() {
+        let mut p = PlayerController::new(Vec3::ZERO, 0.0);
+        // Settle first so grounded/coyote are primed.
+        run_player(&mut p, PlayerInput::default(), 0.1);
+        assert!(p.body.grounded);
+        p.update(
+            1.0 / 60.0,
+            PlayerInput {
+                jump_pressed: true,
+                ..Default::default()
+            },
+            &[],
+            GAME_GRAVITY,
+        );
+        run_player(&mut p, PlayerInput::default(), 0.25);
+        assert!(
+            p.feet_position().y > 0.5,
+            "feet y = {}",
+            p.feet_position().y
+        );
+        run_player(&mut p, PlayerInput::default(), 1.5);
+        assert!(p.body.grounded);
+        assert!(p.feet_position().y.abs() < 0.05);
+    }
+
+    #[test]
+    fn wall_blocks_forward_movement() {
+        let mut p = PlayerController::new(Vec3::new(0.0, 0.0, 0.0), 0.0);
+        let wall = Collider {
+            center: Vec3::new(0.0, 1.0, -3.0),
+            half: Vec3::new(2.0, 2.0, 0.5),
+        };
+        let dt = 1.0 / 60.0;
+        for _ in 0..120 {
+            p.update(
+                dt,
+                PlayerInput {
+                    move_forward: 1.0,
+                    ..Default::default()
+                },
+                &[wall],
+                GAME_GRAVITY,
+            );
+        }
+        let feet = p.feet_position();
+        assert!(
+            feet.z > -2.6,
+            "player tunneled into the wall: z = {}",
+            feet.z
+        );
+        assert!(
+            feet.z < -1.0,
+            "player never approached the wall: z = {}",
+            feet.z
+        );
+    }
+
+    #[test]
+    fn arena_session_collects_wins_and_resets() {
+        let level = neon_arena();
+        let mut scene = level.scene.clone();
+        let mut session = GameSession::from_level(level);
+        assert_eq!(session.total_count(), 12);
+        assert!(!session.colliders.is_empty());
+        assert!(scene.entities.len() > 40);
+
+        // Teleport onto each orb: the session should collect and win.
+        let targets: Vec<Vec3> = session
+            .collectibles
+            .iter()
+            .map(|c| c.base_position)
+            .collect();
+        for target in targets {
+            session.player.body.position = target;
+            session.player.body.velocity_y = 0.0;
+            session.update(1.0 / 120.0, PlayerInput::default(), &mut scene);
+        }
+        assert_eq!(session.collected_count(), 12);
+        assert_eq!(session.phase, GamePhase::Won);
+        assert!(session.final_time.is_some());
+        for c in &session.collectibles {
+            assert!(!scene.entities[c.entity].visible);
+        }
+
+        session.reset(&mut scene);
+        assert_eq!(session.collected_count(), 0);
+        assert_eq!(session.phase, GamePhase::Playing);
+        assert_eq!(session.elapsed, 0.0);
+        for c in &session.collectibles {
+            let e = &scene.entities[c.entity];
+            assert!(e.visible);
+            assert_eq!(e.transform.position, c.base_position);
+        }
+    }
+}

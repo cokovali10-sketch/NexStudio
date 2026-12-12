@@ -4,7 +4,7 @@
 [![Latest release](https://img.shields.io/github/v/release/cokovali10-sketch/NexStudio)](https://github.com/cokovali10-sketch/NexStudio/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-2024-orange.svg)](Cargo.toml)
-[![Tests](https://img.shields.io/badge/tests-183-brightgreen.svg)](#features)
+[![Tests](https://img.shields.io/badge/tests-188-brightgreen.svg)](#features)
 
 A game development studio in Rust: a `wgpu` PBR engine, **NEX** scripting with
 hot reload, C++ hot paths with a pure-Rust fallback — and a built-in modeling
@@ -43,7 +43,7 @@ Vulkan/Metal/DX12 support is required. Prefer building from source? See
 - **Scriptable** — NEX lint/check/run with hot-reload diagnostics, Blueprint
   node graphs that generate NEX code, in-process DLL FFI, and an AI context
   panel that collects grounded diagnostics.
-- **CI-grade quality** — 183 unit tests, `clippy -D warnings` and `fmt` clean,
+- **CI-grade quality** — 188 unit tests, `clippy -D warnings` and `fmt` clean,
   headless smoke pipelines for every modeling feature, green on Windows and
   Ubuntu for every commit.
 
@@ -110,6 +110,11 @@ cargo run -p nex-editor -- --smoke 3   # headless render check, prints stats
   ratio, per-frame CPU encode time and draw/triangle/culled history; the
   viewport HUD turns amber/red when p99 blows the frame budget. `View > VSync`
   (or `--novsync`) toggles vertical sync for uncapped benchmarks.
+- Playable Neon Arena (`File > Play Neon Arena`, command palette, or
+  `--game`): first-person sprint/jump controller with coyote time, jump
+  buffering and collision against the scene, 12 glowing orbs to collect
+  against the clock, pause/restart and an FPS/score HUD. The editor scene is
+  stashed and restored on exit, so playtesting is one click from editing.
 
 ### Mesh modeling (Edit Mode)
 
@@ -192,6 +197,7 @@ with it:
 | `--boxselect` | Box-select all visible elements |
 | `--autosave` | Write + recover an autosave (round-trip) |
 | `--instances N` | Spawn N cubes (draw-call/frame-time benchmark) |
+| `--game` | Boot into the playable Neon Arena (first-person collectathon) |
 | `--novsync` | Disable VSync at startup (uncapped frame rate) |
 | `--nofxaa` | Skip the FXAA composite (plain blit) |
 | `--exposure X` | Override camera exposure (default 1.0) |

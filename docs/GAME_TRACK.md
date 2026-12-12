@@ -18,6 +18,9 @@ roadmap (M0–M7) so the two can progress independently.
   `--instances N` benchmark scene (`--smoke 120 --instances 1000 --novsync`).
 - Instanced draws (one draw call per mesh/LOD bucket) and distance LOD for
   primitives; frustum culling of entities.
+- Playable game loop: first-person controller (sprint/jump/coyote/buffer),
+  scene AABB collision, collectible session with timer/score, pause/restart,
+  and the Neon Arena vertical slice (`--game`, `File > Play Neon Arena`).
 
 ## Gaps for a 60/144 Hz game
 
@@ -47,8 +50,8 @@ roadmap (M0–M7) so the two can progress independently.
 Phase A (engine): frame-time HUD + benchmark scene → instancing → LOD +
 occlusion → clustered lights + cascades → post stack.
 Phase B (content): async loading + cook step → audio → gameplay systems.
-Phase C (game): vertical slice on the benchmark scene, then content
-production with the editor; keep the gates below.
+Phase C (game): the Neon Arena vertical slice ships — extend it with more
+levels, enemies, audio and a cooked standalone build; keep the gates below.
 
 ## Gates for game work
 

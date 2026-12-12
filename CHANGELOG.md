@@ -8,6 +8,13 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Playable Neon Arena game mode (`File > Play Neon Arena`, command palette,
+  `--game`): first-person controller with sprint FOV kick, jumping with
+  coyote time and input buffering, AABB collision against a generated neon
+  level (stairs, platforms, walls, glowing orbs), 12-orb collectathon with
+  timer/score, pickup particle bursts, pause/restart and a preserved editor
+  scene on exit. Engine-side `game` module (`PlayerController`,
+  `GameSession`, `neon_arena`) is reusable from code and unit-tested.
 - HDR post-processing chain: scene passes render to `Rgba16Float`, a
   soft-knee bright pass + separable gaussian bloom (quarter res) feeds an
   exposure/ACES tonemap, and an FXAA 3.11 pass composites the LDR result into

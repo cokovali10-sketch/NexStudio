@@ -14,6 +14,7 @@ mod blueprint_panel;
 mod commands;
 mod crashsafe;
 mod edit_mode;
+mod game_mode;
 mod gizmo;
 mod input;
 mod material_graph;
@@ -41,8 +42,9 @@ use egui_winit::State as EguiState;
 use nex_engine::math::Vec3;
 use nex_engine::{Camera, Renderer, Scene};
 use winit::application::ApplicationHandler;
-use winit::event::WindowEvent;
+use winit::event::{DeviceEvent, DeviceId, ElementState, WindowEvent};
 use winit::event_loop::{ActiveEventLoop, EventLoop};
+use winit::keyboard::{KeyCode, PhysicalKey};
 use winit::window::{Window, WindowId};
 
 const PROJECT_FILE: &str = "project.nexproj";
@@ -230,6 +232,13 @@ pub(crate) struct App {
     pub(crate) tex_wrap: bool,
     pub(crate) frames: u32,
     pub(crate) playing: bool,
+    /// First-person arena playtest (`--game` / menu / palette).
+    pub(crate) game_mode: bool,
+    pub(crate) game_session: Option<nex_engine::GameSession>,
+    /// Editor scene stashed while the arena is loaded.
+    pub(crate) pre_game_scene: Option<Scene>,
+    /// True only when the window holds a Locked cursor grab (relative motion).
+    pub(crate) game_pointer_locked: bool,
 }
 
 impl App {
@@ -340,8 +349,15 @@ impl App {
             tex_wrap: true,
             frames: 0,
             playing: false,
+            game_mode: false,
+            game_session: None,
+            pre_game_scene: None,
+            game_pointer_locked: false,
         };
         style::apply(&app.egui_ctx);
+        if std::env::args().any(|a| a == "--game" || a == "--arena") {
+            app.enter_game_mode();
+        }
         // Developer/smoke helper: boot straight into face edit mode so the
         // viewport overlay can be captured and inspected headlessly.
         if std::env::args().any(|a| a == "--edit") {
@@ -572,6 +588,9 @@ impl ApplicationHandler for App {
         if let Some(v) = arg_value("--bloom").and_then(|v| v.parse::<f32>().ok()) {
             renderer.bloom = v.clamp(0.0, 4.0);
         }
+        if self.game_mode {
+            renderer.set_grid(false);
+        }
         let surface_format = renderer.config.format;
         self.renderer = Some(renderer);
 
@@ -593,6 +612,10 @@ impl ApplicationHandler for App {
             false,
         );
         self.egui_renderer = Some(egui_renderer);
+
+        if self.game_mode {
+            self.set_game_cursor(true);
+        }
 
         self.egui_ctx.style_mut(|style| {
             style.visuals = egui::Visuals::dark();
@@ -644,6 +667,13 @@ impl ApplicationHandler for App {
                     r.resize(size.width, size.height);
                 }
             }
+            WindowEvent::KeyboardInput { event, .. }
+                if self.game_mode
+                    && event.physical_key == PhysicalKey::Code(KeyCode::Escape)
+                    && event.state == ElementState::Pressed =>
+            {
+                self.exit_game_mode();
+            }
             WindowEvent::RedrawRequested => {
                 self.render_frame();
                 if let Some(w) = &self.window {
@@ -651,6 +681,23 @@ impl ApplicationHandler for App {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn device_event(
+        &mut self,
+        _event_loop: &ActiveEventLoop,
+        _device_id: DeviceId,
+        event: DeviceEvent,
+    ) {
+        if !self.game_mode || !self.game_pointer_locked {
+            return;
+        }
+        if let DeviceEvent::MouseMotion { delta } = event
+            && let Some(session) = self.game_session.as_mut()
+            && session.phase == nex_engine::GamePhase::Playing
+        {
+            session.player.add_look(delta.0 as f32, delta.1 as f32);
         }
     }
 }

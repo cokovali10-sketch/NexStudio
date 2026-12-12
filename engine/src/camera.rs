@@ -52,6 +52,27 @@ impl Camera {
         mat_look_at(self.position(), self.target, Vec3::Y)
     }
 
+    /// Snap the orbit camera into a first-person eye at `eye`, looking along
+    /// `yaw_deg`/`pitch_deg` (the unit forward is
+    /// `(-sin yaw * cos pitch, sin pitch, -cos yaw * cos pitch)`). The orbit
+    /// target is placed one unit in front of the eye so `position()` returns
+    /// the eye and the existing view/projection code needs no changes: the
+    /// orbit camera sits opposite its target, so only the pitch flips sign.
+    pub fn set_first_person(&mut self, eye: Vec3, yaw_deg: f32, pitch_deg: f32) {
+        let yaw = yaw_deg.to_radians();
+        let pitch = pitch_deg.to_radians();
+        let forward = Vec3::new(
+            -yaw.sin() * pitch.cos(),
+            pitch.sin(),
+            -yaw.cos() * pitch.cos(),
+        );
+        self.target = eye + forward;
+        self.yaw = yaw_deg.rem_euclid(360.0);
+        self.pitch = -pitch_deg;
+        self.distance = 1.0;
+        self.ortho = false;
+    }
+
     /// Camera right vector in world space.
     pub fn right(&self) -> Vec3 {
         let yaw = self.yaw.to_radians();
@@ -166,6 +187,24 @@ mod tests {
         let p = cam.project(cam.target, 1.5).expect("target visible");
         assert!((p.x - 0.5).abs() < 1e-3);
         assert!((p.y - 0.5).abs() < 1e-3);
+    }
+
+    #[test]
+    fn first_person_places_eye_and_looks_forward() {
+        let mut cam = Camera::default();
+        let eye = Vec3::new(1.0, 2.0, 3.0);
+        cam.set_first_person(eye, 0.0, 0.0);
+        assert!(cam.position().distance(eye) < 1e-5);
+        // Yaw 0 looks down -Z, so a point 5 units ahead projects to center.
+        let p = cam
+            .project(eye + Vec3::new(0.0, 0.0, -5.0), 1.0)
+            .expect("point ahead is visible");
+        assert!((p.x - 0.5).abs() < 1e-3, "x = {}", p.x);
+        assert!((p.y - 0.5).abs() < 1e-3, "y = {}", p.y);
+        // Looking up by 90 degrees: pitch is clamped by callers, but the
+        // forward math must still put the target above the eye.
+        cam.set_first_person(eye, 90.0, 90.0);
+        assert!((cam.target.y - eye.y - 1.0).abs() < 1e-4);
     }
 
     #[test]

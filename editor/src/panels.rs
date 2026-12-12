@@ -46,6 +46,10 @@ impl App {
                     self.toggle_play();
                     ui.close_menu();
                 }
+                if ui.button("▶ Play Neon Arena").clicked() {
+                    self.enter_game_mode();
+                    ui.close_menu();
+                }
                 if ui.button("Import NEX scene").clicked() {
                     self.import_nex_scene();
                     ui.close_menu();
@@ -1992,6 +1996,23 @@ impl App {
                     height: rect.height() * ppp,
                 };
                 result = Some((viewport, rect));
+
+                // Game mode replaces every editor interaction with the FPS HUD.
+                if self.game_mode {
+                    if !self.game_pointer_locked
+                        && response.dragged_by(egui::PointerButton::Secondary)
+                    {
+                        let d = response.drag_delta();
+                        if let Some(session) = self.game_session.as_mut()
+                            && session.phase == nex_engine::GamePhase::Playing
+                        {
+                            session.player.add_look(d.x, d.y);
+                        }
+                    }
+                    let painter = ui.painter_at(rect);
+                    self.game_hud(&painter, rect);
+                    return;
+                }
 
                 // --- camera controls -------------------------------------------------
                 if response.dragged_by(egui::PointerButton::Middle) {

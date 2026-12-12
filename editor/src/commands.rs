@@ -435,6 +435,7 @@ fn on_update(dt: f64) {\n    // Called every frame by the runtime while the scri
             "panel_assets" => self.show_assets = !self.show_assets,
             "panel_console" => self.show_console = !self.show_console,
             "panel_profiler" => self.show_profiler = !self.show_profiler,
+            "toggle_game_mode" => self.toggle_game_mode(),
             "toggle_vsync" => {
                 if let Some(r) = self.renderer.as_mut() {
                     let on = !r.vsync();
