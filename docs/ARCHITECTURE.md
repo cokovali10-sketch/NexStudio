@@ -34,6 +34,7 @@ NexStudio/
     particles.rs   CPU particle emitter
     physics.rs     Rigid bodies, gravity, AABB collision
     renderer.rs    wgpu renderer: PBR, culling, wireframe, particles, skinning
+    post.rs        HDR post chain: bloom -> tonemap -> FXAA
     camera.rs      Orbit camera
 
   editor/        egui + winit editor binary
@@ -64,6 +65,9 @@ NexStudio/
     src/shaders/shadow.wgsl  Depth-only shadow pass
     src/shaders/sky.wgsl     Sky/atmosphere pass
     src/shaders/particle.wgsl Unlit particle quads
+    src/shaders/bloom.wgsl   HDR bright pass + separable gaussian blur
+    src/shaders/tonemap.wgsl Exposure + ACES into the LDR intermediate
+    src/shaders/fxaa.wgsl    FXAA 3.11 composite to the swapchain
 
   nex-scripting/ NEX toolchain bridge (lint, run, scene parse, FFI loader)
   native/        C++ hot paths (frustum culling, point transform)
@@ -74,6 +78,7 @@ NexStudio/
 
 1. `editor` polls input, updates camera, particles, physics, animation.
 2. `renderer.draw_scene` builds globals + per-object uniforms, frustum-culls,
+   renders linear HDR, then `post.rs` runs bloom, tonemap and FXAA into the
    draws opaque meshes, wireframe overlay, particles, and (optionally) skinned
    meshes.
 3. egui tessellates panels and overlays the viewport.

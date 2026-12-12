@@ -8,10 +8,12 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- Post-processing composite: the scene renders offscreen and an FXAA 3.11
-  pass writes it to the swapchain (`View > FXAA`, command palette,
-  `--nofxaa`), plus a camera exposure slider applied before ACES tonemapping.
-  Toggling FXAA off keeps the same path as a plain blit.
+- HDR post-processing chain: scene passes render to `Rgba16Float`, a
+  soft-knee bright pass + separable gaussian bloom (quarter res) feeds an
+  exposure/ACES tonemap, and an FXAA 3.11 pass composites the LDR result into
+  the swapchain. Editor sliders for Exposure and Bloom, `View > FXAA`,
+  command-palette toggles and `--exposure/--bloom/--nofxaa` smoke flags; a
+  `--emissive` demo makes the cube/sphere glow for verification.
 - Frame-budget profiling: profiler window reports p50/p99 frame times and the
   share of frames missing the 60 Hz budget, the viewport HUD turns amber/red
   when p99 exceeds it, and `--smoke` prints p50/p99 after a warmup (plus

@@ -203,20 +203,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let fog_factor = 1.0 - exp(-dist * globals.fog.w);
     color = mix(color, globals.fog.rgb, clamp(fog_factor, 0.0, 0.85));
 
-    // Exposure is a radiance multiplier applied before the tonemapper.
-    color *= max(globals.post.x, 0.001);
 
-    // ACES filmic tone mapping.
-    let aces_a = 2.51; let aces_b = 0.03; let aces_c = 2.43; let aces_d = 0.59; let aces_e = 0.14;
-    color = clamp((color * (aces_a * color + aces_b)) / (color * (aces_c * color + aces_d) + aces_e), vec3<f32>(0.0), vec3<f32>(1.0));
-
-    // Gamma correction only for linear (non-sRGB) targets. When the swapchain
-    // is an sRGB format the hardware already encodes, so encoding twice would
-    // wash the image out.
-    if (globals.camera_pos.w > 0.5) {
-        color = pow(color, vec3<f32>(1.0 / 2.2));
-    }
-
+    // Tonemapping (exposure + ACES) happens in the post chain.
     // Debug views: 1=albedo, 2=normal, 3=roughness, 4=metallic, 5=emission.
     let dbg = globals.point_pos.w;
     if (dbg > 0.5) {

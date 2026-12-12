@@ -25,5 +25,7 @@ fn vs_main(in: VsIn) -> VsOut {
 
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    return vec4<f32>(in.color, 1.0);
+    // Authored display-referred; see sky.wgsl. Grid/wire colours are
+    // pre-scaled so ACES tonemapping does not wash them out.
+    return vec4<f32>(in.color * 0.6, 1.0);
 }

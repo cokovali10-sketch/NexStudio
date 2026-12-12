@@ -14,6 +14,7 @@ pub mod modifiers;
 pub mod nla;
 pub mod particles;
 pub mod physics;
+pub mod post;
 pub mod procedural;
 pub mod renderer;
 pub mod retopo;

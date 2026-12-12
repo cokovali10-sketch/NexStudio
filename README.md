@@ -103,8 +103,9 @@ cargo run -p nex-editor -- --smoke 3   # headless render check, prints stats
 - Frame-accurate undo/redo (`Ctrl+Z`/`Ctrl+Y`); crash-safe `project.nexproj`
   JSON saves with atomic write + backup, periodic autosave of dirty projects
   and `File > Recover Autosave` after a crash.
-- Rendering: offscreen scene target composited with FXAA 3.11 (`View > FXAA`
-  or `--nofxaa`), adjustable camera exposure, ACES tonemapping and fog.
+- Rendering: linear HDR scene target, quarter-res soft-knee bloom, exposure +
+  ACES tonemapping and FXAA 3.11 composite (`View > FXAA` or `--nofxaa`);
+  Exposure/Bloom sliders live in the World panel.
 - Profiler window: FPS graph plus p50/p99 frame times, 60 Hz budget-miss
   ratio, per-frame CPU encode time and draw/triangle/culled history; the
   viewport HUD turns amber/red when p99 blows the frame budget. `View > VSync`
@@ -193,6 +194,9 @@ with it:
 | `--instances N` | Spawn N cubes (draw-call/frame-time benchmark) |
 | `--novsync` | Disable VSync at startup (uncapped frame rate) |
 | `--nofxaa` | Skip the FXAA composite (plain blit) |
+| `--exposure X` | Override camera exposure (default 1.0) |
+| `--bloom X` | Override bloom intensity (default 0.35) |
+| `--emissive` | Make the demo cube/sphere emissive (bloom test) |
 
 Benchmark a scene: `cargo run -p nex-editor -- --smoke 120 --instances 5000`
 prints the p50/p99 frame times and draw calls for that load.

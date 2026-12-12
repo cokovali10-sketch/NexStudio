@@ -566,6 +566,12 @@ impl ApplicationHandler for App {
         if std::env::args().any(|a| a == "--nofxaa") {
             renderer.fxaa = false;
         }
+        if let Some(v) = arg_value("--exposure").and_then(|v| v.parse::<f32>().ok()) {
+            renderer.exposure = v.clamp(0.1, 8.0);
+        }
+        if let Some(v) = arg_value("--bloom").and_then(|v| v.parse::<f32>().ok()) {
+            renderer.bloom = v.clamp(0.0, 4.0);
+        }
         let surface_format = renderer.config.format;
         self.renderer = Some(renderer);
 
@@ -605,6 +611,22 @@ impl ApplicationHandler for App {
                 );
                 e.name = format!("Cube{i}");
                 self.scene.entities.push(e);
+            }
+        }
+        // Bloom demo: make the cube/sphere emissive so HDR glow is visible.
+        if std::env::args().any(|a| a == "--emissive") {
+            for e in &mut self.scene.entities {
+                match e.mesh {
+                    nex_engine::MeshSource::Primitive(nex_engine::scene::Primitive::Cube) => {
+                        e.color = [0.9, 0.25, 0.1];
+                        e.emission = [6.0, 0.8, 0.2];
+                    }
+                    nex_engine::MeshSource::Primitive(nex_engine::scene::Primitive::Sphere) => {
+                        e.color = [0.2, 0.5, 1.0];
+                        e.emission = [0.2, 1.5, 6.0];
+                    }
+                    _ => {}
+                }
             }
         }
         self.last_frame = Instant::now();

@@ -25,6 +25,8 @@ struct VsOut { @builtin(position) clip: vec4<f32>, @location(0) uv: vec2<f32> };
     let t = clamp(in.uv.y, 0.0, 1.0);
     let horizon = g.ambient_ground.rgb;
     let zenith = g.ambient_sky.rgb;
-    let col = mix(horizon, zenith, pow(t, 0.7)) * max(g.post.x, 0.001);
+    // Sky colours are authored display-referred; pre-scale so the HDR
+    // tonemap keeps the same apparent contrast as the old LDR target.
+    let col = mix(horizon, zenith, pow(t, 0.7)) * 0.75;
     return vec4<f32>(col, 1.0);
 }

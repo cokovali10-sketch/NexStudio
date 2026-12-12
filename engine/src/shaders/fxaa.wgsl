@@ -1,14 +1,16 @@
-// FXAA 3.11 (console variant) composited over the scene's offscreen target.
+// FXAA 3.11 (console variant) composited over the tonemapped LDR image.
 // Runs on the final encoded image, so it softens geometry/texture edges
 // without touching the lighting maths.
 
 struct Post {
-    // xy = 1 / target size, zw = reserved
-    texel: vec4<f32>,
+    // x = enabled (0 disables edge smoothing), yzw reserved.
+    params: vec4<f32>,
 };
 @group(0) @binding(0) var scene_tex: texture_2d<f32>;
 @group(0) @binding(1) var scene_samp: sampler;
 @group(0) @binding(2) var<uniform> post: Post;
+@group(0) @binding(3) var unused_tex: texture_2d<f32>;
+@group(0) @binding(4) var unused_samp: sampler;
 
 @vertex
 fn vs_main(@builtin(vertex_index) vi: u32) -> @builtin(position) vec4<f32> {
@@ -27,12 +29,13 @@ fn luma(c: vec3<f32>) -> f32 {
 
 @fragment
 fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
-    let uv = frag.xy * post.texel.xy;
-    let off = post.texel.xy;
+    let dims = vec2<f32>(textureDimensions(scene_tex));
+    let uv = frag.xy / dims;
+    let off = 1.0 / dims;
 
     let rgb_m = textureSample(scene_tex, scene_samp, uv).rgb;
-    // texel.z = 0 disables edge smoothing (plain blit).
-    if (post.texel.z < 0.5) {
+    // params.x = 0 disables edge smoothing (plain blit).
+    if (post.params.x < 0.5) {
         return vec4<f32>(rgb_m, 1.0);
     }
     let luma_m = luma(rgb_m);
@@ -50,7 +53,6 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     let luma_min = min(luma_m, min(min(luma_nw, luma_ne), min(luma_sw, luma_se)));
     let luma_max = max(luma_m, max(max(luma_nw, luma_ne), max(luma_sw, luma_se)));
     let luma_range = luma_max - luma_min;
-    // Flat area: skip the extra taps.
     if (luma_range < max(0.0312, luma_max * 0.125)) {
         return vec4<f32>(rgb_m, 1.0);
     }
@@ -77,7 +79,6 @@ fn fs_main(@builtin(position) frag: vec4<f32>) -> @location(0) vec4<f32> {
     );
 
     let luma_b = luma(rgb_b);
-    // If the wide tap overshoots the local range, fall back to the narrow one.
     let rgb = select(rgb_b, rgb_a, luma_b < luma_min || luma_b > luma_max);
     return vec4<f32>(rgb, 1.0);
 }

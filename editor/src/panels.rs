@@ -901,6 +901,14 @@ impl App {
                 {
                     r.exposure = exposure;
                 }
+                let mut bloom = self.renderer.as_ref().map(|r| r.bloom).unwrap_or(0.35);
+                if ui
+                    .add(egui::Slider::new(&mut bloom, 0.0..=2.0).text("Bloom"))
+                    .changed()
+                    && let Some(r) = self.renderer.as_mut()
+                {
+                    r.bloom = bloom;
+                }
 
                 ui.separator();
                 if ui.button("Reset lighting").clicked() {
