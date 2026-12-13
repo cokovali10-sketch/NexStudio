@@ -8,6 +8,12 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Engine HUD text: procedural 5×7 bitmap font atlas (`hud` module) with
+  `HudLine` layout and an instanced screen-space pipeline in
+  `Renderer::draw_hud` (swapchain-alpha pass after the post composite).
+  `nex-player` now draws its title/progress/hints and centered
+  PAUSED/LEVEL COMPLETE banners with it instead of only the window title —
+  the same widget game code on the engine can reuse without egui.
 - Asset cook step + `nex-build` CLI (new `build` crate): engine
   `cook::cook_project` bakes referenced glTF assets into `.nexmesh`
   binaries (magic header + LOD levels, bytemuck vertices/indices), rewrites

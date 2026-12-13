@@ -519,6 +519,73 @@ impl PlayerApp {
             &self.particles,
         );
 
+        // Engine HUD text (no editor UI in the standalone player).
+        {
+            let s = &self.session;
+            let elapsed = s.final_time.unwrap_or(s.elapsed);
+            let mut progress = format!(
+                "PICKUPS {}/{} · TIME {:.1}S · SCORE {}",
+                s.collected_count(),
+                s.total_count(),
+                elapsed,
+                s.collected_count() * 100
+            );
+            if s.deaths > 0 {
+                progress.push_str(&format!(" · DEATHS {}", s.deaths));
+            }
+            let b = &self.scene.world.key_bindings;
+            let lbl = |f: &str| nex_engine::binding_label(b.get(f).unwrap_or("?"));
+            let hint = format!(
+                "MOVE {} · SPRINT {} · JUMP {} · PAUSE {} · RESTART {} · SAVE {} · LOAD {} · PAD OK",
+                lbl("forward"),
+                lbl("sprint"),
+                lbl("jump"),
+                lbl("pause"),
+                lbl("restart"),
+                lbl("save"),
+                lbl("load")
+            );
+            let mut hud = vec![
+                nex_engine::HudLine::new(self.title.to_uppercase(), 12.0, 10.0, 2.0)
+                    .with_color([1.0, 1.0, 1.0, 0.95]),
+                nex_engine::HudLine::new(progress, 12.0, 34.0, 1.75)
+                    .with_color([0.85, 0.92, 1.0, 0.95]),
+                nex_engine::HudLine::new(hint, 12.0, rect.height - 28.0, 1.5)
+                    .with_color([0.7, 0.78, 0.88, 0.8]),
+            ];
+            let center = |text: &str, scale: f32, y: f32, color: [f32; 4]| {
+                let w = nex_engine::hud::text_width(text, scale);
+                nex_engine::HudLine::new(text.to_string(), (rect.width - w) * 0.5, y, scale)
+                    .with_color(color)
+            };
+            match s.phase {
+                nex_engine::GamePhase::Paused => {
+                    hud.push(center(
+                        "PAUSED",
+                        4.0,
+                        rect.height * 0.5 - 16.0,
+                        [1.0, 1.0, 1.0, 0.95],
+                    ));
+                }
+                nex_engine::GamePhase::Won => {
+                    hud.push(center(
+                        "LEVEL COMPLETE",
+                        4.0,
+                        rect.height * 0.5 - 32.0,
+                        [0.55, 1.0, 0.85, 0.95],
+                    ));
+                    hud.push(center(
+                        &format!("TIME {elapsed:.2}S · SCORE {}", s.collected_count() * 100),
+                        2.0,
+                        rect.height * 0.5 + 8.0,
+                        [1.0, 1.0, 1.0, 0.9],
+                    ));
+                }
+                nex_engine::GamePhase::Playing => {}
+            }
+            renderer.draw_hud(&mut encoder, &view, &hud);
+        }
+
         renderer.queue.submit(std::iter::once(encoder.finish()));
         renderer.poll_gpu_times();
 

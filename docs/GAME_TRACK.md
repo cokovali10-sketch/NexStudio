@@ -45,6 +45,8 @@ roadmap (M0–M7) so the two can progress independently.
 - Enemies: chasers with aggro range/stop distance (patrol via movers plus
   chase), contact death through the hazard path, home reset — in both
   runtimes.
+- Engine HUD text: procedural bitmap-font `draw_hud` for games/player
+  (titles, counters, hints, banners) without egui in the runtime.
 
 ## Gaps for a 60/144 Hz game
 

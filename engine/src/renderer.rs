@@ -135,6 +135,13 @@ pub struct Renderer {
     particle_pipeline: wgpu::RenderPipeline,
     particle_buffer: wgpu::Buffer,
     particle_capacity: u32,
+    hud_pipeline: wgpu::RenderPipeline,
+    hud_bind_group: wgpu::BindGroup,
+    hud_uniform_buffer: wgpu::Buffer,
+    hud_instance_buffer: wgpu::Buffer,
+    hud_quad_buffer: wgpu::Buffer,
+    hud_index_buffer: wgpu::Buffer,
+    hud_capacity: u32,
     skin_pipeline: wgpu::RenderPipeline,
     bone_buffer: wgpu::Buffer,
     skin_bind_group: wgpu::BindGroup,
@@ -718,6 +725,202 @@ impl Renderer {
             mapped_at_creation: false,
         });
 
+        // --- HUD text pipeline (screen-space glyph quads into swapchain) ----
+        let hud_capacity = 8192u32;
+        let hud_atlas = crate::hud::generate_atlas();
+        let hud_texture = device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("hud atlas"),
+            size: wgpu::Extent3d {
+                width: crate::hud::ATLAS_COLS * 8,
+                height: crate::hud::ATLAS_ROWS * 8,
+                depth_or_array_layers: 1,
+            },
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::Rgba8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        queue.write_texture(
+            wgpu::ImageCopyTexture {
+                texture: &hud_texture,
+                mip_level: 0,
+                origin: wgpu::Origin3d::ZERO,
+                aspect: wgpu::TextureAspect::All,
+            },
+            &hud_atlas,
+            wgpu::ImageDataLayout {
+                offset: 0,
+                bytes_per_row: Some(crate::hud::ATLAS_COLS * 8 * 4),
+                rows_per_image: Some(crate::hud::ATLAS_ROWS * 8),
+            },
+            wgpu::Extent3d {
+                width: crate::hud::ATLAS_COLS * 8,
+                height: crate::hud::ATLAS_ROWS * 8,
+                depth_or_array_layers: 1,
+            },
+        );
+        let hud_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("hud sampler"),
+            mag_filter: wgpu::FilterMode::Nearest,
+            min_filter: wgpu::FilterMode::Nearest,
+            ..Default::default()
+        });
+        let hud_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            label: Some("hud layout"),
+            entries: &[
+                wgpu::BindGroupLayoutEntry {
+                    binding: 0,
+                    visibility: wgpu::ShaderStages::VERTEX,
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 1,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 2,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
+                    count: None,
+                },
+            ],
+        });
+        let hud_uniform_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("hud uniforms"),
+            size: 8,
+            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        let hud_bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("hud bind group"),
+            layout: &hud_layout,
+            entries: &[
+                wgpu::BindGroupEntry {
+                    binding: 0,
+                    resource: hud_uniform_buffer.as_entire_binding(),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 1,
+                    resource: wgpu::BindingResource::TextureView(
+                        &hud_texture.create_view(&wgpu::TextureViewDescriptor::default()),
+                    ),
+                },
+                wgpu::BindGroupEntry {
+                    binding: 2,
+                    resource: wgpu::BindingResource::Sampler(&hud_sampler),
+                },
+            ],
+        });
+        let hud_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: Some("hud shader"),
+            source: wgpu::ShaderSource::Wgsl(crate::hud::HUD_SHADER.into()),
+        });
+        let hud_pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("hud pipeline layout"),
+            bind_group_layouts: &[&hud_layout],
+            push_constant_ranges: &[],
+        });
+        let hud_instance_stride = std::mem::size_of::<crate::hud::HudInstance>() as u64;
+        let hud_pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            label: Some("hud pipeline"),
+            layout: Some(&hud_pipeline_layout),
+            vertex: wgpu::VertexState {
+                module: &hud_shader,
+                entry_point: "vs_main",
+                buffers: &[
+                    wgpu::VertexBufferLayout {
+                        array_stride: 16,
+                        step_mode: wgpu::VertexStepMode::Vertex,
+                        attributes: &wgpu::vertex_attr_array![0 => Float32x2, 1 => Float32x2],
+                    },
+                    wgpu::VertexBufferLayout {
+                        array_stride: hud_instance_stride,
+                        step_mode: wgpu::VertexStepMode::Instance,
+                        attributes: &[
+                            wgpu::VertexAttribute {
+                                format: wgpu::VertexFormat::Float32x2,
+                                offset: 0,
+                                shader_location: 2,
+                            },
+                            wgpu::VertexAttribute {
+                                format: wgpu::VertexFormat::Float32x2,
+                                offset: 8,
+                                shader_location: 3,
+                            },
+                            wgpu::VertexAttribute {
+                                format: wgpu::VertexFormat::Float32x2,
+                                offset: 16,
+                                shader_location: 4,
+                            },
+                            wgpu::VertexAttribute {
+                                format: wgpu::VertexFormat::Float32x2,
+                                offset: 24,
+                                shader_location: 5,
+                            },
+                            wgpu::VertexAttribute {
+                                format: wgpu::VertexFormat::Float32x4,
+                                offset: 32,
+                                shader_location: 6,
+                            },
+                        ],
+                    },
+                ],
+                compilation_options: Default::default(),
+            },
+            fragment: Some(wgpu::FragmentState {
+                module: &hud_shader,
+                entry_point: "fs_main",
+                targets: &[Some(wgpu::ColorTargetState {
+                    format,
+                    blend: Some(wgpu::BlendState::ALPHA_BLENDING),
+                    write_mask: wgpu::ColorWrites::ALL,
+                })],
+                compilation_options: Default::default(),
+            }),
+            primitive: wgpu::PrimitiveState {
+                topology: wgpu::PrimitiveTopology::TriangleList,
+                ..Default::default()
+            },
+            depth_stencil: None,
+            multisample: wgpu::MultisampleState::default(),
+            multiview: None,
+            cache: None,
+        });
+        let hud_quad_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("hud quad"),
+            contents: bytemuck::cast_slice(&[
+                0.0f32, 0.0, 0.0, 0.0, //
+                1.0, 0.0, 1.0, 0.0, //
+                1.0, 1.0, 1.0, 1.0, //
+                0.0, 1.0, 0.0, 1.0,
+            ]),
+            usage: wgpu::BufferUsages::VERTEX,
+        });
+        let hud_index_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: Some("hud indices"),
+            contents: bytemuck::cast_slice(&[0u32, 1, 2, 0, 2, 3]),
+            usage: wgpu::BufferUsages::INDEX,
+        });
+        let hud_instance_buffer = device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("hud instances"),
+            size: hud_capacity as u64 * hud_instance_stride,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+
         // --- GPU skinning pipeline -------------------------------------------
         let skin_shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("skin shader"),
@@ -1253,6 +1456,13 @@ impl Renderer {
             particle_pipeline,
             particle_buffer,
             particle_capacity,
+            hud_pipeline,
+            hud_bind_group,
+            hud_uniform_buffer,
+            hud_instance_buffer,
+            hud_quad_buffer,
+            hud_index_buffer,
+            hud_capacity,
             skin_pipeline,
             bone_buffer,
             skin_bind_group,
@@ -2005,6 +2215,50 @@ impl Renderer {
         self.scratch_visible = visible;
 
         self.stats.cpu_ms = cpu_start.elapsed().as_secs_f32() * 1000.0;
+    }
+
+    /// Draw HUD text lines (pixel coords, top-left origin) into a swapchain
+    /// target. Call after `draw_scene` within the same encoder, before
+    /// submit/present; lines beyond the instance capacity are truncated.
+    pub fn draw_hud(
+        &self,
+        encoder: &mut wgpu::CommandEncoder,
+        target: &wgpu::TextureView,
+        lines: &[crate::hud::HudLine],
+    ) {
+        let mut instances = crate::hud::layout_instances(lines);
+        instances.truncate(self.hud_capacity as usize);
+        if instances.is_empty() {
+            return;
+        }
+        let viewport: [f32; 2] = [self.config.width as f32, self.config.height as f32];
+        self.queue
+            .write_buffer(&self.hud_uniform_buffer, 0, bytemuck::cast_slice(&viewport));
+        self.queue.write_buffer(
+            &self.hud_instance_buffer,
+            0,
+            bytemuck::cast_slice(&instances),
+        );
+        let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("hud pass"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: target,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Load,
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            occlusion_query_set: None,
+            timestamp_writes: None,
+        });
+        pass.set_pipeline(&self.hud_pipeline);
+        pass.set_bind_group(0, &self.hud_bind_group, &[]);
+        pass.set_vertex_buffer(0, self.hud_quad_buffer.slice(..));
+        pass.set_vertex_buffer(1, self.hud_instance_buffer.slice(..));
+        pass.set_index_buffer(self.hud_index_buffer.slice(..), wgpu::IndexFormat::Uint32);
+        pass.draw_indexed(0..6, 0, 0..instances.len() as u32);
     }
 
     /// Copy the given texture to a readback buffer (RGBA8). Call before present.

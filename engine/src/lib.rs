@@ -10,6 +10,7 @@ pub mod editable;
 pub mod game;
 pub mod gltf_export;
 pub mod gltf_import;
+pub mod hud;
 pub mod input;
 pub mod lod;
 pub mod math;
@@ -41,6 +42,7 @@ pub use game::{
     PlayerInput, SAVE_VERSION, SaveData, ScriptSection, TriggerVolume, neon_arena, parse_script,
     read_save, script_errors, write_save,
 };
+pub use hud::HudLine;
 pub use input::{
     BINDING_FIELDS, Gamepad, KeyBindings, PadFrame, binding_label, keycode_from_name, pad_frame,
 };
