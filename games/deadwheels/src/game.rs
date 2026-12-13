@@ -78,7 +78,7 @@ impl Game {
         } = wd;
         let zombies = zombie_bodies
             .iter()
-            .map(|&(b, h, al, ar)| Zombie::new(b, h, al, ar))
+            .map(|&(b, m, h, al, ar)| Zombie::new(b, m, h, al, ar))
             .collect();
         let pickups = pickup_spawns
             .iter()
@@ -330,13 +330,13 @@ impl Game {
             brute,
             &mut self.rng,
         );
-        let (body_idx, head_idx) = (zombie.body, zombie.head);
+        let (mesh_idx, head_idx) = (zombie.mesh, zombie.head);
         let (body_color, head_color, head_emission) = if brute {
             ([0.42, 0.2, 0.18], [0.5, 0.3, 0.24], [0.9, 0.1, 0.05])
         } else {
             ([0.32, 0.42, 0.26], [0.45, 0.52, 0.34], [0.0; 3])
         };
-        if let Some(e) = self.scene.entities.get_mut(body_idx) {
+        if let Some(e) = self.scene.entities.get_mut(mesh_idx) {
             e.color = body_color;
         }
         if let Some(e) = self.scene.entities.get_mut(head_idx) {
@@ -345,7 +345,7 @@ impl Game {
             let s = if brute { 0.55 } else { 0.38 };
             e.transform.scale = Vec3::new(s, s, s);
         }
-        if let Some(e) = self.scene.entities.get_mut(body_idx) {
+        if let Some(e) = self.scene.entities.get_mut(mesh_idx) {
             e.transform.scale = if brute {
                 Vec3::new(1.05, 1.7, 0.62)
             } else {
@@ -568,6 +568,9 @@ impl Game {
                 e.transform.rotation = Vec3::new(fall_deg, z.yaw_deg, 0.0);
             }
             if let Some(e) = self.scene.entities.get_mut(z.head) {
+                e.visible = visible;
+            }
+            if let Some(e) = self.scene.entities.get_mut(z.mesh) {
                 e.visible = visible;
             }
             for (arm, phase) in [(z.arm_l, 0.0f32), (z.arm_r, std::f32::consts::PI)] {

@@ -63,7 +63,7 @@ pub struct WorldData {
     pub scene: Scene,
     pub colliders: Vec<Aabb>,
     pub car: CarEntities,
-    pub zombie_bodies: Vec<(usize, usize, usize, usize)>, // (body, head, arm_l, arm_r)
+    pub zombie_bodies: Vec<(usize, usize, usize, usize, usize)>, // (root, mesh, head, arm_l, arm_r)
     pub garage_signs: Vec<usize>,
     pub pickup_entities: Vec<usize>,
     pub pickup_spawns: Vec<(PickupKind, Vec3)>,
@@ -105,14 +105,14 @@ pub fn build_world(seed: u64) -> WorldData {
             sun_yaw: 35.0,
             sun_pitch: 20.0,
             sun_intensity: 1.05,
-            sun_color: [1.0, 0.62, 0.4],
-            ambient_sky: [0.22, 0.16, 0.2],
-            ambient_ground: [0.06, 0.05, 0.05],
+            sun_color: [1.35, 0.72, 0.28],
+            ambient_sky: [0.14, 0.10, 0.16],
+            ambient_ground: [0.08, 0.03, 0.03],
             point_enabled: true,
-            point_color: [1.0, 0.55, 0.3],
+            point_color: [1.15, 0.35, 0.35],
             point_power: 10.0,
-            fog_color: [0.3, 0.2, 0.18],
-            fog_density: 0.011,
+            fog_color: [0.20, 0.14, 0.16],
+            fog_density: 0.006,
             ..World::default()
         },
         selected: None,
@@ -129,13 +129,13 @@ pub fn build_world(seed: u64) -> WorldData {
         Primitive::Plane,
         Vec3::ZERO,
         Vec3::new(120.0, 1.0, 120.0),
-        [0.16, 0.15, 0.13],
+        [0.23, 0.19, 0.15],
         [0.0; 3],
         0.0,
         0.95,
         false,
     );
-    let asphalt = [0.07, 0.07, 0.08];
+    let asphalt = [0.05, 0.05, 0.06];
     for t in [-80.0, -40.0, 0.0, 40.0, 80.0] {
         ent(
             &mut scene,
@@ -163,11 +163,42 @@ pub fn build_world(seed: u64) -> WorldData {
         );
     }
 
+    // Lane dashes down the middle of every road.
+    for t in [-80.0f32, -40.0, 0.0, 40.0, 80.0] {
+        for i in -12..=12 {
+            let m = i as f32 * 9.0;
+            ent(
+                &mut scene,
+                "DashX",
+                Primitive::Cube,
+                Vec3::new(m, 0.075, t),
+                Vec3::new(2.4, 0.03, 0.28),
+                [0.55, 0.52, 0.45],
+                [0.0; 3],
+                0.0,
+                0.9,
+                false,
+            );
+            ent(
+                &mut scene,
+                "DashZ",
+                Primitive::Cube,
+                Vec3::new(t, 0.08, m),
+                Vec3::new(0.28, 0.03, 2.4),
+                [0.55, 0.52, 0.45],
+                [0.0; 3],
+                0.0,
+                0.9,
+                false,
+            );
+        }
+    }
+
     // Streetlights along the east-west roads (emissive heads; scene has one
     // real point light, these are set dressing that blooms at dusk).
     for road_z in [-80.0f32, -40.0, 0.0, 40.0, 80.0] {
         for i in -4..=4 {
-            let x = i as f32 * 25.0;
+            let x = i as f32 * 25.0 + 12.5;
             ent(
                 &mut scene,
                 "LampPole",
@@ -265,6 +296,25 @@ pub fn build_world(seed: u64) -> WorldData {
                     true,
                 );
                 colliders.push(Aabb::new(pos, Vec3::new(w / 2.0, h / 2.0, d / 2.0)));
+                for band_y in [0.35, 0.62] {
+                    let lit = rng.next_f32() < 0.55;
+                    ent(
+                        &mut scene,
+                        "WinBand",
+                        Primitive::Cube,
+                        pos + Vec3::new(0.0, -h / 2.0 + h * band_y, d / 2.0 + 0.04),
+                        Vec3::new(w * 0.72, 0.22, 0.05),
+                        [0.08, 0.08, 0.1],
+                        if lit {
+                            [0.85, 0.55, 0.2]
+                        } else {
+                            [0.02, 0.02, 0.03]
+                        },
+                        0.1,
+                        0.6,
+                        false,
+                    );
+                }
             }
         }
     }
@@ -320,16 +370,30 @@ pub fn build_world(seed: u64) -> WorldData {
         let body = ent(
             &mut scene,
             "Wreck",
-            Primitive::Cube,
+            Primitive::Plane,
             pos + Vec3::new(0.0, 0.55, 0.0),
-            Vec3::new(2.2, 0.7, 4.4),
-            color,
+            Vec3::new(1.0, 1.0, 1.0),
+            [0.0; 3],
             [0.0; 3],
             0.2,
             0.85,
             true,
         );
         scene.entities[body].transform.rotation = Vec3::new(0.0, yaw_deg, 0.0);
+        let shell = ent(
+            &mut scene,
+            "WreckShell",
+            Primitive::Cube,
+            Vec3::ZERO,
+            Vec3::new(2.2, 0.7, 4.4),
+            color,
+            [0.0; 3],
+            0.2,
+            0.85,
+            false,
+        );
+        scene.entities[shell].parent = Some(body);
+        scene.entities[shell].transform.position = Vec3::ZERO;
         let cabin = ent(
             &mut scene,
             "WreckCabin",
@@ -433,11 +497,26 @@ pub fn build_world(seed: u64) -> WorldData {
 
     // The car: body root + cabin + spoiler + headlights + 4 wheels (parented).
     let spawn = Vec3::new(0.0, 0.0, 30.0);
+    // Unit-scale root at the car origin: children keep metre offsets
+    // (a scaled root multiplies every child offset/scale — the old bug
+    // that turned the car into a giant slab with barrel wheels).
     let root = ent(
         &mut scene,
         "Car",
-        Primitive::Cube,
+        Primitive::Plane,
         spawn + Vec3::new(0.0, 0.55, 0.0),
+        Vec3::new(1.0, 1.0, 1.0),
+        [0.0; 3],
+        [0.0; 3],
+        0.65,
+        0.35,
+        false,
+    );
+    let shell = ent(
+        &mut scene,
+        "CarBody",
+        Primitive::Cube,
+        Vec3::ZERO,
         Vec3::new(2.2, 0.7, 4.4),
         [0.58, 0.09, 0.06],
         [0.0; 3],
@@ -445,13 +524,15 @@ pub fn build_world(seed: u64) -> WorldData {
         0.35,
         false,
     );
+    scene.entities[shell].parent = Some(root);
+    scene.entities[shell].transform.position = Vec3::ZERO;
     let cabin = ent(
         &mut scene,
         "CarCabin",
         Primitive::Cube,
         Vec3::new(0.0, 0.55, -0.15),
         Vec3::new(1.9, 0.55, 2.0),
-        [0.05, 0.08, 0.12],
+        [0.04, 0.03, 0.06],
         [0.02, 0.05, 0.08],
         0.3,
         0.25,
@@ -596,8 +677,20 @@ pub fn build_world(seed: u64) -> WorldData {
         let body = ent(
             &mut scene,
             &format!("Zombie{i}"),
-            Primitive::Cube,
+            Primitive::Plane,
             Vec3::new(0.0, -50.0, 0.0),
+            Vec3::new(1.0, 1.0, 1.0),
+            [0.0; 3],
+            [0.0; 3],
+            0.0,
+            0.9,
+            false,
+        );
+        let mesh = ent(
+            &mut scene,
+            &format!("ZombieMesh{i}"),
+            Primitive::Cube,
+            Vec3::ZERO,
             Vec3::new(0.72, 1.15, 0.42),
             [0.32, 0.42, 0.26],
             [0.0; 3],
@@ -605,6 +698,9 @@ pub fn build_world(seed: u64) -> WorldData {
             0.9,
             false,
         );
+        scene.entities[mesh].parent = Some(body);
+        scene.entities[mesh].transform.position = Vec3::ZERO;
+        scene.entities[mesh].visible = false;
         let head = ent(
             &mut scene,
             &format!("ZombieHead{i}"),
@@ -644,7 +740,7 @@ pub fn build_world(seed: u64) -> WorldData {
         }
         scene.entities[body].visible = false;
         scene.entities[head].visible = false;
-        zombie_bodies.push((body, head, arms[0], arms[1]));
+        zombie_bodies.push((body, mesh, head, arms[0], arms[1]));
     }
 
     // Pickup spawn points scattered on roadsides.

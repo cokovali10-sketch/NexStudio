@@ -224,12 +224,12 @@ impl App {
             (t * 59.0).sin() * self.shake * 0.25,
             (t * 43.0).cos() * self.shake * 0.35,
         );
-        let dist = 9.5 + self.game.car.speed.abs() * 0.07;
+        let dist = 7.2 + self.game.car.speed.abs() * 0.06;
         self.camera.set_chase_smooth(
             self.game.car.pos + Vec3::new(0.0, 0.5, 0.0) + jitter,
             self.game.car.yaw_deg,
             dist,
-            3.2,
+            2.5,
             4.0,
             dt,
         );
@@ -461,8 +461,8 @@ impl ApplicationHandler for App {
         self.camera.set_chase(
             self.game.car.pos + Vec3::new(0.0, 0.5, 0.0),
             self.game.car.yaw_deg,
-            9.5,
-            3.2,
+            7.2,
+            2.5,
         );
         self.camera.fov_deg = 75.0;
         self.last_frame = Instant::now();

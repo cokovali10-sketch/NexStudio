@@ -19,6 +19,7 @@ pub enum ZombieState {
 #[derive(Clone, Debug)]
 pub struct Zombie {
     pub body: usize,
+    pub mesh: usize,
     pub head: usize,
     pub arm_l: usize,
     pub arm_r: usize,
@@ -41,9 +42,10 @@ fn yaw_toward(from: Vec3, to: Vec3) -> f32 {
 }
 
 impl Zombie {
-    pub fn new(body: usize, head: usize, arm_l: usize, arm_r: usize) -> Self {
+    pub fn new(body: usize, mesh: usize, head: usize, arm_l: usize, arm_r: usize) -> Self {
         Self {
             body,
+            mesh,
             head,
             arm_l,
             arm_r,
@@ -155,11 +157,11 @@ mod tests {
     #[test]
     fn ram_kills_normal_at_moderate_speed_but_not_brute() {
         let mut rng = Rng::new(7);
-        let mut z = Zombie::new(0, 1, 2, 3);
+        let mut z = Zombie::new(0, 4, 1, 2, 3);
         z.spawn(Vec3::ZERO, 3.0, false, &mut rng);
         assert!(z.ram(6.0)); // 9.6 damage > 5 hp
 
-        let mut brute = Zombie::new(0, 1, 2, 3);
+        let mut brute = Zombie::new(0, 4, 1, 2, 3);
         brute.spawn(Vec3::ZERO, 3.0, true, &mut rng);
         assert!(!brute.ram(6.0));
         assert!(brute.is_alive());
@@ -170,7 +172,7 @@ mod tests {
     #[test]
     fn chases_car_inside_aggro_range() {
         let mut rng = Rng::new(3);
-        let mut z = Zombie::new(0, 1, 2, 3);
+        let mut z = Zombie::new(0, 4, 1, 2, 3);
         z.spawn(Vec3::new(0.0, 0.0, 20.0), 4.0, false, &mut rng);
         let car = Vec3::ZERO;
         for _ in 0..60 {
@@ -182,7 +184,7 @@ mod tests {
     #[test]
     fn dying_transitions_to_gone() {
         let mut rng = Rng::new(5);
-        let mut z = Zombie::new(0, 1, 2, 3);
+        let mut z = Zombie::new(0, 4, 1, 2, 3);
         z.spawn(Vec3::ZERO, 3.0, false, &mut rng);
         assert!(z.ram(10.0));
         for _ in 0..200 {
