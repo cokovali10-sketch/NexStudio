@@ -34,6 +34,9 @@ roadmap (M0–M7) so the two can progress independently.
   scene at the 3D cursor (Inspector create, Asset Browser instantiate).
 - Game saves: versioned `SaveData` snapshots (player, timer, pickups,
   triggers) with F6/F8 in editor play and `nex-player` auto-load.
+- Movers & hazards: sinusoidal moving platforms (collider follows, rider
+  carried) and hazard volumes with death counter — both in editor play and
+  `nex-player`.
 
 ## Gaps for a 60/144 Hz game
 

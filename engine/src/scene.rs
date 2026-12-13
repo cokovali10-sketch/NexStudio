@@ -238,14 +238,18 @@ pub enum GameplayRole {
     Pickup,
     /// A trigger volume: fires its [`TriggerAction`] when the player enters.
     Trigger,
+    /// Deadly volume: touching it resets the player to spawn (deaths++).
+    /// Never collides, whatever `collides` says.
+    Hazard,
 }
 
 impl GameplayRole {
-    pub const ALL: [GameplayRole; 4] = [
+    pub const ALL: [GameplayRole; 5] = [
         GameplayRole::None,
         GameplayRole::PlayerStart,
         GameplayRole::Pickup,
         GameplayRole::Trigger,
+        GameplayRole::Hazard,
     ];
 
     pub fn label(self) -> &'static str {
@@ -254,6 +258,7 @@ impl GameplayRole {
             GameplayRole::PlayerStart => "Player Start",
             GameplayRole::Pickup => "Pickup",
             GameplayRole::Trigger => "Trigger",
+            GameplayRole::Hazard => "Hazard",
         }
     }
 }
@@ -346,6 +351,13 @@ pub struct Entity {
     /// Fire only once per run (re-armed by reset).
     #[serde(default)]
     pub trigger_once: bool,
+    /// Sinusoidal mover: oscillation offset from the authored position.
+    /// Zero offset or `mover_period == 0` means static.
+    #[serde(default)]
+    pub mover_offset: Vec3,
+    /// Full oscillation cycle in seconds.
+    #[serde(default)]
+    pub mover_period: f32,
 }
 
 impl Entity {
@@ -374,6 +386,8 @@ impl Entity {
             trigger_action: TriggerAction::None,
             trigger_target: None,
             trigger_once: false,
+            mover_offset: Vec3::ZERO,
+            mover_period: 0.0,
         }
     }
 
@@ -402,6 +416,8 @@ impl Entity {
             trigger_action: TriggerAction::None,
             trigger_target: None,
             trigger_once: false,
+            mover_offset: Vec3::ZERO,
+            mover_period: 0.0,
         }
     }
 
@@ -885,6 +901,19 @@ mod tests {
         assert_eq!(loaded.prefabs.len(), 2);
         assert_eq!(loaded.prefabs[prefab].entities[1].parent, Some(0));
         assert!(loaded.content_eq(&scene));
+    }
+
+    #[test]
+    fn mover_fields_and_hazard_survive_roundtrip() {
+        let mut scene = Scene::demo();
+        scene.entities[0].gameplay = GameplayRole::Hazard;
+        scene.entities[1].mover_offset = Vec3::new(1.0, 2.0, 3.0);
+        scene.entities[1].mover_period = 2.5;
+        let loaded = Scene::load_json(&scene.save_json()).unwrap();
+        assert_eq!(loaded.entities[0].gameplay, GameplayRole::Hazard);
+        assert_eq!(loaded.entities[1].mover_offset, Vec3::new(1.0, 2.0, 3.0));
+        assert_eq!(loaded.entities[1].mover_period, 2.5);
+        assert_eq!(loaded.entities[2].mover_period, 0.0);
     }
 
     #[test]

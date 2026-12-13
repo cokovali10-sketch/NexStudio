@@ -330,13 +330,19 @@ impl PlayerApp {
             GamePhase::Paused => " · paused (P)".to_string(),
             GamePhase::Won => format!(" · won in {:.2}s (R)", s.final_time.unwrap_or(s.elapsed)),
         };
+        let deaths = if s.deaths > 0 {
+            format!(" · deaths {}", s.deaths)
+        } else {
+            String::new()
+        };
         window.set_title(&format!(
-            "{} — pickups {}/{} · time {:.1}s · score {}{}",
+            "{} — pickups {}/{} · time {:.1}s · score {}{}{}",
             self.title,
             s.collected_count(),
             s.total_count(),
             s.final_time.unwrap_or(s.elapsed),
             s.collected_count() * 100,
+            deaths,
             state
         ));
     }
@@ -366,6 +372,13 @@ impl PlayerApp {
                         ..Default::default()
                     },
                 );
+            }
+        }
+        if events.hazard_hit {
+            let pos = self.session.player.eye_position();
+            spawn_collect_burst(&mut self.particles, pos);
+            if let (Some(clip), Ok(mut mixer)) = (self.audio_trigger, self.audio.lock()) {
+                let _ = mixer.play(clip, nex_audio::PlayOptions::default());
             }
         }
         for idx in &events.trigger_entered {

@@ -397,6 +397,11 @@ impl App {
             self.spawn_collect_burst(*pos);
             self.audio_play_collect(*pos);
         }
+        if events.hazard_hit {
+            self.spawn_collect_burst(eye);
+            self.audio_play_trigger(eye);
+            self.log(Level::Warn, "Hazard hit — returned to spawn");
+        }
         for idx in &events.trigger_entered {
             if let Some(e) = self.scene.entities.get(*idx) {
                 let pos = e.transform.position;
@@ -479,6 +484,11 @@ impl App {
             )
         } else {
             format!("sandbox · time {:.1}s", session.elapsed)
+        };
+        let progress = if session.deaths > 0 {
+            format!("{progress} · deaths {}", session.deaths)
+        } else {
+            progress
         };
         let title = self.game_title.to_uppercase();
         let stats_line = format!(

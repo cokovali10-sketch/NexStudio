@@ -154,6 +154,16 @@ pub fn builtin_commands() -> Vec<Command> {
             shortcut: "",
         },
         Command {
+            id: "add_hazard",
+            label: "Add Hazard",
+            shortcut: "",
+        },
+        Command {
+            id: "add_mover",
+            label: "Add Moving Platform",
+            shortcut: "",
+        },
+        Command {
             id: "create_prefab",
             label: "Create Prefab from Selected Subtree",
             shortcut: "",

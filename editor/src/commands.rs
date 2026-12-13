@@ -558,6 +558,8 @@ cargo build -p nex-player --release"
             "add_player_start" => self.add_player_start(),
             "add_pickup" => self.add_pickup(),
             "add_trigger" => self.add_trigger(),
+            "add_hazard" => self.add_hazard(),
+            "add_mover" => self.add_mover(),
             "create_prefab" => self.create_prefab_from_selection(),
             "play_scene" => {
                 if self.game_mode {
@@ -1030,6 +1032,14 @@ cargo build -p nex-player --release"
                 [0.8, 0.4, 0.05],
                 false,
             ),
+            GameplayRole::Hazard => (
+                "Hazard",
+                Primitive::Cone,
+                self.pivot_cursor + Vec3::new(0.0, 1.0, 0.0),
+                [0.95, 0.30, 0.25],
+                [1.2, 0.1, 0.05],
+                false,
+            ),
             GameplayRole::None => (
                 "Entity",
                 Primitive::Cube,
@@ -1069,6 +1079,28 @@ cargo build -p nex-player --release"
 
     pub(crate) fn add_trigger(&mut self) {
         self.add_gameplay_entity(GameplayRole::Trigger);
+    }
+
+    pub(crate) fn add_hazard(&mut self) {
+        self.add_gameplay_entity(GameplayRole::Hazard);
+    }
+
+    /// A ready-made oscillating platform (edit offset/period in Inspector).
+    pub(crate) fn add_mover(&mut self) {
+        let mut platform = Entity::new(
+            "Moving Platform",
+            Primitive::Cube,
+            self.pivot_cursor + Vec3::new(0.0, 1.0, 0.0),
+        );
+        platform.transform.scale = Vec3::new(2.0, 0.5, 2.0);
+        platform.color = [0.45, 0.55, 0.70];
+        platform.emission = [0.0, 0.05, 0.10];
+        platform.mover_offset = Vec3::new(3.0, 0.0, 0.0);
+        platform.mover_period = 4.0;
+        let index = self.scene.add(platform);
+        self.scene.selected = Some(index);
+        self.dirty = true;
+        self.log(Level::Info, "Added Moving Platform");
     }
 
     /// Save the selected entity's subtree as a reusable prefab template.

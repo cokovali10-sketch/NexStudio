@@ -93,6 +93,14 @@ impl App {
                     self.add_trigger();
                     ui.close_menu();
                 }
+                if ui.button("Add Hazard").clicked() {
+                    self.add_hazard();
+                    ui.close_menu();
+                }
+                if ui.button("Add Moving Platform").clicked() {
+                    self.add_mover();
+                    ui.close_menu();
+                }
             });
             ui.menu_button("Edit", |ui| {
                 if ui.button("Undo  (Ctrl+Z)").clicked() {
@@ -458,6 +466,25 @@ impl App {
                             Some(sound.trim().to_string())
                         };
                     }
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Motion");
+                    changed |= ui
+                        .add(egui::Slider::new(&mut entity.mover_offset.x, -10.0..=10.0).text("x"))
+                        .changed();
+                    changed |= ui
+                        .add(egui::Slider::new(&mut entity.mover_offset.y, -10.0..=10.0).text("y"))
+                        .changed();
+                    changed |= ui
+                        .add(egui::Slider::new(&mut entity.mover_offset.z, -10.0..=10.0).text("z"))
+                        .changed();
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Period")
+                        .on_hover_text("Oscillation cycle in seconds; 0 = static");
+                    changed |= ui
+                        .add(egui::Slider::new(&mut entity.mover_period, 0.0..=20.0).text("s"))
+                        .changed();
                 });
                 ui.horizontal(|ui| {
                     ui.label("Color");

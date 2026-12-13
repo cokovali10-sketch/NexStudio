@@ -209,10 +209,23 @@ pub struct GameUpdate {
     /// World positions of orbs collected this frame (for VFX).
     pub collected_positions: Vec<Vec3>,
     pub just_won: bool,
+    /// True when a hazard reset the player to spawn this frame.
+    pub hazard_hit: bool,
     /// Trigger entity indices entered this frame (effects already applied).
     pub trigger_entered: Vec<usize>,
     /// Trigger entity indices exited this frame.
     pub trigger_exited: Vec<usize>,
+}
+
+/// A sinusoidal mover: the entity oscillates
+/// `offset * sin(2π·t/period)` around its authored position; its collider
+/// (if any) follows and carries a standing player.
+#[derive(Clone, Copy, Debug)]
+pub struct MoverDef {
+    pub entity: usize,
+    pub base_position: Vec3,
+    pub offset: Vec3,
+    pub period: f32,
 }
 
 /// A trigger volume: entity index plus its world AABB.
@@ -237,6 +250,11 @@ pub struct GameLevel {
     pub triggers: Vec<TriggerVolume>,
     /// `(entity, visible)` snapshot for trigger targets, restored on reset.
     pub trigger_initial_visibility: Vec<(usize, bool)>,
+    /// Sinusoidal movers (any visible non-spawn/pickup entity with a
+    /// positive `mover_period` and non-zero offset).
+    pub movers: Vec<MoverDef>,
+    /// Hazard entity indices; touching one resets the player to spawn.
+    pub hazards: Vec<usize>,
 }
 
 impl GameLevel {
@@ -258,6 +276,8 @@ impl GameLevel {
         let mut collider_entities: Vec<Option<usize>> = Vec::new();
         let mut collectibles = Vec::new();
         let mut triggers: Vec<TriggerVolume> = Vec::new();
+        let mut movers: Vec<MoverDef> = Vec::new();
+        let mut hazards: Vec<usize> = Vec::new();
         let mut trigger_initial_visibility: Vec<(usize, bool)> = Vec::new();
         let mut spawn = None;
         let mut spawn_entity = None;
@@ -267,6 +287,19 @@ impl GameLevel {
                 continue;
             }
             let world = scene.world_transform(i);
+            if !matches!(
+                entity.gameplay,
+                GameplayRole::PlayerStart | GameplayRole::Pickup
+            ) && entity.mover_period > 0.0
+                && entity.mover_offset.length() > 1e-6
+            {
+                movers.push(MoverDef {
+                    entity: i,
+                    base_position: entity.transform.position,
+                    offset: entity.mover_offset,
+                    period: entity.mover_period,
+                });
+            }
             match entity.gameplay {
                 GameplayRole::PlayerStart => {
                     if spawn.is_none() {
@@ -307,6 +340,10 @@ impl GameLevel {
                     {
                         trigger_initial_visibility.push((target, t.visible));
                     }
+                    continue;
+                }
+                GameplayRole::Hazard => {
+                    hazards.push(i);
                     continue;
                 }
                 GameplayRole::None => {}
@@ -351,8 +388,18 @@ impl GameLevel {
             collider_entities,
             triggers,
             trigger_initial_visibility,
+            movers,
+            hazards,
         }
     }
+}
+
+/// Per-mover runtime state.
+#[derive(Clone, Copy, Debug)]
+struct MoverState {
+    def: MoverDef,
+    collider: Option<usize>,
+    prev: Vec3,
 }
 
 /// Per-trigger runtime state.
@@ -383,6 +430,9 @@ pub struct SaveData {
     pub trigger_fired: Vec<bool>,
     /// Current visibility of trigger-managed target entities.
     pub managed_visibility: Vec<(usize, bool)>,
+    /// Hazard deaths this run (0 in saves written before this field).
+    #[serde(default)]
+    pub deaths: u32,
 }
 
 pub fn write_save(path: &Path, data: &SaveData) -> Result<(), String> {
@@ -405,6 +455,8 @@ pub struct GameSession {
     pub elapsed: f32,
     pub final_time: Option<f32>,
     pub phase: GamePhase,
+    /// Hazard resets this run.
+    pub deaths: u32,
     spawn_feet: Vec3,
     spawn_yaw_deg: f32,
     /// Colliders as authored, restored when a trigger shows its target.
@@ -412,12 +464,25 @@ pub struct GameSession {
     collider_entities: Vec<Option<usize>>,
     triggers: Vec<TriggerState>,
     trigger_initial_visibility: Vec<(usize, bool)>,
+    movers: Vec<MoverState>,
+    hazards: Vec<usize>,
 }
 
 impl GameSession {
     pub fn from_level(level: GameLevel) -> Self {
         let mut collider_entities = level.collider_entities;
         collider_entities.resize(level.colliders.len(), None);
+        let movers: Vec<MoverState> = level
+            .movers
+            .iter()
+            .map(|&def| MoverState {
+                def,
+                collider: collider_entities
+                    .iter()
+                    .position(|e| *e == Some(def.entity)),
+                prev: def.base_position,
+            })
+            .collect();
         Self {
             player: PlayerController::new(level.spawn_feet, level.spawn_yaw_deg),
             base_colliders: level.colliders.clone(),
@@ -426,6 +491,7 @@ impl GameSession {
             elapsed: 0.0,
             final_time: None,
             phase: GamePhase::Playing,
+            deaths: 0,
             spawn_feet: level.spawn_feet,
             spawn_yaw_deg: level.spawn_yaw_deg,
             collider_entities,
@@ -439,6 +505,8 @@ impl GameSession {
                 })
                 .collect(),
             trigger_initial_visibility: level.trigger_initial_visibility,
+            movers,
+            hazards: level.hazards,
         }
     }
 
@@ -514,6 +582,16 @@ impl GameSession {
         self.elapsed = 0.0;
         self.final_time = None;
         self.phase = GamePhase::Playing;
+        self.deaths = 0;
+        for m in &mut self.movers {
+            m.prev = m.def.base_position;
+            if let Some(e) = scene.entities.get_mut(m.def.entity) {
+                e.transform.position = m.def.base_position;
+            }
+            if let Some(ci) = m.collider {
+                self.colliders[ci] = self.base_colliders[ci];
+            }
+        }
         for t in &mut self.triggers {
             t.inside = false;
             t.fired = false;
@@ -554,6 +632,7 @@ impl GameSession {
                     )
                 })
                 .collect(),
+            deaths: self.deaths,
         }
     }
 
@@ -572,6 +651,7 @@ impl GameSession {
         self.elapsed = data.elapsed.max(0.0);
         self.phase = GamePhase::Playing;
         self.final_time = None;
+        self.deaths = data.deaths;
         for (i, c) in self.collectibles.iter_mut().enumerate() {
             let collected = data.collected.get(i).copied().unwrap_or(false);
             c.collected = collected;
@@ -611,6 +691,42 @@ impl GameSession {
             return events;
         }
         let dt = dt.clamp(0.0, 0.1);
+
+        // Movers first: oscillate positions/colliders on the run clock and
+        // carry a player standing on a moving platform.
+        {
+            let t = self.elapsed + dt;
+            let mut carry = Vec3::ZERO;
+            for m in &mut self.movers {
+                let phase = (std::f32::consts::TAU * t / m.def.period).sin();
+                let new_pos = m.def.base_position + m.def.offset * phase;
+                let delta = new_pos - m.prev;
+                if delta.length() > 1e-9 {
+                    if let Some(ci) = m.collider {
+                        let c = self.colliders[ci];
+                        let feet = self.player.body.position.y - PLAYER_HALF.y;
+                        let top = c.center.y + c.half.y;
+                        let p = self.player.body.position;
+                        let on_top = self.player.body.grounded
+                            && (feet - top).abs() <= 0.2
+                            && (p.x - c.center.x).abs() <= c.half.x + PLAYER_HALF.x
+                            && (p.z - c.center.z).abs() <= c.half.z + PLAYER_HALF.z;
+                        if on_top {
+                            carry += delta;
+                        }
+                        self.colliders[ci].center += delta;
+                    }
+                    if let Some(e) = scene.entities.get_mut(m.def.entity) {
+                        e.transform.position = new_pos;
+                    }
+                    m.prev = new_pos;
+                }
+            }
+            if carry.length() > 1e-9 {
+                self.player.body.position += carry;
+            }
+        }
+
         self.player.update(dt, input, &self.colliders, GAME_GRAVITY);
         self.elapsed += dt;
 
@@ -670,6 +786,26 @@ impl GameSession {
                 events.trigger_exited.push(volume.entity);
             }
             if self.phase != GamePhase::Playing {
+                break;
+            }
+        }
+
+        // Hazards: touch = back to spawn, one death counted.
+        for &hz in &self.hazards {
+            let w = scene.world_transform(hz);
+            let half = Vec3::new(
+                w.scale.x.abs() * 0.5,
+                (w.scale.y.abs() * 0.5).max(0.05),
+                w.scale.z.abs() * 0.5,
+            );
+            let p = self.player.body.position;
+            if (p.x - w.position.x).abs() <= half.x + PLAYER_HALF.x
+                && (p.y - w.position.y).abs() <= half.y + PLAYER_HALF.y
+                && (p.z - w.position.z).abs() <= half.z + PLAYER_HALF.z
+            {
+                self.deaths += 1;
+                events.hazard_hit = true;
+                self.player.reset(self.spawn_feet, self.spawn_yaw_deg);
                 break;
             }
         }
@@ -1070,6 +1206,8 @@ pub fn neon_arena() -> GameLevel {
         collider_entities: vec![None; collider_count],
         triggers: Vec::new(),
         trigger_initial_visibility: Vec::new(),
+        movers: Vec::new(),
+        hazards: Vec::new(),
     }
 }
 
@@ -1361,6 +1499,7 @@ mod tests {
         session.player.pitch_deg = 10.0;
         session.elapsed = 12.5;
         session.collectibles[0].collected = true;
+        session.deaths = 3;
         let orb = session.collectibles[0].entity;
         scene.entities[orb].visible = false;
         let data = session.snapshot(&scene);
@@ -1378,6 +1517,7 @@ mod tests {
         assert_eq!(session2.player.pitch_deg, 10.0);
         assert_eq!(session2.elapsed, 12.5);
         assert_eq!(session2.phase, GamePhase::Playing);
+        assert_eq!(session2.deaths, 3);
 
         // File roundtrip + version guard.
         let path = std::env::temp_dir().join(format!("nex-save-test-{}.json", std::process::id()));
@@ -1388,6 +1528,69 @@ mod tests {
         let mut future = data.clone();
         future.version = 99;
         assert!(session2.restore(&future, &mut scene2).is_err());
+    }
+
+    #[test]
+    fn mover_oscillates_and_carries_player() {
+        let mut scene = Scene::demo();
+        scene.entities[0].transform.position.y = -2.0; // safety floor far below
+        scene.entities[1].transform.position = Vec3::new(5.0, 0.5, 0.0);
+        scene.entities[2].transform.position = Vec3::new(6.0, 0.75, -0.5);
+        let mut platform = Entity::new("Platform", Primitive::Cube, Vec3::new(0.0, 0.5, 0.0));
+        platform.transform.scale = Vec3::new(3.0, 0.5, 3.0);
+        platform.mover_offset = Vec3::new(2.0, 0.0, 0.0);
+        platform.mover_period = 2.0;
+        scene.add(platform);
+        scene.add(Entity {
+            gameplay: GameplayRole::PlayerStart,
+            ..Entity::new("Spawn", Primitive::Cube, Vec3::new(0.0, 0.75, 0.0))
+        });
+
+        let level = GameLevel::from_scene(&scene);
+        assert_eq!(level.movers.len(), 1);
+        assert_eq!(level.movers[0].entity, 3);
+        let mut play = level.scene.clone();
+        let mut session = GameSession::from_level(level);
+
+        // Half a period: sin(pi/2) = 1, platform and rider both at x=+2.
+        for _ in 0..30 {
+            session.update(1.0 / 60.0, PlayerInput::default(), &mut play);
+        }
+        assert!(
+            (play.entities[3].transform.position.x - 2.0).abs() < 0.05,
+            "platform x = {}",
+            play.entities[3].transform.position.x
+        );
+        let feet = session.player.feet_position();
+        assert!(feet.x > 1.7, "carried player feet x = {}", feet.x);
+        assert!(session.player.body.grounded);
+    }
+
+    #[test]
+    fn hazard_resets_to_spawn_and_counts_death() {
+        let mut scene = Scene::demo();
+        scene.entities[0].transform.position.y = -2.0;
+        scene.add(Entity {
+            gameplay: GameplayRole::PlayerStart,
+            ..Entity::new("Spawn", Primitive::Cube, Vec3::new(0.0, 0.6, 0.0))
+        });
+        let mut hazard = Entity {
+            gameplay: GameplayRole::Hazard,
+            ..Entity::new("Spikes", Primitive::Cube, Vec3::new(0.0, 1.2, 0.0))
+        };
+        hazard.transform.scale = Vec3::splat(2.0);
+        scene.add(hazard);
+
+        let level = GameLevel::from_scene(&scene);
+        assert_eq!(level.hazards, vec![4]);
+        // Hazard never becomes a collider.
+        assert!(!level.collider_entities.contains(&Some(4)));
+        let mut play = level.scene.clone();
+        let mut session = GameSession::from_level(level);
+        let ev = session.update(1.0 / 60.0, PlayerInput::default(), &mut play);
+        assert!(ev.hazard_hit);
+        assert_eq!(session.deaths, 1);
+        assert_eq!(session.player.feet_position(), Vec3::new(0.0, 0.6, 0.0));
     }
 
     #[test]

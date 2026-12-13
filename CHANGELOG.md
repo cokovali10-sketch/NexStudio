@@ -8,6 +8,14 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Moving platforms and hazards: entities gain `mover_offset`/`mover_period`
+  (Inspector Motion row; Game → Add Moving Platform presets a platform).
+  `GameSession` oscillates them on the run clock, moves their colliders and
+  carries a grounded rider; reset restores authored positions/colliders.
+  `GameplayRole::Hazard` volumes never collide — touching one returns the
+  player to spawn, increments `GameSession.deaths` (HUD/title display,
+  persisted in `SaveData.deaths` with a serde default for older saves) and
+  reports `hazard_hit`. Movers compose with hazards/triggers.
 - Game saves: versioned `SaveData` snapshots of a run (player transform,
   elapsed time, collected pickups, trigger fired flags, managed-target
   visibility) with `GameSession::snapshot`/`restore` and JSON
