@@ -1828,6 +1828,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "nex-player"
+version = "0.2.0"
+dependencies = [
+ "image",
+ "nex-engine",
+ "pollster",
+ "wgpu",
+ "winit",
+]
+
+[[package]]
 name = "nex-scripting"
 version = "0.2.0"
 dependencies = [

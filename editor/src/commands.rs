@@ -437,6 +437,65 @@ fn on_update(dt: f64) {\n    // Called every frame by the runtime while the scri
         }
     }
 
+    /// Package the current project as a standalone game: copy the
+    /// `nex-player` binary, the saved project and every referenced asset
+    /// (keeping their relative paths) into `dist/<scene-name>/` with a
+    /// README. The player exe is looked up next to the editor exe first,
+    /// then under `target/release|debug`.
+    pub(crate) fn build_standalone_player(&mut self) {
+        self.save_project();
+        let exe_name = if cfg!(windows) {
+            "nex-player.exe"
+        } else {
+            "nex-player"
+        };
+        let mut candidates: Vec<PathBuf> = Vec::new();
+        if let Ok(exe) = std::env::current_exe()
+            && let Some(dir) = exe.parent()
+        {
+            candidates.push(dir.join(exe_name));
+        }
+        for profile in ["release", "debug"] {
+            candidates.push(PathBuf::from("target").join(profile).join(exe_name));
+        }
+        let Some(player_exe) = candidates.into_iter().find(|p| p.exists()) else {
+            self.log(
+                Level::Error,
+                format!(
+                    "Standalone player not found ({exe_name}). Build it first: \
+cargo build -p nex-player --release"
+                ),
+            );
+            return;
+        };
+
+        let project_dir = self
+            .project_path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."));
+        let mut asset_pairs: Vec<(PathBuf, PathBuf)> = Vec::new();
+        for asset in &self.scene.assets {
+            let rel = PathBuf::from(&asset.path);
+            let src = if rel.is_absolute() {
+                rel.clone()
+            } else {
+                let joined = project_dir.join(&rel);
+                if joined.exists() { joined } else { rel.clone() }
+            };
+            asset_pairs.push((src, rel));
+        }
+        let out_dir = project_dir.join("dist").join(slugify(&self.scene.name));
+        match build_player_package(&player_exe, &self.project_path, &asset_pairs, &out_dir) {
+            Ok(dir) => self.log(
+                Level::Info,
+                format!("Standalone player built: {}", dir.display()),
+            ),
+            Err(e) => self.log(Level::Error, format!("Player build failed: {e}")),
+        }
+    }
+
     pub(crate) fn export_gltf(&mut self) {
         if let Some(path) = rfd::FileDialog::new()
             .add_filter("glTF", &["gltf"])
@@ -460,6 +519,7 @@ fn on_update(dt: f64) {\n    // Called every frame by the runtime while the scri
             "open" => self.open_project(),
             "save" => self.save_project(),
             "export_gltf" => self.export_gltf(),
+            "build_player" => self.build_standalone_player(),
             "load_texture" => self.load_texture(),
             "load_normal_texture" => self.load_normal_texture(),
             "import_nex" => self.import_nex_scene(),
@@ -991,6 +1051,101 @@ fn on_update(dt: f64) {\n    // Called every frame by the runtime while the scri
     }
 }
 
+/// Filesystem-safe folder name for a scene name ("My Game!" -> "my-game").
+pub(crate) fn slugify(name: &str) -> String {
+    let mut slug = String::new();
+    let mut last_dash = true;
+    for c in name.chars() {
+        if c.is_alphanumeric() {
+            slug.push(c.to_ascii_lowercase());
+            last_dash = false;
+        } else if !last_dash {
+            slug.push('-');
+            last_dash = true;
+        }
+    }
+    let slug = slug.trim_end_matches('-').to_string();
+    if slug.is_empty() {
+        "nex-game".to_string()
+    } else {
+        slug
+    }
+}
+
+/// Copy player binary + project + referenced assets ((source, relative
+/// destination) pairs) into `out_dir` and write a README. Returns the
+/// package directory. Missing assets are reported in the README, not fatal.
+pub(crate) fn build_player_package(
+    player_exe: &std::path::Path,
+    project_path: &std::path::Path,
+    assets: &[(PathBuf, PathBuf)],
+    out_dir: &std::path::Path,
+) -> Result<PathBuf, String> {
+    if !player_exe.exists() {
+        return Err(format!("player binary not found: {}", player_exe.display()));
+    }
+    if !project_path.exists() {
+        return Err(format!(
+            "project file not found: {}",
+            project_path.display()
+        ));
+    }
+    std::fs::create_dir_all(out_dir)
+        .map_err(|e| format!("cannot create {}: {e}", out_dir.display()))?;
+
+    let exe_name = player_exe
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_else(|| "nex-player".to_string());
+    std::fs::copy(player_exe, out_dir.join(&exe_name))
+        .map_err(|e| format!("cannot copy player binary: {e}"))?;
+    std::fs::copy(project_path, out_dir.join("game.nexproj"))
+        .map_err(|e| format!("cannot copy project file: {e}"))?;
+
+    let mut copied = 0usize;
+    let mut missing: Vec<String> = Vec::new();
+    for (src, rel) in assets {
+        if src.exists() {
+            let dest = out_dir.join(rel);
+            if let Some(parent) = dest.parent() {
+                std::fs::create_dir_all(parent)
+                    .map_err(|e| format!("cannot create {}: {e}", parent.display()))?;
+            }
+            std::fs::copy(src, &dest).map_err(|e| format!("cannot copy {}: {e}", src.display()))?;
+            copied += 1;
+        } else {
+            missing.push(rel.display().to_string());
+        }
+    }
+
+    let missing_note = if missing.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "\nWARNING: {} referenced asset(s) were missing at build time and are not in this package:\n{}\n",
+            missing.len(),
+            missing
+                .iter()
+                .map(|m| format!("  - {m}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        )
+    };
+    let readme = format!(
+        "Nex Studio standalone game\n\
+         ==========================\n\n\
+         Run:\n\
+         \x20 ./{exe_name} game.nexproj\n\n\
+         Controls: WASD/arrows move · Shift sprint · Space jump · mouse look ·\n\
+         P pause · R restart · Esc quit.\n\n\
+         Contents: player binary, game.nexproj and {copied} copied asset file(s).\n\
+         {missing_note}"
+    );
+    std::fs::write(out_dir.join("README.txt"), readme)
+        .map_err(|e| format!("cannot write README: {e}"))?;
+    Ok(out_dir.to_path_buf())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1018,6 +1173,45 @@ mod tests {
             .find(|e| e.gameplay == GameplayRole::PlayerStart)
             .unwrap();
         assert!(!start.visible);
+    }
+
+    #[test]
+    fn player_package_copies_binary_project_and_assets() {
+        assert_eq!(slugify("My Cool Game!"), "my-cool-game");
+        assert_eq!(slugify("  "), "nex-game");
+
+        let root =
+            std::env::temp_dir().join(format!("nex-player-package-test-{}", std::process::id()));
+        let src_dir = root.join("src");
+        std::fs::create_dir_all(src_dir.join("assets")).unwrap();
+        let exe = src_dir.join("nex-player.exe");
+        std::fs::write(&exe, b"fake-player").unwrap();
+        let project = src_dir.join("project.nexproj");
+        std::fs::write(&project, b"{}").unwrap();
+        let asset_src = src_dir.join("assets").join("crate.glb");
+        std::fs::write(&asset_src, b"glb").unwrap();
+        let missing_src = src_dir.join("assets").join("gone.glb");
+
+        let assets = vec![
+            (asset_src, PathBuf::from("assets/crate.glb")),
+            (missing_src, PathBuf::from("assets/gone.glb")),
+        ];
+        let out = build_player_package(&exe, &project, &assets, &root.join("dist/game")).unwrap();
+
+        assert_eq!(
+            std::fs::read(out.join("nex-player.exe")).unwrap(),
+            b"fake-player"
+        );
+        assert!(out.join("game.nexproj").exists());
+        assert!(out.join("assets/crate.glb").exists());
+        let readme = std::fs::read_to_string(out.join("README.txt")).unwrap();
+        assert!(readme.contains("nex-player.exe game.nexproj"));
+        assert!(
+            readme.contains("assets/gone.glb"),
+            "missing asset reported: {readme}"
+        );
+
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

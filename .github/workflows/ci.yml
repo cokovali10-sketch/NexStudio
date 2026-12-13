@@ -85,3 +85,18 @@ jobs:
         run: |
           xvfb-run -a cargo run -q -p nex-editor -- --smoke 3 --screenshot smoke_ci.png
           test -s smoke_ci.png
+
+      - name: Headless player smoke (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cargo run -q -p nex-player -- --arena --smoke 3 --screenshot player_ci.png
+          if (-not (Test-Path player_ci.png) -or (Get-Item player_ci.png).Length -eq 0) { throw "player screenshot missing/empty" }
+
+      - name: Headless player smoke (Linux)
+        if: runner.os == 'Linux'
+        env:
+          WGPU_BACKEND: vulkan
+        run: |
+          xvfb-run -a cargo run -q -p nex-player -- --arena --smoke 3 --screenshot player_ci.png
+          test -s player_ci.png

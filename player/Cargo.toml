@@ -1,0 +1,19 @@
+[package]
+name = "nex-player"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Nex Studio standalone player: runs a .nexproj game (or the Neon Arena demo) without the editor."
+
+[[bin]]
+name = "nex-player"
+path = "src/main.rs"
+
+[dependencies]
+nex-engine = { path = "../engine" }
+wgpu.workspace = true
+winit.workspace = true
+pollster.workspace = true
+image = { version = "0.25", default-features = false, features = ["png"] }

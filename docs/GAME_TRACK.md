@@ -49,8 +49,10 @@ roadmap (M0–M7) so the two can progress independently.
 8. **Audio** — mixer, spatial sources, streaming music (no audio layer yet).
 9. **Networking** (if multiplayer) — transport + snapshot/interpolation;
    keep determinism in fixed-step physics.
-10. **Platform/packaging** — asset cook step, compression, Windows/Linux
-    release hardening, crash reports from shipped builds.
+10. **Platform/packaging** — standalone `nex-player` and the editor's
+    `File > Build Standalone Player...` package shipped; still missing the
+    asset cook step, compression, Windows/Linux release hardening, crash
+    reports from shipped builds.
 
 ## Order of attack
 

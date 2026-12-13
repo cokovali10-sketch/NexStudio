@@ -62,6 +62,10 @@ impl App {
                     self.export_gltf();
                     ui.close_menu();
                 }
+                if ui.button("Build Standalone Player...").clicked() {
+                    self.build_standalone_player();
+                    ui.close_menu();
+                }
                 ui.separator();
                 if ui.button("Exit").clicked() {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);

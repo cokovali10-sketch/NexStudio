@@ -8,6 +8,17 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Standalone player (`nex-player` crate/binary) and one-click game packaging:
+  `nex-player <project.nexproj>` (or `--arena`) runs a saved project with the
+  same first-person controller, `GameSession`, pickup bursts and HDR renderer
+  as editor play mode, but without any editor UI. Referenced glTF assets are
+  re-imported at startup (paths resolve relative to the project file), the
+  window title shows pickups/time/score, and `--smoke/--screenshot/--novsync/
+  --nofxaa/--ssao/--exposure/--bloom` mirror the editor. `File > Build
+  Standalone Player...` (and the command palette) saves the project and
+  writes `dist/<scene-name>/` containing the player binary, `game.nexproj`,
+  copied assets at their relative paths and a README. CI runs a headless
+  player smoke on Windows/Linux; release archives ship both binaries.
 - Play the scene you are editing: entities now carry gameplay tags
   (`GameplayRole::PlayerStart` / `Pickup`, plus a `Collides` flag) that
   `GameLevel::from_scene` turns into a level — spawn marker sets position and

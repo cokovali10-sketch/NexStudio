@@ -29,6 +29,11 @@ pub fn builtin_commands() -> Vec<Command> {
             shortcut: "Ctrl+S",
         },
         Command {
+            id: "build_player",
+            label: "Build Standalone Player",
+            shortcut: "",
+        },
+        Command {
             id: "export_gltf",
             label: "Export glTF",
             shortcut: "",
