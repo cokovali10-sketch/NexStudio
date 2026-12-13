@@ -6,7 +6,7 @@ use crate::car::{Car, CarInput, CarStats};
 use crate::upgrades::{Track, Upgrades};
 use crate::world::{PickupKind, Rng, WorldData, build_world};
 use crate::zombies::{Zombie, ZombieState};
-use nex_engine::{Particle, Scene, Vec3};
+use nex_engine::{Collider, Particle, Scene, Vec3, physics::steer_around};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 
@@ -37,6 +37,7 @@ pub struct SaveGame {
 pub struct Game {
     pub scene: Scene,
     colliders: Vec<crate::car::Aabb>,
+    engine_colliders: Vec<Collider>,
     garage_signs: Vec<usize>,
     car_entities: crate::world::CarEntities,
     garage_pads: Vec<Vec3>,
@@ -92,9 +93,17 @@ impl Game {
             .collect();
         let upgrades = Upgrades::default();
         let stats = upgrades.stats();
+        let engine_colliders: Vec<Collider> = colliders
+            .iter()
+            .map(|c| Collider {
+                center: (c.min + c.max) * 0.5,
+                half: (c.max - c.min) * 0.5,
+            })
+            .collect();
         let mut game = Self {
             scene,
             colliders,
+            engine_colliders,
             garage_signs,
             car_entities,
             garage_pads,
@@ -120,6 +129,62 @@ impl Game {
         };
         game.sync_visuals();
         game
+    }
+
+    /// Engine obstacle-avoidance steering for a ground actor at `pos`.
+    pub fn steer(&self, pos: Vec3, dir: Vec3, probe: f32) -> Vec3 {
+        steer_around(pos, dir, &self.engine_colliders, probe)
+    }
+
+    fn apply_sunset(&mut self) {
+        self.scene.world.sun_pitch = (20.0 - self.elapsed * 0.03).max(3.0);
+        self.scene.world.sun_yaw = 35.0 + self.elapsed * 0.15;
+        self.scene.world.fog_density = (0.011 + self.elapsed * 0.00002).min(0.02);
+    }
+
+    /// 9x9 ASCII minimap around the car (14 m cells, north-up):
+    /// '@' car, 'B' brute, 'z' zombie, 'G' garage pad, '#' building, '.' empty.
+    pub fn minimap_rows(&self) -> Vec<String> {
+        const CELL: f32 = 14.0;
+        let mut rows = Vec::new();
+        for row in -4i32..=4 {
+            let mut line = String::new();
+            for col in -4i32..=4 {
+                let cx = self.car.pos.x + col as f32 * CELL;
+                let cz = self.car.pos.z + row as f32 * CELL;
+                let ch = if col == 0 && row == 0 {
+                    '@'
+                } else if self.zombies.iter().any(|z| {
+                    z.is_alive()
+                        && (z.pos.x - cx).abs() < CELL / 2.0
+                        && (z.pos.z - cz).abs() < CELL / 2.0
+                }) {
+                    let brute = self.zombies.iter().any(|z| {
+                        z.is_alive()
+                            && z.brute
+                            && (z.pos.x - cx).abs() < CELL / 2.0
+                            && (z.pos.z - cz).abs() < CELL / 2.0
+                    });
+                    if brute { 'B' } else { 'z' }
+                } else if self
+                    .garage_pads
+                    .iter()
+                    .any(|p| (p.x - cx).abs() < CELL / 2.0 && (p.z - cz).abs() < CELL / 2.0)
+                {
+                    'G'
+                } else if self.colliders.iter().any(|c| {
+                    let center = (c.min + c.max) * 0.5;
+                    (center.x - cx).abs() < CELL / 2.0 && (center.z - cz).abs() < CELL / 2.0
+                }) {
+                    '#'
+                } else {
+                    '.'
+                };
+                line.push(ch);
+            }
+            rows.push(line);
+        }
+        rows
     }
 
     pub fn stats(&self) -> CarStats {
@@ -303,6 +368,7 @@ impl Game {
         self.pickup_spin += dt * 90.0;
 
         if self.phase == Phase::Garage {
+            self.apply_sunset();
             self.car.speed *= (1.0 - 3.0 * dt).max(0.0);
             if input.throttle.abs() > 0.05 {
                 self.phase = Phase::Driving;
@@ -312,6 +378,7 @@ impl Game {
         }
 
         self.elapsed += dt;
+        self.apply_sunset();
         let stats = self.stats();
         let fuel_on = self.fuel > 0.0;
         let impact = self.car.step(dt, input, &stats, fuel_on, &self.colliders);
@@ -354,7 +421,7 @@ impl Game {
         let mut pending_bursts: Vec<(Vec3, [f32; 3], u32)> = Vec::new();
         for z in &mut self.zombies {
             if !z.is_alive() {
-                let _ = z.step(dt, car_pos, &mut self.rng, 1.0);
+                let _ = z.step(dt, car_pos, &mut self.rng, 1.0, &self.engine_colliders);
                 continue;
             }
             let dx = z.pos.x - car_pos.x;
@@ -379,11 +446,41 @@ impl Game {
                 push_away(&mut z.pos, car_pos, kill_r + 0.2);
                 self.car.speed *= 0.94;
             }
-            if z.step(dt, car_pos, &mut self.rng, 1.0) && self.phase == Phase::Driving {
+            if z.step(dt, car_pos, &mut self.rng, 1.0, &self.engine_colliders)
+                && self.phase == Phase::Driving
+            {
                 self.hp -= 6.0;
                 z.note_attack();
                 let at = car_pos + Vec3::new(0.0, 0.8, 0.0);
                 pending_bursts.push((at, [1.0, 0.35, 0.1], 6));
+            }
+        }
+        // Separation: living zombies shove each other apart so the horde
+        // reads as a crowd instead of one stacked capsule.
+        for i in 0..self.zombies.len() {
+            for j in (i + 1)..self.zombies.len() {
+                if !self.zombies[i].is_alive() || !self.zombies[j].is_alive() {
+                    continue;
+                }
+                let (ax, az) = (self.zombies[i].pos.x, self.zombies[i].pos.z);
+                let (bx, bz) = (self.zombies[j].pos.x, self.zombies[j].pos.z);
+                let dx = bx - ax;
+                let dz = bz - az;
+                let dist2 = dx * dx + dz * dz;
+                if dist2 < 0.95 * 0.95 {
+                    // Exact overlap has no direction: shove along +X.
+                    let d = dist2.sqrt().max(1e-4);
+                    let push = (0.95 - d) * 0.5;
+                    let (ux, uz) = if dist2 <= 1e-6 {
+                        (1.0, 0.0)
+                    } else {
+                        (dx / d, dz / d)
+                    };
+                    self.zombies[i].pos.x -= ux * push;
+                    self.zombies[i].pos.z -= uz * push;
+                    self.zombies[j].pos.x += ux * push;
+                    self.zombies[j].pos.z += uz * push;
+                }
             }
         }
         for (at, color, n) in pending_bursts {
@@ -586,6 +683,44 @@ mod tests {
         assert_eq!(game.scrap, 200 - 35);
         game.exit_garage();
         assert_eq!(game.phase, Phase::Driving);
+    }
+
+    #[test]
+    fn sunset_lowers_the_sun() {
+        let mut game = Game::new(3);
+        let before = game.scene.world.sun_pitch;
+        drive(
+            &mut game,
+            5.0,
+            CarInput {
+                throttle: 1.0,
+                ..Default::default()
+            },
+        );
+        assert!(game.scene.world.sun_pitch < before);
+        assert!(game.scene.world.sun_pitch >= 3.0);
+    }
+
+    #[test]
+    fn minimap_marks_the_car() {
+        let game = Game::new(3);
+        let rows = game.minimap_rows();
+        assert_eq!(rows.len(), 9);
+        assert!(rows.iter().all(|r| r.chars().count() == 9));
+        assert_eq!(rows[4].chars().nth(4), Some('@'));
+    }
+
+    #[test]
+    fn overlapping_zombies_separate() {
+        let mut game = Game::new(11);
+        let spot = game.car.pos + Vec3::new(10.0, 0.0, 0.0);
+        game.zombies[0].spawn(spot, 0.0, false, &mut game.rng);
+        game.zombies[1].spawn(spot, 0.0, false, &mut game.rng);
+        game.update(1.0 / 60.0, CarInput::default());
+        let a = game.zombies[0].pos;
+        let b = game.zombies[1].pos;
+        let dist = ((a.x - b.x).powi(2) + (a.z - b.z).powi(2)).sqrt();
+        assert!(dist > 0.8, "zombies separated to {dist}");
     }
 
     #[test]

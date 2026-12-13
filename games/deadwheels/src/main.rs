@@ -101,6 +101,11 @@ struct App {
     shake: f32,
     prev_hp: f32,
     prev_kills: u32,
+    audio: nex_audio::SharedMixer,
+    audio_stream: Option<nex_audio::OutputStream>,
+    engine_clip: Option<nex_audio::ClipId>,
+    kill_clip: Option<nex_audio::ClipId>,
+    engine_voice: Option<nex_audio::VoiceId>,
     last_frame: Instant,
     frames: u32,
     screenshot_done: bool,
@@ -176,6 +181,31 @@ impl App {
 
         let input = self.input();
         self.game.update(dt, input);
+        if let Ok(mut mixer) = self.audio.lock() {
+            mixer.set_listener(
+                self.game.car.pos + Vec3::new(0.0, 1.0, 0.0),
+                self.game.car.forward(),
+            );
+            if let Some(voice) = self.engine_voice {
+                let norm = (self.game.car.speed.abs() / self.game.stats().top_speed.max(1.0))
+                    .clamp(0.0, 1.0);
+                mixer.set_voice_pitch(voice, nex_audio::engine_pitch(norm));
+            }
+            if self.game.kills > self.prev_kills
+                && let Some(clip) = self.kill_clip
+            {
+                let _ = mixer.play(
+                    clip,
+                    nex_audio::PlayOptions {
+                        volume: 0.8,
+                        position: Some(self.game.car.pos),
+                        max_distance: 30.0,
+                        looping: false,
+                        pitch: 1.0,
+                    },
+                );
+            }
+        }
 
         // Engine chase camera (smooth lag) + shake on damage/kills.
         let dmg = (self.prev_hp - self.game.hp).max(0.0);
@@ -297,6 +327,21 @@ impl App {
                 )
                 .with_color([1.0, 1.0, 1.0, 0.95]),
             );
+            hud.push(
+                nex_engine::HudLine::new("MAP", rect.width - 150.0, 64.0, 1.5)
+                    .with_color([0.75, 0.85, 0.9, 0.85]),
+            );
+            for (i, row) in g.minimap_rows().iter().enumerate() {
+                hud.push(
+                    nex_engine::HudLine::new(
+                        row.clone(),
+                        rect.width - 150.0,
+                        88.0 + i as f32 * 16.0,
+                        1.35,
+                    )
+                    .with_color([0.75, 0.85, 0.9, 0.85]),
+                );
+            }
             let center = |text: &str, scale: f32, y: f32, color: [f32; 4]| {
                 let w = nex_engine::hud::text_width(text, scale);
                 nex_engine::HudLine::new(text.to_string(), (rect.width - w) * 0.5, y, scale)
@@ -400,6 +445,19 @@ impl ApplicationHandler for App {
         }
         renderer.set_grid(false);
         self.renderer = Some(renderer);
+        self.audio_stream = nex_audio::open_output(&self.audio);
+        if let (Some(clip), Ok(mut mixer)) = (self.engine_clip, self.audio.lock()) {
+            self.engine_voice = mixer.play(
+                clip,
+                nex_audio::PlayOptions {
+                    volume: 0.45,
+                    position: None,
+                    max_distance: 0.0,
+                    looping: true,
+                    pitch: 0.6,
+                },
+            );
+        }
         self.camera.set_chase(
             self.game.car.pos + Vec3::new(0.0, 0.5, 0.0),
             self.game.car.yaw_deg,
@@ -522,9 +580,12 @@ fn main() {
                 da.partial_cmp(&db).unwrap()
             }) {
                 Some(z) => {
-                    let dx = z.pos.x - game.car.pos.x;
-                    let dz = z.pos.z - game.car.pos.z;
-                    let desired = (-dx).atan2(-dz).to_degrees().rem_euclid(360.0);
+                    let dir = Vec3::new(z.pos.x - game.car.pos.x, 0.0, z.pos.z - game.car.pos.z);
+                    let steered = game.steer(game.car.pos, dir, 5.0);
+                    let desired = (-steered.x)
+                        .atan2(-steered.z)
+                        .to_degrees()
+                        .rem_euclid(360.0);
                     let mut diff = desired - game.car.yaw_deg;
                     while diff > 180.0 {
                         diff -= 360.0;
@@ -580,6 +641,14 @@ fn main() {
     let mut camera = Camera::default();
     camera.set_chase(game.car.pos + Vec3::new(0.0, 0.5, 0.0), 0.0, 9.5, 3.2);
 
+    let audio = nex_audio::Mixer::shared(48_000);
+    let (engine_clip, kill_clip) = {
+        let mut mixer = audio.lock().unwrap();
+        (
+            Some(mixer.register_clip(nex_audio::synth_engine_loop(55.0, 2.0, 48_000, 0.5))),
+            Some(mixer.register_clip(nex_audio::synth_tone(85.0, 140, 48_000, 0.8))),
+        )
+    };
     let mut app = App {
         args,
         game,
@@ -593,6 +662,11 @@ fn main() {
         last_frame: Instant::now(),
         frames: 0,
         screenshot_done: false,
+        audio,
+        audio_stream: None,
+        engine_clip,
+        kill_clip,
+        engine_voice: None,
     };
     let event_loop = EventLoop::new().unwrap();
     if let Err(e) = event_loop.run_app(&mut app) {

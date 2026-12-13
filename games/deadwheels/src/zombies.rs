@@ -3,7 +3,7 @@
 //! the simulation state and the per-frame transform sync.
 
 use crate::world::Rng;
-use nex_engine::Vec3;
+use nex_engine::{Collider, Vec3, physics::steer_around};
 
 pub const AGGRO_RANGE: f32 = 30.0;
 pub const STOP_DISTANCE: f32 = 1.6;
@@ -93,7 +93,14 @@ impl Zombie {
 
     /// One AI step. Returns true when the zombie is in attack range this
     /// frame and its cooldown allows a bite (caller applies car damage).
-    pub fn step(&mut self, dt: f32, car_pos: Vec3, rng: &mut Rng, speed_scale: f32) -> bool {
+    pub fn step(
+        &mut self,
+        dt: f32,
+        car_pos: Vec3,
+        rng: &mut Rng,
+        speed_scale: f32,
+        colliders: &[Collider],
+    ) -> bool {
         match self.state {
             ZombieState::Asleep | ZombieState::Gone => false,
             ZombieState::Dying(t) => {
@@ -120,12 +127,12 @@ impl Zombie {
                 {
                     self.wander_target = self.pos + rng.offset(24.0);
                 }
-                self.yaw_deg = yaw_toward(self.pos, target);
-                let yaw = self.yaw_deg.to_radians();
-                let fwd = Vec3::new(-yaw.sin(), 0.0, -yaw.cos());
+                let desired = Vec3::new(target.x - self.pos.x, 0.0, target.z - self.pos.z);
+                let dir = steer_around(self.pos, desired, colliders, 2.4);
+                self.yaw_deg = yaw_toward(self.pos, self.pos + dir);
                 let speed = self.speed * speed_scale * if chasing { 1.0 } else { 0.45 };
                 if !(chasing && dist < STOP_DISTANCE) {
-                    self.pos += fwd * speed * dt;
+                    self.pos += dir * speed * dt;
                     self.bob_phase += dt * speed * 2.4;
                 }
                 self.pos.x = self.pos.x.clamp(-108.0, 108.0);
@@ -167,7 +174,7 @@ mod tests {
         z.spawn(Vec3::new(0.0, 0.0, 20.0), 4.0, false, &mut rng);
         let car = Vec3::ZERO;
         for _ in 0..60 {
-            z.step(1.0 / 60.0, car, &mut rng, 1.0);
+            z.step(1.0 / 60.0, car, &mut rng, 1.0, &[]);
         }
         assert!(z.pos.z < 19.0, "moved toward car, z={}", z.pos.z);
     }
@@ -179,7 +186,7 @@ mod tests {
         z.spawn(Vec3::ZERO, 3.0, false, &mut rng);
         assert!(z.ram(10.0));
         for _ in 0..200 {
-            z.step(1.0 / 60.0, Vec3::ZERO, &mut rng, 1.0);
+            z.step(1.0 / 60.0, Vec3::ZERO, &mut rng, 1.0, &[]);
         }
         assert_eq!(z.state, ZombieState::Gone);
     }
