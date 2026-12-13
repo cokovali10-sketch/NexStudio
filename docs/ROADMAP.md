@@ -44,7 +44,7 @@ video editing, full CAD accuracy.
   sculpt brushes, shape keys, auto-weight rigging.
 - Animation: clips, timeline, Hermite interpolation, state machine, NLA stack.
 - NEX integration: lint/run, scene import, optional FFI.
-- Quality: ~227 unit tests, headless smoke + screenshot, CI.
+- Quality: ~232 unit tests, headless smoke + screenshot, CI.
 
 **Honest gaps:** triangle-only mesh editing, normal-map/tangent robustness,
 shadows are a single 2048 map with 3×3 PCF (no cascades), post FX stop at
@@ -195,7 +195,9 @@ Demo: build and run a small playable level with physics, AI and audio.
   voices, distance attenuation/panning, master volume/mute, cpal output with
   silent fallback; entity `sound` fields loop in play mode and `nex-player`).
   Music streaming and ducking remain.
-- Input mapping (keyboard/mouse/gamepad), rebinding.
+- ✅ Input mapping done: rebindable keyboard bindings persisted per project
+  (World → Keys, conflict warnings) and gilrs gamepad merged into play input
+  in editor and `nex-player`.
 - 🟡 Game save/load done (versioned `SaveData`, F6/F8 in editor play and
   `nex-player`, auto-load at player startup). Settings screens and
   localization hooks remain.

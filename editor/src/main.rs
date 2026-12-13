@@ -109,6 +109,10 @@ pub(crate) struct App {
     pub(crate) renderer: Option<Renderer>,
     /// Shared audio mixer (game SFX + spatial scene sounds); the output
     /// stream is opened in `resumed` and stays silent if no device exists.
+    /// Connected gamepad (gilrs), polled during play; `None` = keyboard only.
+    pub(crate) gamepad: Option<nex_engine::Gamepad>,
+    /// Binding field awaiting a key press for rebinding (World panel).
+    pub(crate) rebinding: Option<String>,
     pub(crate) audio: nex_audio::SharedMixer,
     pub(crate) audio_stream: Option<nex_audio::OutputStream>,
     pub(crate) audio_collect: Option<nex_audio::ClipId>,
@@ -268,6 +272,8 @@ impl App {
             egui_state: None,
             egui_renderer: None,
             renderer: None,
+            gamepad: nex_engine::Gamepad::new(),
+            rebinding: None,
             audio: nex_audio::Mixer::shared(48_000),
             audio_stream: None,
             audio_collect: None,

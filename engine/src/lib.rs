@@ -9,6 +9,7 @@ pub mod editable;
 pub mod game;
 pub mod gltf_export;
 pub mod gltf_import;
+pub mod input;
 pub mod lod;
 pub mod math;
 pub mod mesh;
@@ -37,6 +38,9 @@ pub use game::{
     GameLevel, GamePhase, GameSession, GameUpdate, MoverDef, PlayerController, PlayerInput,
     SAVE_VERSION, SaveData, ScriptSection, TriggerVolume, neon_arena, parse_script, read_save,
     script_errors, write_save,
+};
+pub use input::{
+    BINDING_FIELDS, Gamepad, KeyBindings, PadFrame, binding_label, keycode_from_name, pad_frame,
 };
 pub use math::{Mat4, Quat, Vec3};
 pub use modifiers::{Axis, Modifier, apply_stack};

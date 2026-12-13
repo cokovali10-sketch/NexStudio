@@ -321,24 +321,44 @@ impl App {
     /// Per-frame game update: input, fixed-step simulation, pickup bursts
     /// and the first-person camera (with a sprint FOV kick).
     pub(crate) fn update_game_mode(&mut self, dt: f32) {
-        let (input, restart, pause, save, load) = self.egui_ctx.input(|i| {
-            let f = (i.key_down(egui::Key::W) || i.key_down(egui::Key::ArrowUp)) as i32
-                - (i.key_down(egui::Key::S) || i.key_down(egui::Key::ArrowDown)) as i32;
-            let r = (i.key_down(egui::Key::D) || i.key_down(egui::Key::ArrowRight)) as i32
-                - (i.key_down(egui::Key::A) || i.key_down(egui::Key::ArrowLeft)) as i32;
+        let bindings = self.scene.world.key_bindings.clone();
+        let bound = |field: &str| bindings.get(field).and_then(egui_key_from_name);
+        let (mut input, restart, mut pause, save, load) = self.egui_ctx.input(|i| {
+            let held = |field: &str| bound(field).is_some_and(|k| i.key_down(k));
+            let pressed = |field: &str| bound(field).is_some_and(|k| i.key_pressed(k));
+            // Arrow keys always work as a supplement to the bound movement keys.
+            let f = (held("forward") || i.key_down(egui::Key::ArrowUp)) as i32
+                - (held("back") || i.key_down(egui::Key::ArrowDown)) as i32;
+            let r = (held("right") || i.key_down(egui::Key::ArrowRight)) as i32
+                - (held("left") || i.key_down(egui::Key::ArrowLeft)) as i32;
             (
                 PlayerInput {
                     move_forward: f as f32,
                     move_right: r as f32,
-                    sprint: i.modifiers.shift,
-                    jump_pressed: i.key_pressed(egui::Key::Space),
+                    sprint: i.modifiers.shift || held("sprint"),
+                    jump_pressed: pressed("jump"),
                 },
-                i.key_pressed(egui::Key::R),
-                i.key_pressed(egui::Key::P),
-                i.key_pressed(egui::Key::F6),
-                i.key_pressed(egui::Key::F8),
+                pressed("restart"),
+                pressed("pause"),
+                pressed("save"),
+                pressed("load"),
             )
         });
+
+        // Gamepad merges on top of the keyboard (axes clamp, edges OR in).
+        if let Some(pad) = self.gamepad.as_mut() {
+            let frame = pad.poll();
+            input.move_forward = (input.move_forward + frame.input.move_forward).clamp(-1.0, 1.0);
+            input.move_right = (input.move_right + frame.input.move_right).clamp(-1.0, 1.0);
+            input.sprint |= frame.input.sprint;
+            input.jump_pressed |= frame.input.jump_pressed;
+            pause |= frame.pause_pressed;
+            if let Some(session) = self.game_session.as_mut() {
+                session
+                    .player
+                    .add_look_degrees(frame.look_deg_per_sec.0 * dt, frame.look_deg_per_sec.1 * dt);
+            }
+        }
 
         if restart && let Some(session) = self.game_session.as_mut() {
             session.reset(&mut self.scene);
@@ -532,11 +552,25 @@ impl App {
             Color32::from_rgba_unmultiplied(205, 230, 245, 235),
         );
 
-        // Controls hint (bottom-left).
+        // Controls hint (bottom-left), from the active bindings.
+        let b = &self.scene.world.key_bindings;
+        let lbl = |f: &str| nex_engine::binding_label(b.get(f).unwrap_or("?"));
         painter.text(
             rect.min + egui::vec2(10.0, rect.height() - 34.0),
             Align2::LEFT_TOP,
-            "WASD move · Shift sprint · Space jump · mouse look · P pause · R restart · F6 save · F8 load · Esc editor",
+            format!(
+                "move {}/{}/{}/{} · sprint {} · jump {} · mouse look · pause {} · restart {} · save {} · load {} · Esc editor · gamepad ok",
+                lbl("forward"),
+                lbl("back"),
+                lbl("left"),
+                lbl("right"),
+                lbl("sprint"),
+                lbl("jump"),
+                lbl("pause"),
+                lbl("restart"),
+                lbl("save"),
+                lbl("load"),
+            ),
             FontId::proportional(12.5),
             Color32::from_rgba_unmultiplied(180, 200, 220, 190),
         );
@@ -601,5 +635,147 @@ impl App {
             }
             GamePhase::Playing => {}
         }
+    }
+}
+
+/// Map a canonical binding name (`"KeyW"`, `"ShiftLeft"`, `"F6"`…) to an
+/// egui key, for play-mode keyboard input driven by `KeyBindings`.
+pub(crate) fn egui_key_from_name(name: &str) -> Option<egui::Key> {
+    use egui::Key;
+    Some(match name {
+        "Space" => Key::Space,
+        "Escape" => Key::Escape,
+        "Enter" => Key::Enter,
+        "Tab" => Key::Tab,
+        // No egui Shift key exists; sprint-on-Shift works via modifiers.shift.
+        "ArrowUp" => Key::ArrowUp,
+        "ArrowDown" => Key::ArrowDown,
+        "ArrowLeft" => Key::ArrowLeft,
+        "ArrowRight" => Key::ArrowRight,
+        _ => {
+            if let Some(letter) = name.strip_prefix("Key") {
+                match letter {
+                    "A" => Key::A,
+                    "B" => Key::B,
+                    "C" => Key::C,
+                    "D" => Key::D,
+                    "E" => Key::E,
+                    "F" => Key::F,
+                    "G" => Key::G,
+                    "H" => Key::H,
+                    "I" => Key::I,
+                    "J" => Key::J,
+                    "K" => Key::K,
+                    "L" => Key::L,
+                    "M" => Key::M,
+                    "N" => Key::N,
+                    "O" => Key::O,
+                    "P" => Key::P,
+                    "Q" => Key::Q,
+                    "R" => Key::R,
+                    "S" => Key::S,
+                    "T" => Key::T,
+                    "U" => Key::U,
+                    "V" => Key::V,
+                    "W" => Key::W,
+                    "X" => Key::X,
+                    "Y" => Key::Y,
+                    "Z" => Key::Z,
+                    _ => return None,
+                }
+            } else if let Ok(num) = name.strip_prefix('F').unwrap_or("").parse::<u32>() {
+                match num {
+                    1 => Key::F1,
+                    2 => Key::F2,
+                    3 => Key::F3,
+                    4 => Key::F4,
+                    5 => Key::F5,
+                    6 => Key::F6,
+                    7 => Key::F7,
+                    8 => Key::F8,
+                    9 => Key::F9,
+                    10 => Key::F10,
+                    11 => Key::F11,
+                    12 => Key::F12,
+                    _ => return None,
+                }
+            } else {
+                return None;
+            }
+        }
+    })
+}
+
+/// Inverse of [`egui_key_from_name`], for the rebind capture in the World
+/// panel (`None` for keys we cannot bind).
+pub(crate) fn key_name_from_egui(key: egui::Key) -> Option<String> {
+    use egui::Key;
+    Some(
+        match key {
+            Key::Space => "Space",
+            Key::Escape => "Escape",
+            Key::Enter => "Enter",
+            Key::Tab => "Tab",
+            Key::ArrowUp => "ArrowUp",
+            Key::ArrowDown => "ArrowDown",
+            Key::ArrowLeft => "ArrowLeft",
+            Key::ArrowRight => "ArrowRight",
+            Key::A => "KeyA",
+            Key::B => "KeyB",
+            Key::C => "KeyC",
+            Key::D => "KeyD",
+            Key::E => "KeyE",
+            Key::F => "KeyF",
+            Key::G => "KeyG",
+            Key::H => "KeyH",
+            Key::I => "KeyI",
+            Key::J => "KeyJ",
+            Key::K => "KeyK",
+            Key::L => "KeyL",
+            Key::M => "KeyM",
+            Key::N => "KeyN",
+            Key::O => "KeyO",
+            Key::P => "KeyP",
+            Key::Q => "KeyQ",
+            Key::R => "KeyR",
+            Key::S => "KeyS",
+            Key::T => "KeyT",
+            Key::U => "KeyU",
+            Key::V => "KeyV",
+            Key::W => "KeyW",
+            Key::X => "KeyX",
+            Key::Y => "KeyY",
+            Key::Z => "KeyZ",
+            Key::F1 => "F1",
+            Key::F2 => "F2",
+            Key::F3 => "F3",
+            Key::F4 => "F4",
+            Key::F5 => "F5",
+            Key::F6 => "F6",
+            Key::F7 => "F7",
+            Key::F8 => "F8",
+            Key::F9 => "F9",
+            Key::F10 => "F10",
+            Key::F11 => "F11",
+            Key::F12 => "F12",
+            _ => return None,
+        }
+        .to_string(),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{egui_key_from_name, key_name_from_egui};
+
+    #[test]
+    fn binding_names_roundtrip_through_egui_keys() {
+        for name in ["KeyW", "KeyP", "Space", "ArrowUp", "F6", "Escape"] {
+            let key = egui_key_from_name(name).unwrap();
+            assert_eq!(key_name_from_egui(key).as_deref(), Some(name));
+        }
+        assert_eq!(egui_key_from_name("ShiftLeft"), None); // via modifiers instead
+        assert_eq!(egui_key_from_name("Banana"), None);
+        assert_eq!(key_name_from_egui(egui::Key::Backspace), None);
     }
 }

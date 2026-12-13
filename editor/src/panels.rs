@@ -1120,6 +1120,65 @@ impl App {
                 changed |= ui.checkbox(&mut world.audio_muted, "Muted").changed();
 
                 ui.separator();
+                egui::CollapsingHeader::new("Keys (rebindable)")
+                    .default_open(false)
+                    .show(ui, |ui| {
+                        // Capture the next key press for the armed binding.
+                        if self.rebinding.is_some() {
+                            let pressed = ui.ctx().input(|i| {
+                                i.events.iter().find_map(|e| match e {
+                                    egui::Event::Key {
+                                        key, pressed: true, ..
+                                    } => Some(*key),
+                                    _ => None,
+                                })
+                            });
+                            if let Some(key) = pressed {
+                                let field = self.rebinding.clone().unwrap();
+                                if key != egui::Key::Escape
+                                    && let Some(name) = crate::game_mode::key_name_from_egui(key)
+                                {
+                                    world.key_bindings.set(&field, &name);
+                                    changed = true;
+                                }
+                                self.rebinding = None;
+                            }
+                        }
+                        for (field, label) in [
+                            ("forward", "Forward"),
+                            ("back", "Back"),
+                            ("left", "Left"),
+                            ("right", "Right"),
+                            ("sprint", "Sprint"),
+                            ("jump", "Jump"),
+                            ("pause", "Pause"),
+                            ("restart", "Restart"),
+                            ("save", "Save"),
+                            ("load", "Load"),
+                        ] {
+                            ui.horizontal(|ui| {
+                                ui.label(label);
+                                let listening = self.rebinding.as_deref() == Some(field);
+                                let text = if listening {
+                                    "press a key…".to_string()
+                                } else {
+                                    nex_engine::binding_label(
+                                        world.key_bindings.get(field).unwrap_or("?"),
+                                    )
+                                };
+                                if ui.button(text).clicked() {
+                                    self.rebinding = Some(field.to_string());
+                                }
+                            });
+                        }
+                        for conflict in world.key_bindings.conflicts() {
+                            ui.label(
+                                RichText::new(conflict).color(Color32::from_rgb(255, 150, 110)),
+                            );
+                        }
+                    });
+
+                ui.separator();
                 if ui.button("Reset lighting").clicked() {
                     world = nex_engine::World::default();
                     changed = true;

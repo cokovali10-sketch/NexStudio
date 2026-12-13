@@ -258,6 +258,7 @@ struct PlayerApp {
     jump_queued: bool,
     pointer_locked: bool,
     particles: Vec<Particle>,
+    gamepad: Option<nex_engine::Gamepad>,
     audio: nex_audio::SharedMixer,
     audio_stream: Option<nex_audio::OutputStream>,
     audio_collect: Option<nex_audio::ClipId>,
@@ -309,17 +310,32 @@ impl PlayerApp {
     }
 
     fn input(&self) -> PlayerInput {
-        let held = |c: KeyCode| self.keys.contains(&c);
-        let f = (held(KeyCode::KeyW) || held(KeyCode::ArrowUp)) as i32
-            - (held(KeyCode::KeyS) || held(KeyCode::ArrowDown)) as i32;
-        let r = (held(KeyCode::KeyD) || held(KeyCode::ArrowRight)) as i32
-            - (held(KeyCode::KeyA) || held(KeyCode::ArrowLeft)) as i32;
+        let bindings = &self.scene.world.key_bindings;
+        let held = |field: &str| bindings.code(field).is_some_and(|c| self.keys.contains(&c));
+        let held_code = |c: KeyCode| self.keys.contains(&c);
+        // Arrow keys always supplement the bound movement keys.
+        let f = (held("forward") || held_code(KeyCode::ArrowUp)) as i32
+            - (held("back") || held_code(KeyCode::ArrowDown)) as i32;
+        let r = (held("right") || held_code(KeyCode::ArrowRight)) as i32
+            - (held("left") || held_code(KeyCode::ArrowLeft)) as i32;
         PlayerInput {
             move_forward: f as f32,
             move_right: r as f32,
-            sprint: held(KeyCode::ShiftLeft) || held(KeyCode::ShiftRight),
+            sprint: held("sprint")
+                || held_code(KeyCode::ShiftLeft)
+                || held_code(KeyCode::ShiftRight),
             jump_pressed: self.jump_queued,
         }
+    }
+
+    fn toggle_pause(&mut self) {
+        self.session.toggle_pause();
+        let locked = self.session.phase == GamePhase::Playing;
+        if let Ok(mut mixer) = self.audio.lock() {
+            mixer.set_muted(!locked || self.audio_muted);
+            mixer.set_master_volume(self.audio_volume);
+        }
+        self.set_cursor(locked);
     }
 
     fn update_title(&self) {
@@ -354,8 +370,21 @@ impl PlayerApp {
         let dt = self.last_frame.elapsed().as_secs_f32().clamp(0.0, 0.05);
         self.last_frame = Instant::now();
 
-        let input = self.input();
+        let mut input = self.input();
         self.jump_queued = false;
+        if let Some(pad) = self.gamepad.as_mut() {
+            let frame = pad.poll();
+            input.move_forward = (input.move_forward + frame.input.move_forward).clamp(-1.0, 1.0);
+            input.move_right = (input.move_right + frame.input.move_right).clamp(-1.0, 1.0);
+            input.sprint |= frame.input.sprint;
+            input.jump_pressed |= frame.input.jump_pressed;
+            if frame.pause_pressed {
+                self.toggle_pause();
+            }
+            self.session
+                .player
+                .add_look_degrees(frame.look_deg_per_sec.0 * dt, frame.look_deg_per_sec.1 * dt);
+        }
         let events = self.session.update(dt, input, &mut self.scene);
         if let Ok(mut mixer) = self.audio.lock() {
             let p = &self.session.player;
@@ -604,25 +633,20 @@ impl ApplicationHandler for PlayerApp {
                 match event.state {
                     ElementState::Pressed => {
                         self.keys.insert(code);
-                        match code {
-                            KeyCode::Escape => event_loop.exit(),
-                            KeyCode::Space => self.jump_queued = true,
-                            KeyCode::KeyP => {
-                                self.session.toggle_pause();
-                                let locked = self.session.phase == GamePhase::Playing;
-                                if let Ok(mut mixer) = self.audio.lock() {
-                                    mixer.set_muted(!locked || self.audio_muted);
-                                    mixer.set_master_volume(self.audio_volume);
-                                }
-                                self.set_cursor(locked);
-                            }
-                            KeyCode::F6 => self.save_game(),
-                            KeyCode::F8 => self.load_game(),
-                            KeyCode::KeyR => {
-                                self.session.reset(&mut self.scene);
-                                self.set_cursor(true);
-                            }
-                            _ => {}
+                        let b = self.scene.world.key_bindings.clone();
+                        if code == KeyCode::Escape {
+                            event_loop.exit();
+                        } else if b.code("jump") == Some(code) {
+                            self.jump_queued = true;
+                        } else if b.code("pause") == Some(code) {
+                            self.toggle_pause();
+                        } else if b.code("save") == Some(code) {
+                            self.save_game();
+                        } else if b.code("load") == Some(code) {
+                            self.load_game();
+                        } else if b.code("restart") == Some(code) {
+                            self.session.reset(&mut self.scene);
+                            self.set_cursor(true);
                         }
                     }
                     ElementState::Released => {
@@ -727,6 +751,7 @@ fn main() {
         jump_queued: false,
         pointer_locked: false,
         particles: Vec::new(),
+        gamepad: nex_engine::Gamepad::new(),
         audio,
         audio_stream: None,
         audio_collect,

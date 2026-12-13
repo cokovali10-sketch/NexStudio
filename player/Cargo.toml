@@ -12,7 +12,7 @@ name = "nex-player"
 path = "src/main.rs"
 
 [dependencies]
-nex-engine = { path = "../engine" }
+nex-engine = { path = "../engine", features = ["gamepad"] }
 nex-audio = { path = "../audio" }
 wgpu.workspace = true
 winit.workspace = true

@@ -40,6 +40,8 @@ roadmap (M0–M7) so the two can progress independently.
 - Gameplay scripts: in-process per-entity DSL (`on_start`…`on_hazard`;
   show/hide/move/spin/teleport/prefab/win/print/sound) executed by the
   session in both runtimes, with parse errors surfaced in the Inspector.
+- Input: rebindable keyboard bindings (per-project, World → Keys) and gilrs
+  gamepad merged into play input in both runtimes.
 
 ## Gaps for a 60/144 Hz game
 

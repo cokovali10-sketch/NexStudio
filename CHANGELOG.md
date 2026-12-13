@@ -8,6 +8,16 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Gamepad support and rebindable keyboard input: engine `input` module with
+  `KeyBindings` (10 actions stored by key name in `World`, defaults merge
+  into older projects, duplicate detection), a pure `pad_frame` mapping
+  (deadzone, jump/pause edges) and gilrs polling behind the `gamepad`
+  feature (state refresh via event draining; first pad wins; no pad =
+  keyboard only). Editor play and `nex-player` merge pad axes/buttons with
+  bound keys (arrows always supplement movement); World → Keys captures the
+  next key press per binding with conflict warnings; HUD/control hints are
+  generated from the active bindings. CI/release Linux installs
+  `libudev-dev` for gilrs.
 - Gameplay scripts: per-entity `script` text executed in-process by
   `GameSession` in editor play and `nex-player`. Sections
   `on_start`/`on_update`/`on_enter`/`on_exit`/`on_pickup`/`on_hazard`;

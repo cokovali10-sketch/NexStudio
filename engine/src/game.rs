@@ -97,8 +97,13 @@ impl PlayerController {
     /// Mouse look in pixels. Right/down motion turns right/down.
     pub fn add_look(&mut self, delta_x_px: f32, delta_y_px: f32) {
         const SENSITIVITY: f32 = 0.18;
-        self.yaw_deg = (self.yaw_deg - delta_x_px * SENSITIVITY).rem_euclid(360.0);
-        self.pitch_deg = (self.pitch_deg - delta_y_px * SENSITIVITY).clamp(-89.0, 89.0);
+        self.add_look_degrees(delta_x_px * SENSITIVITY, delta_y_px * SENSITIVITY);
+    }
+
+    /// Look by rotation deltas in degrees (gamepad sticks, `PadFrame`).
+    pub fn add_look_degrees(&mut self, dx_deg: f32, dy_deg: f32) {
+        self.yaw_deg = (self.yaw_deg - dx_deg).rem_euclid(360.0);
+        self.pitch_deg = (self.pitch_deg - dy_deg).clamp(-89.0, 89.0);
     }
 
     /// Optional helper for callers that lower input on keydown instead of

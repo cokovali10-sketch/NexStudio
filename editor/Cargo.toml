@@ -8,7 +8,7 @@ rust-version.workspace = true
 description = "Nex Studio editor binary: 3D viewport, Edit Mode modeling tools, node graphs and the NEX diagnostics panel."
 
 [dependencies]
-nex-engine = { path = "../engine" }
+nex-engine = { path = "../engine", features = ["gamepad"] }
 nex-audio = { path = "../audio" }
 nex-scripting = { path = "../nex-scripting" }
 winit.workspace = true

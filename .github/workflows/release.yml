@@ -32,7 +32,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y clang libxkbcommon-dev libwayland-dev \
-            libx11-dev libgl1-mesa-dev zip libasound2-dev
+            libx11-dev libgl1-mesa-dev zip libasound2-dev libudev-dev
 
       - name: Build editor and player (release)
         run: cargo build --release -p nex-editor -p nex-player

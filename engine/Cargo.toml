@@ -7,7 +7,11 @@ repository.workspace = true
 rust-version.workspace = true
 description = "Core engine for Nex Studio: wgpu PBR renderer, scene graph, glTF pipeline, mesh modeling and animation."
 
+[features]
+gamepad = ["dep:gilrs"]
+
 [dependencies]
+gilrs = { version = "0.10", optional = true }
 wgpu.workspace = true
 winit.workspace = true
 bytemuck.workspace = true

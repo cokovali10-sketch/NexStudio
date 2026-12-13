@@ -130,6 +130,9 @@ pub struct World {
     pub audio_volume: f32,
     #[serde(default)]
     pub audio_muted: bool,
+    /// Rebindable gameplay keys (defaults for older projects).
+    #[serde(default)]
+    pub key_bindings: crate::input::KeyBindings,
 }
 
 impl Default for World {
@@ -153,6 +156,7 @@ impl Default for World {
             fog_density: 0.015,
             audio_volume: 0.8,
             audio_muted: false,
+            key_bindings: crate::input::KeyBindings::default(),
         }
     }
 }
@@ -837,6 +841,7 @@ mod tests {
         assert_eq!(loaded.world.audio_volume, 0.8);
         assert!(!loaded.world.audio_muted);
         assert_eq!(World::default().audio_volume, 0.8);
+        assert_eq!(loaded.world.key_bindings.forward, "KeyW");
     }
 
     #[test]
