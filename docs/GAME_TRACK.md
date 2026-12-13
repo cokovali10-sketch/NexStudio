@@ -36,8 +36,8 @@ roadmap (M0–M7) so the two can progress independently.
    alpha-blend/alpha-test pipeline variants and decals.
 5. **Lighting** — clustered forward+ (hundreds of lights), cascaded shadows
    for large worlds, SSAO/SSR as optional passes.
-6. **Post-processing** — HDR bloom, exposure + ACES and FXAA are shipped;
-   still missing TAA, SSAO, DOF, motion blur and lens effects.
+6. **Post-processing** — HDR bloom, exposure + ACES, FXAA and depth SSAO are
+   shipped; still missing TAA, DOF, motion blur and lens effects.
 7. **Streaming** — background glTF import with progress/cancellation is
    shipped; still missing texture streaming, per-frame load budgets and a
    cooked asset format.

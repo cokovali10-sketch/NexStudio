@@ -8,11 +8,12 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- Material AO strength: the scene shader multiplies the per-entity AO (ORM
-  map and instance params) by a global factor, exposed as `--ssao X`
-  (default 1.0 = neutral; `--nossao` = 0). This is an ambient-occlusion
-  scale, not a screen-space SSAO pass, which is still on the roadmap. The
-  value travels through the `Globals` uniform block.
+- Screen-space ambient occlusion (SSAO): a half-resolution depth-based pass
+  reconstructs view-space positions and normals, samples a 12-tap hemisphere
+  kernel, blurs the result and composites it into the HDR chain before
+  tonemapping. Strength is `--ssao X` (default 0.6, 0..1); `--nossao`
+  disables the pass. Per-entity material AO still comes from the ORM map.
+  The AO and blur passes have their own GPU timestamp pair.
 - Screen-size LOD selection: each uploaded mesh reports its bounding
   radius, and the LOD thresholds scale with radius × world scale using the
   world-space distance to the camera. Huge imported models keep full detail

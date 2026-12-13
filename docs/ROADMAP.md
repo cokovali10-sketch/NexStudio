@@ -44,12 +44,12 @@ video editing, full CAD accuracy.
   sculpt brushes, shape keys, auto-weight rigging.
 - Animation: clips, timeline, Hermite interpolation, state machine, NLA stack.
 - NEX integration: lint/run, scene import, optional FFI.
-- Quality: ~198 unit tests, headless smoke + screenshot, CI.
+- Quality: ~199 unit tests, headless smoke + screenshot, CI.
 
 **Honest gaps:** triangle-only mesh editing, normal-map/tangent robustness,
 shadows are a single 2048 map with 3×3 PCF (no cascades), post FX stop at
-bloom + ACES + FXAA (no SSAO/TAA/DOF/motion blur yet), no audio, several
-features are demo-driven rather than general.
+bloom + ACES + FXAA + depth SSAO (no TAA/DOF/motion blur yet), no audio,
+several features are demo-driven rather than general.
 
 ---
 

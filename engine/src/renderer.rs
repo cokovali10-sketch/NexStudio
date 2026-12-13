@@ -49,9 +49,6 @@ struct Globals {
     fog: [f32; 4],
     /// x = exposure (radiance multiplier before tonemapping), yzw reserved.
     post: [f32; 4],
-    /// Global material-AO strength (1 = neutral, 0 = no AO).
-    ssao: f32,
-    pad: [f32; 3],
 }
 
 #[repr(C)]
@@ -101,8 +98,9 @@ struct GpuMesh {
 }
 
 /// Timestamp indices in the GPU query set: begin/end pairs for the shadow
-/// pass, the main scene pass and the five post passes.
-const TS_COUNT: u32 = 14;
+/// pass, the main scene pass and the seven post passes (SSAO + blur, bloom
+/// bright + two blurs, tonemap, FXAA).
+const TS_COUNT: u32 = 18;
 const GPU_READBACK_SLOTS: usize = 4;
 
 /// One staging slot for asynchronous timestamp readback.
@@ -198,8 +196,8 @@ pub struct Renderer {
     pub bloom: f32,
     /// Radiance multiplier applied before tonemapping (1.0 = neutral).
     pub exposure: f32,
-    /// Global material-AO strength (1 = neutral, 0 = no AO). This is an
-    /// ambient-occlusion scale, not a screen-space SSAO pass.
+    /// Screen-space AO strength: 0 disables the composite, 1 is full
+    /// strength (default 0.6).
     pub ssao: f32,
     pub stats: RenderStats,
 }
@@ -220,6 +218,8 @@ pub struct RenderStats {
     pub gpu_shadow_ms: f32,
     /// GPU time of the main scene pass, in milliseconds.
     pub gpu_scene_ms: f32,
+    /// GPU time of the SSAO + blur passes, in milliseconds.
+    pub gpu_ssao_ms: f32,
     /// GPU time of the bloom bright + both blur passes, in milliseconds.
     pub gpu_bloom_ms: f32,
     /// GPU time of the tonemap pass, in milliseconds.
@@ -233,6 +233,7 @@ impl RenderStats {
     pub fn gpu_total_ms(&self) -> f32 {
         self.gpu_shadow_ms
             + self.gpu_scene_ms
+            + self.gpu_ssao_ms
             + self.gpu_bloom_ms
             + self.gpu_tonemap_ms
             + self.gpu_fxaa_ms
@@ -349,8 +350,6 @@ impl Renderer {
                 world.fog_density,
             ],
             post: [1.0, 0.0, 0.0, 0.0],
-            ssao: 1.0,
-            pad: [0.0; 3],
         };
         let globals_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("globals"),
@@ -1302,7 +1301,7 @@ impl Renderer {
             fxaa: true,
             bloom: 0.35,
             exposure: 1.0,
-            ssao: 1.0,
+            ssao: 0.6,
             stats: RenderStats::default(),
         })
     }
@@ -1405,6 +1404,11 @@ impl Renderer {
                     };
                     self.stats.gpu_shadow_ms = ms(0, 1);
                     self.stats.gpu_scene_ms = ms(2, 3);
+                    self.stats.gpu_ssao_ms = if self.ssao > 0.0 {
+                        ms(14, 15) + ms(16, 17)
+                    } else {
+                        0.0
+                    };
                     self.stats.gpu_bloom_ms = ms(4, 5) + ms(6, 7) + ms(8, 9);
                     self.stats.gpu_tonemap_ms = ms(10, 11);
                     self.stats.gpu_fxaa_ms = ms(12, 13);
@@ -1430,7 +1434,7 @@ impl Renderer {
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
             format: wgpu::TextureFormat::Depth32Float,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
         self.depth_view = Some(texture.create_view(&wgpu::TextureViewDescriptor::default()));
@@ -1498,6 +1502,7 @@ impl Renderer {
             (rect.height.floor() as u32).clamp(1, self.config.height.saturating_sub(y).max(1));
 
         let aspect = width as f32 / height as f32;
+        let projection = camera.projection(aspect);
         let world = &scene.world;
         let sun = world.sun_dir();
         let globals = Globals {
@@ -1570,8 +1575,6 @@ impl Renderer {
                 world.fog_density,
             ],
             post: [self.exposure.max(0.001), 0.0, 0.0, 0.0],
-            ssao: self.ssao,
-            pad: [0.0; 3],
         };
         self.queue
             .write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
@@ -1944,9 +1947,12 @@ impl Renderer {
 
         // --- Bloom + tonemap + FXAA ------------------------------------------
         self.post.record(
+            &self.device,
             encoder,
             &self.queue,
             target,
+            self.depth_view.as_ref().expect("depth view created"),
+            projection,
             crate::post::Rect {
                 x,
                 y,
@@ -1956,14 +1962,18 @@ impl Renderer {
             self.exposure,
             self.bloom,
             self.fxaa,
+            self.ssao,
             self.gpu_query_set.as_ref(),
         );
-        self.stats.draw_calls += 5;
+        self.stats.draw_calls += if self.ssao > 0.0 { 7 } else { 5 };
 
         // Resolve this frame's pass timestamps into the next idle staging
         // slot; poll_gpu_times() maps it asynchronously after submit.
         if let (Some(query_set), Some(resolve)) = (&self.gpu_query_set, &self.gpu_resolve_buffer) {
-            encoder.resolve_query_set(query_set, 0..TS_COUNT, resolve, 0);
+            // The SSAO passes are skipped when the effect is off, and a
+            // resolve may not include timestamps that were never written.
+            let used = if self.ssao > 0.0 { TS_COUNT } else { 14 };
+            encoder.resolve_query_set(query_set, 0..used, resolve, 0);
             let slot_count = self.gpu_readbacks.len();
             let start = self.gpu_readback_cursor;
             let slot_idx = (0..slot_count).find_map(|offset| {
@@ -1977,7 +1987,7 @@ impl Renderer {
                     0,
                     &self.gpu_readbacks[idx].buffer,
                     0,
-                    TS_COUNT as u64 * 8,
+                    used as u64 * 8,
                 );
                 self.gpu_readback_cursor = (idx + 1) % slot_count;
             }
@@ -2405,8 +2415,6 @@ impl Renderer {
             spot_color: [0.0, 0.0, 0.0, 0.0],
             fog: [0.55, 0.62, 0.75, 0.015],
             post: [self.exposure.max(0.001), 0.0, 0.0, 0.0],
-            ssao: self.ssao,
-            pad: [0.0; 3],
         };
         self.queue
             .write_buffer(&self.globals_buffer, 0, bytemuck::bytes_of(&globals));
