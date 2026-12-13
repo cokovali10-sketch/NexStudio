@@ -89,7 +89,7 @@ impl App {
             Level::Info,
             format!(
                 "Play mode: {} — WASD move · Shift sprint · Space jump · \
-                 mouse look · P pause · R restart · Esc exit",
+                 mouse look · P pause · R restart · F6 save · F8 load · Esc exit",
                 self.game_title
             ),
         );
@@ -222,6 +222,39 @@ impl App {
         );
     }
 
+    /// Save file next to the project (`<project>.save.json`).
+    fn save_path(&self) -> std::path::PathBuf {
+        self.project_path.with_extension("save.json")
+    }
+
+    fn save_game(&mut self) {
+        let Some(session) = &self.game_session else {
+            return;
+        };
+        let data = session.snapshot(&self.scene);
+        let path = self.save_path();
+        match nex_engine::write_save(&path, &data) {
+            Ok(()) => self.log(Level::Info, format!("Game saved ({})", path.display())),
+            Err(e) => self.log(Level::Error, format!("Save failed: {e}")),
+        }
+    }
+
+    fn load_game(&mut self) {
+        let path = self.save_path();
+        match nex_engine::read_save(&path) {
+            Ok(data) => {
+                let Some(session) = self.game_session.as_mut() else {
+                    return;
+                };
+                match session.restore(&data, &mut self.scene) {
+                    Ok(()) => self.log(Level::Info, format!("Game loaded ({})", path.display())),
+                    Err(e) => self.log(Level::Error, format!("Load failed: {e}")),
+                }
+            }
+            Err(e) => self.log(Level::Warn, format!("No game to load: {e}")),
+        }
+    }
+
     fn audio_play_win(&self) {
         let (Some(clip), Ok(mut mixer)) = (self.audio_win, self.audio.lock()) else {
             return;
@@ -288,7 +321,7 @@ impl App {
     /// Per-frame game update: input, fixed-step simulation, pickup bursts
     /// and the first-person camera (with a sprint FOV kick).
     pub(crate) fn update_game_mode(&mut self, dt: f32) {
-        let (input, restart, pause) = self.egui_ctx.input(|i| {
+        let (input, restart, pause, save, load) = self.egui_ctx.input(|i| {
             let f = (i.key_down(egui::Key::W) || i.key_down(egui::Key::ArrowUp)) as i32
                 - (i.key_down(egui::Key::S) || i.key_down(egui::Key::ArrowDown)) as i32;
             let r = (i.key_down(egui::Key::D) || i.key_down(egui::Key::ArrowRight)) as i32
@@ -302,6 +335,8 @@ impl App {
                 },
                 i.key_pressed(egui::Key::R),
                 i.key_pressed(egui::Key::P),
+                i.key_pressed(egui::Key::F6),
+                i.key_pressed(egui::Key::F8),
             )
         });
 
@@ -327,6 +362,13 @@ impl App {
                 }
                 GamePhase::Won => {}
             }
+        }
+
+        if save {
+            self.save_game();
+        }
+        if load {
+            self.load_game();
         }
 
         let (events, won_time, eye, yaw_deg, pitch_deg, sprinting, forward) = {
@@ -470,7 +512,7 @@ impl App {
         painter.text(
             rect.min + egui::vec2(10.0, rect.height() - 34.0),
             Align2::LEFT_TOP,
-            "WASD move · Shift sprint · Space jump · mouse look · P pause · R restart · Esc editor",
+            "WASD move · Shift sprint · Space jump · mouse look · P pause · R restart · F6 save · F8 load · Esc editor",
             FontId::proportional(12.5),
             Color32::from_rgba_unmultiplied(180, 200, 220, 190),
         );

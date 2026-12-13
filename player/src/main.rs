@@ -39,10 +39,12 @@ Options:
   --bloom X          Bloom intensity (default 0.35)
   --volume X         Master audio volume 0..1 (default: project setting)
   --mute             Mute audio
+  --save-file PATH   Save slot file (default: <project>.save.json)
+  --ignore-save      Do not auto-load an existing save
   -h, --help         Show this help
 
 Controls: WASD/arrows move · Shift sprint · Space jump · mouse look ·
-P pause · R restart · Esc quit
+P pause · R restart · F6 save · F8 load · Esc quit
 ";
 
 #[derive(Debug, Default)]
@@ -58,6 +60,8 @@ struct PlayerArgs {
     bloom: Option<f32>,
     mute: bool,
     volume: Option<f32>,
+    save_file: Option<PathBuf>,
+    ignore_save: bool,
 }
 
 fn parse_args<I: Iterator<Item = String>>(mut iter: I) -> Result<PlayerArgs, String> {
@@ -67,6 +71,11 @@ fn parse_args<I: Iterator<Item = String>>(mut iter: I) -> Result<PlayerArgs, Str
             "--arena" => args.arena = true,
             "--novsync" => args.novsync = true,
             "--mute" => args.mute = true,
+            "--ignore-save" => args.ignore_save = true,
+            "--save-file" => {
+                let v = iter.next().ok_or("--save-file needs a path")?;
+                args.save_file = Some(PathBuf::from(v));
+            }
             "--volume" => {
                 let v = iter.next().ok_or("--volume needs a value")?;
                 let parsed: f32 = v
@@ -237,6 +246,7 @@ fn spawn_collect_burst(particles: &mut Vec<Particle>, at: Vec3) {
 
 struct PlayerApp {
     args: PlayerArgs,
+    save_path: PathBuf,
     title: String,
     base_dir: PathBuf,
     scene: Scene,
@@ -277,6 +287,24 @@ impl PlayerApp {
             let _ = window.set_cursor_grab(CursorGrabMode::None);
             window.set_cursor_visible(true);
             self.pointer_locked = false;
+        }
+    }
+
+    fn save_game(&mut self) {
+        let data = self.session.snapshot(&self.scene);
+        match nex_engine::write_save(&self.save_path, &data) {
+            Ok(()) => println!("nex-player: game saved ({})", self.save_path.display()),
+            Err(e) => eprintln!("nex-player: save failed: {e}"),
+        }
+    }
+
+    fn load_game(&mut self) {
+        match nex_engine::read_save(&self.save_path) {
+            Ok(data) => match self.session.restore(&data, &mut self.scene) {
+                Ok(()) => println!("nex-player: game loaded ({})", self.save_path.display()),
+                Err(e) => eprintln!("nex-player: load failed: {e}"),
+            },
+            Err(e) => eprintln!("nex-player: no game to load: {e}"),
         }
     }
 
@@ -516,7 +544,7 @@ impl ApplicationHandler for PlayerApp {
         self.set_cursor(true);
         self.last_frame = Instant::now();
         println!(
-            "nex-player: {} — WASD move · Shift sprint · Space jump · mouse look · P pause · R restart · Esc quit",
+            "nex-player: {} — WASD move · Shift sprint · Space jump · mouse look · P pause · R restart · F6 save · F8 load · Esc quit",
             self.title
         );
     }
@@ -553,6 +581,8 @@ impl ApplicationHandler for PlayerApp {
                                 }
                                 self.set_cursor(locked);
                             }
+                            KeyCode::F6 => self.save_game(),
+                            KeyCode::F8 => self.load_game(),
                             KeyCode::KeyR => {
                                 self.session.reset(&mut self.scene);
                                 self.set_cursor(true);
@@ -605,8 +635,25 @@ fn main() {
             std::process::exit(1);
         }
     };
-    let scene = level.scene.clone();
-    let session = GameSession::from_level(level);
+    let mut scene = level.scene.clone();
+    let mut session = GameSession::from_level(level);
+
+    let save_path = args
+        .save_file
+        .clone()
+        .unwrap_or_else(|| match &args.project {
+            Some(p) => p.with_extension("save.json"),
+            None => PathBuf::from("neon-arena.save.json"),
+        });
+    if !args.ignore_save && save_path.exists() {
+        match nex_engine::read_save(&save_path) {
+            Ok(data) => match session.restore(&data, &mut scene) {
+                Ok(()) => println!("nex-player: save loaded ({})", save_path.display()),
+                Err(e) => eprintln!("nex-player: save ignored: {e}"),
+            },
+            Err(e) => eprintln!("nex-player: save ignored: {e}"),
+        }
+    }
 
     // Audio: project world settings, overridden by CLI flags.
     let audio_volume = args.volume.unwrap_or(scene.world.audio_volume);
@@ -633,6 +680,7 @@ fn main() {
 
     let mut app = PlayerApp {
         args,
+        save_path,
         title,
         base_dir,
         scene,

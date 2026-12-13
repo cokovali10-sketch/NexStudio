@@ -32,6 +32,8 @@ roadmap (M0–M7) so the two can progress independently.
   and `nex-player` match.
 - Prefabs: subtree templates saved in the project and stamped back into the
   scene at the 3D cursor (Inspector create, Asset Browser instantiate).
+- Game saves: versioned `SaveData` snapshots (player, timer, pickups,
+  triggers) with F6/F8 in editor play and `nex-player` auto-load.
 
 ## Gaps for a 60/144 Hz game
 

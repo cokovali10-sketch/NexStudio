@@ -8,6 +8,12 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Game saves: versioned `SaveData` snapshots of a run (player transform,
+  elapsed time, collected pickups, trigger fired flags, managed-target
+  visibility) with `GameSession::snapshot`/`restore` and JSON
+  `write_save`/`read_save` helpers. F6 saves and F8 loads in editor play
+  mode (file next to the project) and in `nex-player`, which also
+  auto-loads its save slot at startup (`--save-file`, `--ignore-save`).
 - Prefabs: per-project entity templates (`Scene.prefabs`, persisted through
   `ProjectFile` with defaults for older projects). `create_prefab_from_subtree`
   captures a root entity plus descendants (root first, parent indices

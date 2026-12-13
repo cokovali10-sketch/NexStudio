@@ -34,8 +34,8 @@ pub use boolean::{BoolOp, boolean};
 pub use camera::Camera;
 pub use editable::EditableMesh;
 pub use game::{
-    GameLevel, GamePhase, GameSession, GameUpdate, PlayerController, PlayerInput, TriggerVolume,
-    neon_arena,
+    GameLevel, GamePhase, GameSession, GameUpdate, PlayerController, PlayerInput, SAVE_VERSION,
+    SaveData, TriggerVolume, neon_arena, read_save, write_save,
 };
 pub use math::{Mat4, Quat, Vec3};
 pub use modifiers::{Axis, Modifier, apply_stack};

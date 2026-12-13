@@ -9,6 +9,8 @@
 use crate::math::Vec3;
 use crate::physics::{CharacterController, Collider};
 use crate::scene::{Entity, GameplayRole, Primitive, Scene, TriggerAction, World};
+use serde::{Deserialize, Serialize};
+use std::path::Path;
 
 /// Player AABB half-extents (0.7 m wide, 1.8 m tall).
 pub const PLAYER_HALF: Vec3 = Vec3::new(0.35, 0.9, 0.35);
@@ -361,6 +363,39 @@ struct TriggerState {
     fired: bool,
 }
 
+/// Current save-file format version.
+pub const SAVE_VERSION: u32 = 1;
+
+/// A serializable snapshot of one run: player transform, elapsed time,
+/// pickup collection, trigger arming and managed-target visibility.
+/// Written as JSON via [`write_save`] / read back with [`read_save`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SaveData {
+    pub version: u32,
+    /// Player feet position.
+    pub feet_position: Vec3,
+    pub yaw_deg: f32,
+    pub pitch_deg: f32,
+    pub elapsed: f32,
+    /// Per-collectible collected flags, in session order.
+    pub collected: Vec<bool>,
+    /// Per-trigger fired flags, in session order.
+    pub trigger_fired: Vec<bool>,
+    /// Current visibility of trigger-managed target entities.
+    pub managed_visibility: Vec<(usize, bool)>,
+}
+
+pub fn write_save(path: &Path, data: &SaveData) -> Result<(), String> {
+    let json = serde_json::to_string_pretty(data).map_err(|e| e.to_string())?;
+    std::fs::write(path, json).map_err(|e| format!("cannot write {}: {e}", path.display()))
+}
+
+pub fn read_save(path: &Path) -> Result<SaveData, String> {
+    let json = std::fs::read_to_string(path)
+        .map_err(|e| format!("cannot read {}: {e}", path.display()))?;
+    serde_json::from_str(&json).map_err(|e| format!("{}: {e}", path.display()))
+}
+
 /// Owns one run of a [`GameLevel`]: player, orbs, timer and phase.
 #[derive(Clone, Debug)]
 pub struct GameSession {
@@ -497,6 +532,68 @@ impl GameSession {
                 e.transform.rotation = c.base_rotation;
             }
         }
+    }
+
+    /// Snapshot the run into a [`SaveData`] for [`Self::restore`].
+    pub fn snapshot(&self, scene: &Scene) -> SaveData {
+        SaveData {
+            version: SAVE_VERSION,
+            feet_position: self.player.feet_position(),
+            yaw_deg: self.player.yaw_deg,
+            pitch_deg: self.player.pitch_deg,
+            elapsed: self.elapsed,
+            collected: self.collectibles.iter().map(|c| c.collected).collect(),
+            trigger_fired: self.triggers.iter().map(|t| t.fired).collect(),
+            managed_visibility: self
+                .trigger_initial_visibility
+                .iter()
+                .map(|(e, _)| {
+                    (
+                        *e,
+                        scene.entities.get(*e).map(|en| en.visible).unwrap_or(true),
+                    )
+                })
+                .collect(),
+        }
+    }
+
+    /// Restore a snapshot: player transform/timer, pickups, trigger arming
+    /// and managed visibility (+ their colliders). Length mismatches against
+    /// a different level are tolerated (overlapping entries win).
+    pub fn restore(&mut self, data: &SaveData, scene: &mut Scene) -> Result<(), String> {
+        if data.version != SAVE_VERSION {
+            return Err(format!(
+                "unsupported save version {} (expected {SAVE_VERSION})",
+                data.version
+            ));
+        }
+        self.player.reset(data.feet_position, data.yaw_deg);
+        self.player.pitch_deg = data.pitch_deg.clamp(-89.0, 89.0);
+        self.elapsed = data.elapsed.max(0.0);
+        self.phase = GamePhase::Playing;
+        self.final_time = None;
+        for (i, c) in self.collectibles.iter_mut().enumerate() {
+            let collected = data.collected.get(i).copied().unwrap_or(false);
+            c.collected = collected;
+            if let Some(e) = scene.entities.get_mut(c.entity) {
+                e.visible = !collected;
+                if !collected {
+                    e.transform.position = c.base_position;
+                    e.transform.rotation = c.base_rotation;
+                }
+            }
+        }
+        for (i, t) in self.triggers.iter_mut().enumerate() {
+            t.fired = data.trigger_fired.get(i).copied().unwrap_or(false);
+            t.inside = false;
+        }
+        for (entity, visible) in &data.managed_visibility {
+            if let Some(e) = scene.entities.get_mut(*entity) {
+                e.visible = *visible;
+            }
+            self.set_entity_solid(*entity, *visible);
+        }
+        Ok(())
     }
 
     pub fn toggle_pause(&mut self) {
@@ -1253,6 +1350,44 @@ mod tests {
         assert!(ev.just_won);
         assert_eq!(session.phase, GamePhase::Won);
         assert!(session.final_time.is_some());
+    }
+
+    #[test]
+    fn save_snapshot_restores_run_and_file_roundtrip() {
+        let level = neon_arena();
+        let mut scene = level.scene.clone();
+        let mut session = GameSession::from_level(level);
+        session.player.reset(Vec3::new(1.0, 0.5, 2.0), 45.0);
+        session.player.pitch_deg = 10.0;
+        session.elapsed = 12.5;
+        session.collectibles[0].collected = true;
+        let orb = session.collectibles[0].entity;
+        scene.entities[orb].visible = false;
+        let data = session.snapshot(&scene);
+        assert_eq!(data.version, SAVE_VERSION);
+        assert_eq!(data.collected.iter().filter(|c| **c).count(), 1);
+
+        let level2 = neon_arena();
+        let mut scene2 = level2.scene.clone();
+        let mut session2 = GameSession::from_level(level2);
+        session2.restore(&data, &mut scene2).unwrap();
+        assert_eq!(session2.collected_count(), 1);
+        assert!(!scene2.entities[orb].visible);
+        assert_eq!(session2.player.feet_position(), Vec3::new(1.0, 0.5, 2.0));
+        assert_eq!(session2.player.yaw_deg, 45.0);
+        assert_eq!(session2.player.pitch_deg, 10.0);
+        assert_eq!(session2.elapsed, 12.5);
+        assert_eq!(session2.phase, GamePhase::Playing);
+
+        // File roundtrip + version guard.
+        let path = std::env::temp_dir().join(format!("nex-save-test-{}.json", std::process::id()));
+        crate::game::write_save(&path, &data).unwrap();
+        let loaded = crate::game::read_save(&path).unwrap();
+        assert_eq!(loaded, data);
+        let _ = std::fs::remove_file(&path);
+        let mut future = data.clone();
+        future.version = 99;
+        assert!(session2.restore(&future, &mut scene2).is_err());
     }
 
     #[test]
