@@ -237,6 +237,18 @@ pub struct MoverDef {
     pub period: f32,
 }
 
+/// An enemy: chases the player within `range`, stops at `stop_distance`,
+/// kills on contact. Home transform is restored on reset.
+#[derive(Clone, Copy, Debug)]
+pub struct EnemyDef {
+    pub entity: usize,
+    pub home_position: Vec3,
+    pub home_yaw: f32,
+    pub speed: f32,
+    pub range: f32,
+    pub stop_distance: f32,
+}
+
 /// A trigger volume: entity index plus its world AABB.
 #[derive(Clone, Copy, Debug)]
 pub struct TriggerVolume {
@@ -437,6 +449,8 @@ pub struct GameLevel {
     pub movers: Vec<MoverDef>,
     /// Hazard entity indices; touching one resets the player to spawn.
     pub hazards: Vec<usize>,
+    /// Enemies (`GameplayRole::Enemy`).
+    pub enemies: Vec<EnemyDef>,
 }
 
 impl GameLevel {
@@ -460,6 +474,7 @@ impl GameLevel {
         let mut triggers: Vec<TriggerVolume> = Vec::new();
         let mut movers: Vec<MoverDef> = Vec::new();
         let mut hazards: Vec<usize> = Vec::new();
+        let mut enemies: Vec<EnemyDef> = Vec::new();
         let mut trigger_initial_visibility: Vec<(usize, bool)> = Vec::new();
         let mut spawn = None;
         let mut spawn_entity = None;
@@ -528,6 +543,25 @@ impl GameLevel {
                     hazards.push(i);
                     continue;
                 }
+                GameplayRole::Enemy => {
+                    enemies.push(EnemyDef {
+                        entity: i,
+                        home_position: entity.transform.position,
+                        home_yaw: entity.transform.rotation.y,
+                        speed: entity.enemy_speed.max(0.0),
+                        range: if entity.enemy_range > 0.0 {
+                            entity.enemy_range
+                        } else {
+                            12.0
+                        },
+                        stop_distance: if entity.enemy_stop > 0.0 {
+                            entity.enemy_stop
+                        } else {
+                            1.2
+                        },
+                    });
+                    continue;
+                }
                 GameplayRole::None => {}
             }
             if !entity.collides {
@@ -572,8 +606,15 @@ impl GameLevel {
             trigger_initial_visibility,
             movers,
             hazards,
+            enemies,
         }
     }
+}
+
+/// Shortest-arc angle interpolation in degrees.
+fn lerp_angle(a: f32, b: f32, t: f32) -> f32 {
+    let d = (b - a + 180.0).rem_euclid(360.0) - 180.0;
+    a + d * t
 }
 
 /// Per-mover runtime state.
@@ -648,6 +689,7 @@ pub struct GameSession {
     trigger_initial_visibility: Vec<(usize, bool)>,
     movers: Vec<MoverState>,
     hazards: Vec<usize>,
+    enemies: Vec<EnemyDef>,
     scripts: Vec<ScriptState>,
     script_started: bool,
     pending_script_prints: Vec<String>,
@@ -705,6 +747,7 @@ impl GameSession {
             trigger_initial_visibility: level.trigger_initial_visibility,
             movers,
             hazards: level.hazards,
+            enemies: level.enemies,
             scripts,
             script_started: false,
             pending_script_prints,
@@ -785,6 +828,12 @@ impl GameSession {
         self.phase = GamePhase::Playing;
         self.deaths = 0;
         self.script_started = false;
+        for def in &self.enemies {
+            if let Some(e) = scene.entities.get_mut(def.entity) {
+                e.transform.position = def.home_position;
+                e.transform.rotation.y = def.home_yaw;
+            }
+        }
         for m in &mut self.movers {
             m.prev = m.def.base_position;
             if let Some(e) = scene.entities.get_mut(m.def.entity) {
@@ -1065,6 +1114,31 @@ impl GameSession {
         self.player.update(dt, input, &self.colliders, GAME_GRAVITY);
         self.elapsed += dt;
 
+        // Enemies steer toward the player in the XZ plane within aggro
+        // range and stop at their stop distance (movers set the absolute
+        // position first, so patrol + chase compose without drift).
+        for ei in 0..self.enemies.len() {
+            let def = self.enemies[ei];
+            let p = self.player.body.position;
+            let Some(e) = scene.entities.get_mut(def.entity) else {
+                continue;
+            };
+            let dx = p.x - e.transform.position.x;
+            let dz = p.z - e.transform.position.z;
+            let dist = (dx * dx + dz * dz).sqrt();
+            if dist > def.range || dist < 1e-4 {
+                continue;
+            }
+            let target_yaw = (-dx).atan2(-dz).to_degrees();
+            let blend = 1.0 - (-10.0 * dt).exp();
+            e.transform.rotation.y = lerp_angle(e.transform.rotation.y, target_yaw, blend);
+            if def.speed > 0.0 && dist > def.stop_distance {
+                let step = (def.speed * dt).min(dist - def.stop_distance);
+                e.transform.position.x += dx / dist * step;
+                e.transform.position.z += dz / dist * step;
+            }
+        }
+
         // Bob and spin the remaining orbs.
         for (i, c) in self.collectibles.iter().enumerate() {
             if c.collected {
@@ -1162,6 +1236,36 @@ impl GameSession {
                 self.player.reset(self.spawn_feet, self.spawn_yaw_deg);
                 self.run_script_section(hz, ScriptSection::OnHazard, 0.0, scene, &mut events);
                 break;
+            }
+        }
+
+        // Enemy contact kills like a hazard (checked after steering).
+        if !events.hazard_hit {
+            for ei in 0..self.enemies.len() {
+                let def = self.enemies[ei];
+                let w = scene.world_transform(def.entity);
+                let half = Vec3::new(
+                    w.scale.x.abs() * 0.5,
+                    (w.scale.y.abs() * 0.5).max(0.05),
+                    w.scale.z.abs() * 0.5,
+                );
+                let p = self.player.body.position;
+                if (p.x - w.position.x).abs() <= half.x + PLAYER_HALF.x
+                    && (p.y - w.position.y).abs() <= half.y + PLAYER_HALF.y
+                    && (p.z - w.position.z).abs() <= half.z + PLAYER_HALF.z
+                {
+                    self.deaths += 1;
+                    events.hazard_hit = true;
+                    self.player.reset(self.spawn_feet, self.spawn_yaw_deg);
+                    self.run_script_section(
+                        def.entity,
+                        ScriptSection::OnHazard,
+                        0.0,
+                        scene,
+                        &mut events,
+                    );
+                    break;
+                }
             }
         }
 
@@ -1572,6 +1676,7 @@ pub fn neon_arena() -> GameLevel {
         trigger_initial_visibility: Vec::new(),
         movers: Vec::new(),
         hazards: Vec::new(),
+        enemies: Vec::new(),
     }
 }
 
@@ -2065,6 +2170,96 @@ mod tests {
             ev.script_prints
         );
         assert!(crate::script_errors("on_start:\n  spin Lamp 90").is_empty());
+    }
+
+    #[test]
+    fn enemy_chases_then_stops_at_stop_distance() {
+        let mut scene = Scene::demo();
+        scene.entities[0].transform.position.y = -2.0;
+        scene.entities[1].transform.position = Vec3::new(8.0, 0.5, 0.0);
+        scene.add(Entity {
+            gameplay: GameplayRole::PlayerStart,
+            ..Entity::new("Spawn", Primitive::Cube, Vec3::new(0.0, 0.6, 0.0))
+        });
+        let mut enemy = Entity {
+            gameplay: GameplayRole::Enemy,
+            enemy_speed: 2.0,
+            enemy_range: 10.0,
+            enemy_stop: 1.2,
+            ..Entity::new("Chaser", Primitive::Cone, Vec3::new(5.0, 1.0, 0.0))
+        };
+        enemy.collides = false;
+        scene.add(enemy);
+
+        let level = GameLevel::from_scene(&scene);
+        assert_eq!(level.enemies.len(), 1);
+        assert!(!level.collider_entities.contains(&Some(4)));
+        let mut play = level.scene.clone();
+        let mut session = GameSession::from_level(level);
+        for _ in 0..180 {
+            session.update(1.0 / 60.0, PlayerInput::default(), &mut play);
+        }
+        let ep = play.entities[4].transform.position;
+        let dist = (ep.x * ep.x + ep.z * ep.z).sqrt();
+        assert!(
+            (dist - 1.2).abs() < 0.2,
+            "enemy stopped near stop distance, dist={dist}"
+        );
+        assert_eq!(session.deaths, 0);
+        // Reset sends it home.
+        session.reset(&mut play);
+        assert_eq!(
+            play.entities[4].transform.position,
+            Vec3::new(5.0, 1.0, 0.0)
+        );
+    }
+
+    #[test]
+    fn enemy_kills_on_contact_and_idles_out_of_range() {
+        let mut scene = Scene::demo();
+        scene.entities[0].transform.position.y = -2.0;
+        scene.add(Entity {
+            gameplay: GameplayRole::PlayerStart,
+            ..Entity::new("Spawn", Primitive::Cube, Vec3::new(0.0, 0.6, 0.0))
+        });
+        let mut killer = Entity {
+            gameplay: GameplayRole::Enemy,
+            enemy_speed: 5.0,
+            enemy_range: 10.0,
+            enemy_stop: 0.4,
+            ..Entity::new("Killer", Primitive::Cone, Vec3::new(2.0, 1.0, 0.0))
+        };
+        killer.collides = false;
+        scene.add(killer);
+        let mut far = Entity {
+            gameplay: GameplayRole::Enemy,
+            enemy_speed: 3.0,
+            enemy_range: 4.0,
+            enemy_stop: 1.0,
+            ..Entity::new("Far", Primitive::Cone, Vec3::new(20.0, 1.0, 0.0))
+        };
+        far.collides = false;
+        scene.add(far);
+
+        let level = GameLevel::from_scene(&scene);
+        let mut play = level.scene.clone();
+        let mut session = GameSession::from_level(level);
+        let mut hit = false;
+        for _ in 0..120 {
+            let ev = session.update(1.0 / 60.0, PlayerInput::default(), &mut play);
+            hit |= ev.hazard_hit;
+            if hit {
+                break;
+            }
+        }
+        assert!(hit, "fast enemy should reach and kill the idle player");
+        assert_eq!(session.deaths, 1);
+        assert_eq!(session.player.feet_position(), Vec3::new(0.0, 0.6, 0.0));
+        assert_eq!(
+            play.entities[5].transform.position,
+            Vec3::new(20.0, 1.0, 0.0),
+            "out-of-range enemy never moved"
+        );
     }
 
     #[test]

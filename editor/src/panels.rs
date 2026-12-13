@@ -97,6 +97,10 @@ impl App {
                     self.add_hazard();
                     ui.close_menu();
                 }
+                if ui.button("Add Enemy").clicked() {
+                    self.add_enemy();
+                    ui.close_menu();
+                }
                 if ui.button("Add Moving Platform").clicked() {
                     self.add_mover();
                     ui.close_menu();
@@ -486,6 +490,26 @@ impl App {
                         .add(egui::Slider::new(&mut entity.mover_period, 0.0..=20.0).text("s"))
                         .changed();
                 });
+                if entity.gameplay == GameplayRole::Enemy {
+                    changed |= ui
+                        .add(
+                            egui::Slider::new(&mut entity.enemy_speed, 0.0..=10.0)
+                                .text("Enemy speed m/s"),
+                        )
+                        .changed();
+                    changed |= ui
+                        .add(
+                            egui::Slider::new(&mut entity.enemy_range, 0.0..=30.0)
+                                .text("Aggro range m"),
+                        )
+                        .changed();
+                    changed |= ui
+                        .add(
+                            egui::Slider::new(&mut entity.enemy_stop, 0.3..=5.0)
+                                .text("Stop distance m"),
+                        )
+                        .changed();
+                }
                 // Gameplay script (in-process DSL run by the play session).
                 if entity.script.is_some() {
                     let mut remove = false;

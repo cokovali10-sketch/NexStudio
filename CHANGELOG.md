@@ -8,6 +8,14 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Enemies: `GameplayRole::Enemy` entities with `enemy_speed`/`enemy_range`/
+  `enemy_stop` (fallbacks 0 / 12m / 1.2m). `GameLevel` compiles them to
+  `EnemyDef`s (never colliders); `GameSession` steers them toward the player
+  in XZ within aggro range (smooth shortest-arc facing, clamped step to the
+  stop distance) after movers run, so patrol-by-motion plus chase compose.
+  Contact kills through the hazard path (deaths++, spawn reset, `on_hazard`
+  script section); reset restores home position/yaw. Editor: Game → Add
+  Enemy with chase presets and Inspector sliders.
 - Gamepad support and rebindable keyboard input: engine `input` module with
   `KeyBindings` (10 actions stored by key name in `World`, defaults merge
   into older projects, duplicate detection), a pure `pad_frame` mapping

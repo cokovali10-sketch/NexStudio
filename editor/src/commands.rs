@@ -559,6 +559,7 @@ cargo build -p nex-player --release"
             "add_pickup" => self.add_pickup(),
             "add_trigger" => self.add_trigger(),
             "add_hazard" => self.add_hazard(),
+            "add_enemy" => self.add_enemy(),
             "add_mover" => self.add_mover(),
             "create_prefab" => self.create_prefab_from_selection(),
             "play_scene" => {
@@ -1040,6 +1041,14 @@ cargo build -p nex-player --release"
                 [1.2, 0.1, 0.05],
                 false,
             ),
+            GameplayRole::Enemy => (
+                "Enemy",
+                Primitive::Cone,
+                self.pivot_cursor + Vec3::new(0.0, 1.0, 0.0),
+                [0.85, 0.25, 0.30],
+                [0.9, 0.05, 0.05],
+                false,
+            ),
             GameplayRole::None => (
                 "Entity",
                 Primitive::Cube,
@@ -1083,6 +1092,18 @@ cargo build -p nex-player --release"
 
     pub(crate) fn add_hazard(&mut self) {
         self.add_gameplay_entity(GameplayRole::Hazard);
+    }
+
+    /// Enemy with chase presets (tune in the Inspector).
+    pub(crate) fn add_enemy(&mut self) {
+        self.add_gameplay_entity(GameplayRole::Enemy);
+        if let Some(e) = self.scene.selected_entity_mut() {
+            e.enemy_speed = 2.5;
+            e.enemy_range = 10.0;
+            e.enemy_stop = 1.2;
+            e.transform.scale = Vec3::new(0.8, 1.2, 0.8);
+        }
+        self.dirty = true;
     }
 
     /// A ready-made oscillating platform (edit offset/period in Inspector).

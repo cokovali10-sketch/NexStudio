@@ -245,15 +245,19 @@ pub enum GameplayRole {
     /// Deadly volume: touching it resets the player to spawn (deaths++).
     /// Never collides, whatever `collides` says.
     Hazard,
+    /// A chaser: steers toward the player within aggro range and kills on
+    /// contact (like a hazard). Never collides.
+    Enemy,
 }
 
 impl GameplayRole {
-    pub const ALL: [GameplayRole; 5] = [
+    pub const ALL: [GameplayRole; 6] = [
         GameplayRole::None,
         GameplayRole::PlayerStart,
         GameplayRole::Pickup,
         GameplayRole::Trigger,
         GameplayRole::Hazard,
+        GameplayRole::Enemy,
     ];
 
     pub fn label(self) -> &'static str {
@@ -263,6 +267,7 @@ impl GameplayRole {
             GameplayRole::Pickup => "Pickup",
             GameplayRole::Trigger => "Trigger",
             GameplayRole::Hazard => "Hazard",
+            GameplayRole::Enemy => "Enemy",
         }
     }
 }
@@ -366,6 +371,15 @@ pub struct Entity {
     /// the game session on lifecycle/play events for this entity.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub script: Option<String>,
+    /// Enemy chase speed (m/s); `<= 0` means a static enemy.
+    #[serde(default)]
+    pub enemy_speed: f32,
+    /// Enemy aggro radius in metres; `<= 0` falls back to 12.
+    #[serde(default)]
+    pub enemy_range: f32,
+    /// Enemy stop distance from the player centre; `<= 0` falls back to 1.2.
+    #[serde(default)]
+    pub enemy_stop: f32,
 }
 
 impl Entity {
@@ -397,6 +411,9 @@ impl Entity {
             mover_offset: Vec3::ZERO,
             mover_period: 0.0,
             script: None,
+            enemy_speed: 0.0,
+            enemy_range: 0.0,
+            enemy_stop: 0.0,
         }
     }
 
@@ -428,6 +445,9 @@ impl Entity {
             mover_offset: Vec3::ZERO,
             mover_period: 0.0,
             script: None,
+            enemy_speed: 0.0,
+            enemy_range: 0.0,
+            enemy_stop: 0.0,
         }
     }
 
@@ -932,6 +952,15 @@ mod tests {
             Some("on_start:\n  print \"hi\"")
         );
         assert_eq!(loaded.entities[0].script, None);
+        scene.entities[2].gameplay = GameplayRole::Enemy;
+        scene.entities[2].enemy_speed = 3.5;
+        scene.entities[2].enemy_range = 9.0;
+        scene.entities[2].enemy_stop = 1.5;
+        let loaded = Scene::load_json(&scene.save_json()).unwrap();
+        assert_eq!(loaded.entities[2].gameplay, GameplayRole::Enemy);
+        assert_eq!(loaded.entities[2].enemy_speed, 3.5);
+        assert_eq!(loaded.entities[2].enemy_range, 9.0);
+        assert_eq!(loaded.entities[2].enemy_stop, 1.5);
     }
 
     #[test]

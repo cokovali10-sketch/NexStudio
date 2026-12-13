@@ -42,6 +42,9 @@ roadmap (M0–M7) so the two can progress independently.
   session in both runtimes, with parse errors surfaced in the Inspector.
 - Input: rebindable keyboard bindings (per-project, World → Keys) and gilrs
   gamepad merged into play input in both runtimes.
+- Enemies: chasers with aggro range/stop distance (patrol via movers plus
+  chase), contact death through the hazard path, home reset — in both
+  runtimes.
 
 ## Gaps for a 60/144 Hz game
 

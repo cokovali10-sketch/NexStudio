@@ -35,9 +35,9 @@ pub use boolean::{BoolOp, boolean};
 pub use camera::Camera;
 pub use editable::EditableMesh;
 pub use game::{
-    GameLevel, GamePhase, GameSession, GameUpdate, MoverDef, PlayerController, PlayerInput,
-    SAVE_VERSION, SaveData, ScriptSection, TriggerVolume, neon_arena, parse_script, read_save,
-    script_errors, write_save,
+    EnemyDef, GameLevel, GamePhase, GameSession, GameUpdate, MoverDef, PlayerController,
+    PlayerInput, SAVE_VERSION, SaveData, ScriptSection, TriggerVolume, neon_arena, parse_script,
+    read_save, script_errors, write_save,
 };
 pub use input::{
     BINDING_FIELDS, Gamepad, KeyBindings, PadFrame, binding_label, keycode_from_name, pad_frame,

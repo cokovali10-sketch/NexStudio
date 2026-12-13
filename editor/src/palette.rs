@@ -159,6 +159,11 @@ pub fn builtin_commands() -> Vec<Command> {
             shortcut: "",
         },
         Command {
+            id: "add_enemy",
+            label: "Add Enemy",
+            shortcut: "",
+        },
+        Command {
             id: "add_mover",
             label: "Add Moving Platform",
             shortcut: "",
