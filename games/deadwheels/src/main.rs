@@ -408,7 +408,11 @@ fn main() {
                 // Alternate the reverse-steer sign so repeated wall bumps
                 // walk the car around the obstacle instead of into it again.
                 steer: if reversing {
-                    if recoveries.is_multiple_of(2) { 1.0 } else { -1.0 }
+                    if recoveries.is_multiple_of(2) {
+                        1.0
+                    } else {
+                        -1.0
+                    }
                 } else {
                     steer
                 },
