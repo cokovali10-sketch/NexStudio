@@ -571,11 +571,19 @@ mod tests {
         assert!(m.set_voice_pitch(v, 99.0));
         assert_eq!(m.voice_pitch(v), Some(4.0), "clamped to 4x");
         assert!(!m.set_voice_pitch(VoiceId(999), 1.0));
-        let _ = m.render(2_400);
+        // At clamped 4x pitch, 600 output samples (12.5ms) consume 50ms of
+        // the 100ms clip: still playing. Another 2400 samples finish it.
+        let _ = m.render(600);
         assert_eq!(
             m.voice_count(),
             1,
-            "clamped pitch still playing at 50ms mark"
+            "clamped 4x pitch still playing at 12.5ms mark"
+        );
+        let _ = m.render(2_400);
+        assert_eq!(
+            m.voice_count(),
+            0,
+            "clamped 4x pitch finishes the 100ms clip"
         );
     }
 
