@@ -7,18 +7,37 @@ use nex_engine::{GamePhase, GameSession, PlayerInput};
 use winit::window::CursorGrabMode;
 
 impl App {
-    /// Enter the playable arena. The editor scene is stashed and restored on
-    /// exit, so playtesting never destroys work in progress.
+    /// Play the current editor scene: build its level from gameplay tags
+    /// (spawn marker, pickups, colliders) and stash the authoring scene.
+    pub(crate) fn enter_scene_play(&mut self) {
+        if self.game_mode {
+            return;
+        }
+        let level = nex_engine::GameLevel::from_scene(&self.scene);
+        let title = if level.scene.name.trim().is_empty() {
+            "Untitled Scene".to_string()
+        } else {
+            level.scene.name.clone()
+        };
+        self.begin_game(level, title);
+    }
+
+    /// Enter the bundled Neon Arena demo. The editor scene is stashed and
+    /// restored on exit, so playtesting never destroys work in progress.
     pub(crate) fn enter_game_mode(&mut self) {
         if self.game_mode {
             return;
         }
+        self.begin_game(nex_engine::neon_arena(), "Neon Arena".to_string());
+    }
+
+    fn begin_game(&mut self, level: nex_engine::GameLevel, title: String) {
         self.pending_snapshot = None;
         self.pre_game_scene = Some(self.scene.clone());
-        let level = nex_engine::neon_arena();
         self.scene = level.scene.clone();
         self.game_session = Some(GameSession::from_level(level));
         self.game_mode = true;
+        self.game_title = title;
         self.playing = false;
         self.edit_mode = false;
         self.drag = None;
@@ -67,8 +86,11 @@ impl App {
         self.set_game_cursor(true);
         self.log(
             Level::Info,
-            "Game mode: Neon Arena — WASD move · Shift sprint · Space jump · \
-             mouse look · P pause · R restart · Esc exit",
+            format!(
+                "Play mode: {} — WASD move · Shift sprint · Space jump · \
+                 mouse look · P pause · R restart · Esc exit",
+                self.game_title
+            ),
         );
     }
 
@@ -78,6 +100,7 @@ impl App {
         }
         self.game_mode = false;
         self.game_session = None;
+        self.game_title.clear();
         self.particles.emitter = nex_engine::Emitter::default();
         if let Some(r) = self.renderer.as_mut() {
             r.set_grid(true);
@@ -250,26 +273,43 @@ impl App {
             painter.line_segment([a, b], Stroke::new(1.5_f32, cross));
         }
 
-        // Score / timer panel (top-left).
+        // Score / timer panel (top-left), sized to the longest line.
         let (p50, p99) = self.profiler.percentiles();
-        let panel = Rect::from_min_size(rect.min + egui::vec2(10.0, 10.0), egui::vec2(340.0, 92.0));
+        let progress = if session.total_count() > 0 {
+            format!(
+                "pickups {}/{} · time {:.1}s · score {}",
+                session.collected_count(),
+                session.total_count(),
+                session.elapsed,
+                session.collected_count() * 100
+            )
+        } else {
+            format!("sandbox · time {:.1}s", session.elapsed)
+        };
+        let title = self.game_title.to_uppercase();
+        let stats_line = format!(
+            "{:.0} fps · frame {:.1}/{:.1} ms · cpu {:.1} · gpu {:.1} ms · {} draws",
+            fps,
+            p50,
+            p99,
+            stats.cpu_ms,
+            stats.gpu_total_ms(),
+            stats.draw_calls,
+        );
+        let longest = [title.len(), progress.len(), stats_line.len()]
+            .into_iter()
+            .max()
+            .unwrap_or(0);
+        // Monospace 13px is ~7.8pt/char; add padding and clamp to the window.
+        let panel_w =
+            ((longest as f32 * 8.0) + 24.0).clamp(340.0, (rect.width() - 20.0).max(340.0));
+        let panel =
+            Rect::from_min_size(rect.min + egui::vec2(10.0, 10.0), egui::vec2(panel_w, 92.0));
         painter.rect_filled(panel, 6.0, Color32::from_rgba_unmultiplied(7, 11, 19, 175));
         painter.text(
             panel.min + egui::vec2(10.0, 8.0),
             Align2::LEFT_TOP,
-            format!(
-                "NEON ARENA\norbs {}/{} · time {:.1}s · score {}\n{:.0} fps · frame {:.1}/{:.1} ms · cpu {:.1} · gpu {:.1} ms · {} draws",
-                session.collected_count(),
-                session.total_count(),
-                session.elapsed,
-                session.collected_count() * 100,
-                fps,
-                p50,
-                p99,
-                stats.cpu_ms,
-                stats.gpu_total_ms(),
-                stats.draw_calls,
-            ),
+            format!("{title}\n{progress}\n{stats_line}"),
             FontId::monospace(13.0),
             Color32::from_rgba_unmultiplied(205, 230, 245, 235),
         );
@@ -325,7 +365,7 @@ impl App {
                     box_rect.center() + egui::vec2(0.0, 8.0),
                     Align2::CENTER_CENTER,
                     format!(
-                        "all {} orbs in {:.2}s — score {}",
+                        "all {} pickups in {:.2}s — score {}",
                         session.total_count(),
                         time,
                         session.collected_count() * 100

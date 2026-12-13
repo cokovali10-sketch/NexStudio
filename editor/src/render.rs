@@ -282,7 +282,7 @@ impl App {
                     .as_ref()
                     .map(|s| {
                         format!(
-                            ", game {}/{} orbs, {:.2}s, {:?}",
+                            ", game {}/{} pickups, {:.2}s, {:?}",
                             s.collected_count(),
                             s.total_count(),
                             s.final_time.unwrap_or(s.elapsed),

@@ -7,8 +7,8 @@ use crate::{
     style, timeline, uv_editor, world_panels,
 };
 use egui::{Color32, Context, FontId, Rect, RichText, Sense, Stroke};
-use nex_engine::MeshSource;
 use nex_engine::math::Vec3;
+use nex_engine::{GameplayRole, MeshSource};
 
 impl App {
     pub(crate) fn ui_menu(&mut self, ctx: &Context, ui: &mut egui::Ui) {
@@ -46,6 +46,10 @@ impl App {
                     self.toggle_play();
                     ui.close_menu();
                 }
+                if ui.button("▶ Play Scene  (F5)").clicked() {
+                    self.enter_scene_play();
+                    ui.close_menu();
+                }
                 if ui.button("▶ Play Neon Arena").clicked() {
                     self.enter_game_mode();
                     ui.close_menu();
@@ -61,6 +65,25 @@ impl App {
                 ui.separator();
                 if ui.button("Exit").clicked() {
                     ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+                }
+            });
+            ui.menu_button("Game", |ui| {
+                if ui.button("Play Scene  (F5)").clicked() {
+                    self.enter_scene_play();
+                    ui.close_menu();
+                }
+                if ui.button("Play Neon Arena").clicked() {
+                    self.enter_game_mode();
+                    ui.close_menu();
+                }
+                ui.separator();
+                if ui.button("Add Player Start").clicked() {
+                    self.add_player_start();
+                    ui.close_menu();
+                }
+                if ui.button("Add Pickup").clicked() {
+                    self.add_pickup();
+                    ui.close_menu();
                 }
             });
             ui.menu_button("Edit", |ui| {
@@ -339,6 +362,22 @@ impl App {
                                 .color(Color32::from_rgb(140, 200, 255)),
                         );
                     }
+                });
+                ui.horizontal(|ui| {
+                    ui.label("Gameplay");
+                    egui::ComboBox::from_id_salt("gameplay_role")
+                        .selected_text(entity.gameplay.label())
+                        .show_ui(ui, |ui| {
+                            for role in GameplayRole::ALL {
+                                changed |= ui
+                                    .selectable_value(&mut entity.gameplay, role, role.label())
+                                    .changed();
+                            }
+                        });
+                    changed |= ui
+                        .checkbox(&mut entity.collides, "Collides")
+                        .on_hover_text("Blocks the player in play mode")
+                        .changed();
                 });
                 ui.horizontal(|ui| {
                     ui.label("Color");

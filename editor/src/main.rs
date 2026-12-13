@@ -241,6 +241,8 @@ pub(crate) struct App {
     /// First-person arena playtest (`--game` / menu / palette).
     pub(crate) game_mode: bool,
     pub(crate) game_session: Option<nex_engine::GameSession>,
+    /// Title shown in the play HUD (the played scene's name).
+    pub(crate) game_title: String,
     /// Editor scene stashed while the arena is loaded.
     pub(crate) pre_game_scene: Option<Scene>,
     /// True only when the window holds a Locked cursor grab (relative motion).
@@ -360,12 +362,16 @@ impl App {
             playing: false,
             game_mode: false,
             game_session: None,
+            game_title: String::new(),
             pre_game_scene: None,
             game_pointer_locked: false,
         };
         style::apply(&app.egui_ctx);
         if std::env::args().any(|a| a == "--game" || a == "--arena") {
             app.enter_game_mode();
+        }
+        if std::env::args().any(|a| a == "--play") {
+            app.enter_scene_play();
         }
         // Developer/smoke helper: boot straight into face edit mode so the
         // viewport overlay can be captured and inspected headlessly.

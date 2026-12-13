@@ -4,7 +4,7 @@
 [![Latest release](https://img.shields.io/github/v/release/cokovali10-sketch/NexStudio)](https://github.com/cokovali10-sketch/NexStudio/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-2024-orange.svg)](Cargo.toml)
-[![Tests](https://img.shields.io/badge/tests-199-brightgreen.svg)](#features)
+[![Tests](https://img.shields.io/badge/tests-202-brightgreen.svg)](#features)
 
 A game development studio in Rust: a `wgpu` PBR engine, **NEX** scripting with
 hot reload, C++ hot paths with a pure-Rust fallback — and a built-in modeling
@@ -43,7 +43,7 @@ Vulkan/Metal/DX12 support is required. Prefer building from source? See
 - **Scriptable** — NEX lint/check/run with hot-reload diagnostics, Blueprint
   node graphs that generate NEX code, in-process DLL FFI, and an AI context
   panel that collects grounded diagnostics.
-- **CI-grade quality** — 199 unit tests, `clippy -D warnings` and `fmt` clean,
+- **CI-grade quality** — 202 unit tests, `clippy -D warnings` and `fmt` clean,
   headless smoke pipelines for every modeling feature, green on Windows and
   Ubuntu for every commit.
 
@@ -123,11 +123,19 @@ cargo run -p nex-editor -- --smoke 3   # headless render check, prints stats
   (shadow/scene/bloom/tonemap/FXAA) and draw/triangle/culled history; the
   viewport HUD turns amber/red when p99 blows the frame budget. `View > VSync`
   (or `--novsync`) toggles vertical sync for uncapped benchmarks.
-- Playable Neon Arena (`File > Play Neon Arena`, command palette, or
-  `--game`): first-person sprint/jump controller with coyote time, jump
-  buffering and collision against the scene, 12 glowing orbs to collect
-  against the clock, pause/restart and an FPS/score HUD. The editor scene is
-  stashed and restored on exit, so playtesting is one click from editing.
+- **Play the scene you are editing** (`File > Play Scene`, `F5`, the Game
+  menu or `--play`): entities are turned into a playable level from their
+  gameplay tags — a `Player Start` marker sets spawn position and yaw,
+  `Pickup` entities become collectibles, and every other visible entity with
+  `Collides` on becomes an AABB collider. Spawn/pickups are dropped from the
+  Game menu (or command palette) at the 3D cursor, and the Inspector exposes
+  the role/collision toggles, so any level is playable without hand-editing
+  JSON. The authoring scene is stashed and restored on exit.
+- Playable Neon Arena demo (`File > Play Neon Arena`, command palette, or
+  `--game`): the same first-person sprint/jump controller (coyote time, jump
+  buffering) on a generated neon level with 12 glowing pickups, pause/restart
+  and an FPS/score HUD. It is now just one authored level on top of the
+  scene-play pipeline.
 
 ### Mesh modeling (Edit Mode)
 
@@ -210,7 +218,8 @@ with it:
 | `--boxselect` | Box-select all visible elements |
 | `--autosave` | Write + recover an autosave (round-trip) |
 | `--instances N` | Spawn N cubes (draw-call/frame-time benchmark) |
-| `--game` | Boot into the playable Neon Arena (first-person collectathon) |
+| `--play` | Play the current scene from its gameplay tags (first-person) |
+| `--game` | Boot into the playable Neon Arena demo (first-person collectathon) |
 | `--novsync` | Disable VSync at startup (uncapped frame rate) |
 | `--nofxaa` | Skip the FXAA composite (plain blit) |
 | `--ssao X` | Depth-based SSAO strength, 0..1 (default 0.6) |

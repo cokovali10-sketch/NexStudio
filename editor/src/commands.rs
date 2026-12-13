@@ -6,7 +6,7 @@
 use super::*;
 use crate::gizmo;
 use nex_engine::math::Vec3;
-use nex_engine::{Entity, MeshSource, Primitive, Scene, World};
+use nex_engine::{Entity, GameplayRole, MeshSource, Primitive, Scene, World};
 
 impl App {
     pub(crate) fn undo(&mut self) {
@@ -492,6 +492,15 @@ fn on_update(dt: f64) {\n    // Called every frame by the runtime while the scri
             "panel_assets" => self.show_assets = !self.show_assets,
             "panel_console" => self.show_console = !self.show_console,
             "panel_profiler" => self.show_profiler = !self.show_profiler,
+            "add_player_start" => self.add_player_start(),
+            "add_pickup" => self.add_pickup(),
+            "play_scene" => {
+                if self.game_mode {
+                    self.exit_game_mode();
+                } else {
+                    self.enter_scene_play();
+                }
+            }
             "toggle_game_mode" => self.toggle_game_mode(),
             "toggle_vsync" => {
                 if let Some(r) = self.renderer.as_mut() {
@@ -927,11 +936,89 @@ fn on_update(dt: f64) {\n    // Called every frame by the runtime while the scri
             format!("Paint {}: {affected} vertices", self.paint_mode.label()),
         );
     }
+
+    /// Drop a gameplay marker/pickup at the 3D cursor and select it, so a
+    /// scene becomes playable without hand-editing project JSON.
+    pub(crate) fn add_gameplay_entity(&mut self, role: GameplayRole) {
+        let (name, primitive, mut position, color, emission, collides) = match role {
+            GameplayRole::PlayerStart => (
+                "Player Start",
+                Primitive::Cone,
+                self.pivot_cursor,
+                [0.25, 0.95, 0.55],
+                [0.05, 0.35, 0.15],
+                false,
+            ),
+            GameplayRole::Pickup => (
+                "Pickup",
+                Primitive::Sphere,
+                self.pivot_cursor + Vec3::new(0.0, 1.0, 0.0),
+                [0.25, 0.75, 0.95],
+                [0.0, 0.55, 1.2],
+                false,
+            ),
+            GameplayRole::None => (
+                "Entity",
+                Primitive::Cube,
+                self.pivot_cursor,
+                [0.62, 0.66, 0.74],
+                [0.0, 0.0, 0.0],
+                true,
+            ),
+        };
+        if role == GameplayRole::PlayerStart {
+            // Keep the marker from tipping the player over: feet at the
+            // cursor, no extra offset.
+            position = self.pivot_cursor;
+        }
+        let mut entity = Entity::new(name, primitive, position);
+        entity.gameplay = role;
+        entity.collides = collides;
+        entity.color = color;
+        entity.emission = emission;
+        entity.transform.scale = Vec3::splat(0.5);
+        let index = self.scene.add(entity);
+        self.scene.selected = Some(index);
+        self.log(Level::Info, format!("Added {}", role.label()));
+    }
+
+    pub(crate) fn add_player_start(&mut self) {
+        self.add_gameplay_entity(GameplayRole::PlayerStart);
+    }
+
+    pub(crate) fn add_pickup(&mut self) {
+        self.add_gameplay_entity(GameplayRole::Pickup);
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gameplay_markers_make_a_scene_playable() {
+        let mut app = App::new();
+        app.scene = Scene::demo();
+        app.pivot_cursor = Vec3::new(3.0, 0.0, 1.0);
+        app.add_player_start();
+        assert_eq!(
+            app.scene.selected_entity().unwrap().gameplay,
+            GameplayRole::PlayerStart
+        );
+        assert!(!app.scene.selected_entity().unwrap().collides);
+        app.add_pickup();
+        let level = nex_engine::GameLevel::from_scene(&app.scene);
+        assert_eq!(level.spawn_feet, Vec3::new(3.0, 0.0, 1.0));
+        assert_eq!(level.collectibles.len(), 1);
+        // The spawn marker is hidden in the played copy.
+        let start = level
+            .scene
+            .entities
+            .iter()
+            .find(|e| e.gameplay == GameplayRole::PlayerStart)
+            .unwrap();
+        assert!(!start.visible);
+    }
 
     #[test]
     fn imported_mesh_marks_dirty_and_captures_undo() {

@@ -129,8 +129,23 @@ pub fn builtin_commands() -> Vec<Command> {
             shortcut: "",
         },
         Command {
+            id: "play_scene",
+            label: "Play Current Scene",
+            shortcut: "F5",
+        },
+        Command {
+            id: "add_player_start",
+            label: "Add Player Start",
+            shortcut: "",
+        },
+        Command {
+            id: "add_pickup",
+            label: "Add Pickup",
+            shortcut: "",
+        },
+        Command {
             id: "toggle_game_mode",
-            label: "Toggle Neon Arena (game mode)",
+            label: "Toggle Neon Arena (demo game)",
             shortcut: "",
         },
         Command {

@@ -8,7 +8,7 @@
 
 use crate::math::Vec3;
 use crate::physics::{CharacterController, Collider};
-use crate::scene::{Entity, Primitive, Scene, World};
+use crate::scene::{Entity, GameplayRole, Primitive, Scene, World};
 
 /// Player AABB half-extents (0.7 m wide, 1.8 m tall).
 pub const PLAYER_HALF: Vec3 = Vec3::new(0.35, 0.9, 0.35);
@@ -216,6 +216,87 @@ pub struct GameLevel {
     pub collectibles: Vec<Collectible>,
     pub spawn_feet: Vec3,
     pub spawn_yaw_deg: f32,
+}
+
+impl GameLevel {
+    /// Turn an authored scene into a playable level using its gameplay tags.
+    ///
+    /// * an entity tagged [`GameplayRole::PlayerStart`] defines the spawn
+    ///   position (feet) and initial yaw (its Y rotation);
+    /// * entities tagged [`GameplayRole::Pickup`] become collectibles;
+    /// * every other visible, collidable entity becomes an AABB collider
+    ///   derived from its world transform and mesh scale.
+    ///
+    /// Without a spawn marker the player starts at a safe default in front of
+    /// the origin, so pressing Play on any scene is never a hard error.
+    pub fn from_scene(scene: &Scene) -> Self {
+        let mut colliders = Vec::new();
+        let mut collectibles = Vec::new();
+        let mut spawn = None;
+        let mut spawn_entity = None;
+
+        for (i, entity) in scene.entities.iter().enumerate() {
+            if !entity.visible {
+                continue;
+            }
+            let world = scene.world_transform(i);
+            match entity.gameplay {
+                GameplayRole::PlayerStart => {
+                    if spawn.is_none() {
+                        spawn = Some((world.position, world.rotation.y));
+                        spawn_entity = Some(i);
+                    }
+                    continue;
+                }
+                GameplayRole::Pickup => {
+                    collectibles.push(Collectible {
+                        entity: i,
+                        base_position: world.position,
+                        base_rotation: world.rotation,
+                        collected: false,
+                    });
+                    continue;
+                }
+                GameplayRole::None => {}
+            }
+            if !entity.collides {
+                continue;
+            }
+            let mut half = Vec3::new(
+                world.scale.x.abs() * 0.5,
+                world.scale.y.abs() * 0.5,
+                world.scale.z.abs() * 0.5,
+            );
+            // Flat primitives still need thickness so the player can stand on
+            // a ground plane instead of falling through it.
+            if matches!(
+                entity.mesh,
+                crate::scene::MeshSource::Primitive(Primitive::Plane)
+            ) {
+                half.y = half.y.max(0.05);
+            }
+            colliders.push(Collider {
+                center: world.position,
+                half,
+            });
+        }
+
+        let (spawn_feet, spawn_yaw_deg) = spawn.unwrap_or((Vec3::new(0.0, 2.0, 6.0), 0.0));
+        let mut play_scene = scene.clone();
+        // The spawn marker is an authoring gizmo, not level geometry.
+        if let Some(i) = spawn_entity
+            && let Some(entity) = play_scene.entities.get_mut(i)
+        {
+            entity.visible = false;
+        }
+        Self {
+            scene: play_scene,
+            colliders,
+            collectibles,
+            spawn_feet,
+            spawn_yaw_deg,
+        }
+    }
 }
 
 /// Owns one run of a [`GameLevel`]: player, orbs, timer and phase.
@@ -811,6 +892,48 @@ mod tests {
             "player never approached the wall: z = {}",
             feet.z
         );
+    }
+
+    #[test]
+    fn scene_gameplay_tags_build_a_level() {
+        let mut scene = Scene::demo();
+        let spawn = Entity {
+            gameplay: GameplayRole::PlayerStart,
+            ..Entity::new("Spawn", Primitive::Cube, Vec3::new(1.0, 0.0, 4.0))
+        };
+        let spawn = Entity {
+            transform: crate::scene::Transform {
+                rotation: Vec3::new(0.0, 90.0, 0.0),
+                ..spawn.transform
+            },
+            ..spawn
+        };
+        scene.add(spawn);
+        let pickup = Entity {
+            gameplay: GameplayRole::Pickup,
+            ..Entity::new("Coin", Primitive::Sphere, Vec3::new(2.0, 1.0, 0.0))
+        };
+        scene.add(pickup);
+        let ghost = Entity {
+            collides: false,
+            ..Entity::new("Ghost", Primitive::Cube, Vec3::new(0.0, 0.0, 0.0))
+        };
+        scene.add(ghost);
+
+        let level = GameLevel::from_scene(&scene);
+        assert_eq!(level.spawn_feet, Vec3::new(1.0, 0.0, 4.0));
+        assert_eq!(level.spawn_yaw_deg, 90.0);
+        assert_eq!(level.collectibles.len(), 1);
+        assert_eq!(level.collectibles[0].entity, 4);
+        // Ground + Cube + Sphere collide; the spawn, pickup and ghost do not.
+        assert_eq!(level.colliders.len(), 3);
+        assert_eq!(level.scene.entities.len(), scene.entities.len());
+
+        // A scene without a spawn marker still yields a playable level.
+        let plain = Scene::demo();
+        let level = GameLevel::from_scene(&plain);
+        assert_eq!(level.spawn_feet, Vec3::new(0.0, 2.0, 6.0));
+        assert_eq!(level.collectibles.len(), 0);
     }
 
     #[test]

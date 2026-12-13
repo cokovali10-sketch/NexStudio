@@ -8,6 +8,16 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Play the scene you are editing: entities now carry gameplay tags
+  (`GameplayRole::PlayerStart` / `Pickup`, plus a `Collides` flag) that
+  `GameLevel::from_scene` turns into a level — spawn marker sets position and
+  yaw, pickups become collectibles, every other visible collidable entity
+  becomes an AABB collider. `File > Play Scene`, `F5`, the Game menu and
+  `--play` enter first-person play on the current scene (the authoring scene
+  is restored on exit); the same Game menu adds Player Start / Pickup markers
+  at the 3D cursor, and the Inspector edits role and collision. Neon Arena
+  now runs on this same pipeline as a bundled demo level. Tags persist in
+  project files with safe defaults for older projects.
 - Screen-space ambient occlusion (SSAO): a half-resolution depth-based pass
   reconstructs view-space positions and normals, samples a 12-tap hemisphere
   kernel, blurs the result and composites it into the HDR chain before

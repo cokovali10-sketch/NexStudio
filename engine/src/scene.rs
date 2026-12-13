@@ -208,6 +208,41 @@ fn default_uv_scale() -> [f32; 2] {
     [1.0, 1.0]
 }
 
+fn default_true() -> bool {
+    true
+}
+
+/// What an entity does when the scene runs in play mode. This is the first
+/// gameplay component: authored levels use it to mark the spawn point, pickups
+/// and (implicitly, everything else) solid level geometry.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum GameplayRole {
+    /// Pure scenery / level geometry that also blocks the player by default.
+    #[default]
+    None,
+    /// Where the player spawns. Uses the entity's world position as the feet
+    /// position and its Y rotation as the initial yaw.
+    PlayerStart,
+    /// A collectible; collecting every pickup ends a run.
+    Pickup,
+}
+
+impl GameplayRole {
+    pub const ALL: [GameplayRole; 3] = [
+        GameplayRole::None,
+        GameplayRole::PlayerStart,
+        GameplayRole::Pickup,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            GameplayRole::None => "None",
+            GameplayRole::PlayerStart => "Player Start",
+            GameplayRole::Pickup => "Pickup",
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Entity {
     pub name: String,
@@ -236,6 +271,13 @@ pub struct Entity {
     /// Optional skeleton for skinned rendering (not yet wired to GPU).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub skeleton: Option<Skeleton>,
+    /// Authoring role used by the play mode (spawn, pickup, plain geometry).
+    #[serde(default)]
+    pub gameplay: GameplayRole,
+    /// Whether the entity contributes a collision box during play. Pickups and
+    /// the spawn marker are excluded automatically regardless of this flag.
+    #[serde(default = "default_true")]
+    pub collides: bool,
 }
 
 impl Entity {
@@ -258,6 +300,8 @@ impl Entity {
             visible: true,
             parent: None,
             skeleton: None,
+            gameplay: GameplayRole::None,
+            collides: true,
         }
     }
 
@@ -280,6 +324,8 @@ impl Entity {
             visible: true,
             parent: None,
             skeleton: None,
+            gameplay: GameplayRole::None,
+            collides: true,
         }
     }
 
@@ -521,6 +567,28 @@ mod tests {
         assert_eq!(loaded.entities[3].mesh, MeshSource::Asset(0));
         assert_eq!(loaded.selected, Some(0));
         assert_eq!(loaded.world, scene.world);
+    }
+
+    #[test]
+    fn gameplay_tags_survive_project_roundtrip() {
+        let mut scene = Scene::demo();
+        scene.entities[0].gameplay = GameplayRole::PlayerStart;
+        scene.entities[1].gameplay = GameplayRole::Pickup;
+        scene.entities[2].collides = false;
+        let loaded = Scene::load_json(&scene.save_json()).unwrap();
+        assert_eq!(loaded.entities[0].gameplay, GameplayRole::PlayerStart);
+        assert_eq!(loaded.entities[1].gameplay, GameplayRole::Pickup);
+        assert!(!loaded.entities[2].collides);
+        // Older files without the fields keep the safe defaults.
+        let no_fields = format!(
+            "{{\"format\":{PROJECT_FORMAT},\"name\":\"Old\",\"entities\":[{{\
+             \"name\":\"Cube\",\"transform\":{{\"position\":{{\"x\":0.0,\"y\":0.0,\"z\":0.0}},\
+             \"rotation\":{{\"x\":0.0,\"y\":0.0,\"z\":0.0}},\"scale\":{{\"x\":1.0,\"y\":1.0,\"z\":1.0}}}},\
+             \"color\":[0.5,0.5,0.5],\"visible\":true}}],\"assets\":[]}}"
+        );
+        let loaded = Scene::load_json(&no_fields).unwrap();
+        assert_eq!(loaded.entities[0].gameplay, GameplayRole::None);
+        assert!(loaded.entities[0].collides);
     }
 
     #[test]

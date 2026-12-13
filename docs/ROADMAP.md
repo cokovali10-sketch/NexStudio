@@ -44,7 +44,7 @@ video editing, full CAD accuracy.
   sculpt brushes, shape keys, auto-weight rigging.
 - Animation: clips, timeline, Hermite interpolation, state machine, NLA stack.
 - NEX integration: lint/run, scene import, optional FFI.
-- Quality: ~199 unit tests, headless smoke + screenshot, CI.
+- Quality: ~202 unit tests, headless smoke + screenshot, CI.
 
 **Honest gaps:** triangle-only mesh editing, normal-map/tangent robustness,
 shadows are a single 2048 map with 3×3 PCF (no cascades), post FX stop at
@@ -181,6 +181,11 @@ Demo: build and run a small playable level with physics, AI and audio.
 - 🟡 Rigid-body physics + kinematic character controller done (gravity,
   ground/collider landing, step-up ledges, wall blocking; engine-tested).
   Character-controller editor integration, triggers remain.
+- ✅ Authored-scene play mode done: gameplay tags on entities (`Player Start`,
+  `Pickup`, `Collides`) are compiled by `GameLevel::from_scene` into spawn,
+  collectibles and AABB colliders; `File > Play Scene` / `F5` / `--play` run
+  the current scene first-person, and the Game menu drops markers at the 3D
+  cursor. Triggers remain.
 - Audio mixer, 3D sources, music, ducking.
 - Input mapping (keyboard/mouse/gamepad), rebinding.
 - Save/load, settings, localization hooks.

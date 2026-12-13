@@ -21,6 +21,11 @@ roadmap (M0–M7) so the two can progress independently.
 - Playable game loop: first-person controller (sprint/jump/coyote/buffer),
   scene AABB collision, collectible session with timer/score, pause/restart,
   and the Neon Arena vertical slice (`--game`, `File > Play Neon Arena`).
+- Play any authored scene: entities carry gameplay tags (`Player Start`,
+  `Pickup`, `Collides`) and `GameLevel::from_scene` builds spawn, collectibles
+  and AABB colliders from them (`File > Play Scene`, `F5`, Game menu, `--play`).
+  Markers can be placed from the Game menu at the 3D cursor; Neon Arena is a
+  bundled level on the same pipeline rather than a special-cased mode.
 
 ## Gaps for a 60/144 Hz game
 

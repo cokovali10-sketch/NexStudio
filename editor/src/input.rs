@@ -63,6 +63,10 @@ impl App {
         if grid && let Some(r) = self.renderer.as_mut() {
             r.set_grid(!r.grid_visible());
         }
+        let play_scene = ctx.input(|i| i.key_pressed(egui::Key::F5));
+        if play_scene {
+            self.enter_scene_play();
+        }
         if ctx.wants_keyboard_input() {
             return;
         }
