@@ -156,6 +156,7 @@ impl App {
             selected: None,
             edit_meshes: std::collections::HashMap::new(),
             animations: Vec::new(),
+            prefabs: Vec::new(),
         };
         match kind {
             "Basic" => {
@@ -196,6 +197,7 @@ impl App {
             selected: None,
             edit_meshes: std::collections::HashMap::new(),
             animations: Vec::new(),
+            prefabs: Vec::new(),
         };
         self.scene
             .add(Entity::new("Cube", Primitive::Cube, Vec3::ZERO));
@@ -556,6 +558,7 @@ cargo build -p nex-player --release"
             "add_player_start" => self.add_player_start(),
             "add_pickup" => self.add_pickup(),
             "add_trigger" => self.add_trigger(),
+            "create_prefab" => self.create_prefab_from_selection(),
             "play_scene" => {
                 if self.game_mode {
                     self.exit_game_mode();
@@ -1067,6 +1070,54 @@ cargo build -p nex-player --release"
     pub(crate) fn add_trigger(&mut self) {
         self.add_gameplay_entity(GameplayRole::Trigger);
     }
+
+    /// Save the selected entity's subtree as a reusable prefab template.
+    pub(crate) fn create_prefab_from_selection(&mut self) {
+        let Some(root) = self.scene.selected else {
+            self.log(Level::Warn, "Prefab: select an entity first");
+            return;
+        };
+        match self.scene.create_prefab_from_subtree(root) {
+            Some(i) => {
+                self.dirty = true;
+                self.log(
+                    Level::Info,
+                    format!(
+                        "Prefab '{}' created ({} entities)",
+                        self.scene.prefabs[i].name,
+                        self.scene.prefabs[i].entities.len()
+                    ),
+                );
+            }
+            None => self.log(Level::Warn, "Prefab: selection no longer exists"),
+        }
+    }
+
+    /// Instantiate a prefab with its root at the 3D cursor and select it.
+    pub(crate) fn instantiate_prefab(&mut self, prefab: usize) {
+        let Some(name) = self.scene.prefabs.get(prefab).map(|p| p.name.clone()) else {
+            self.log(Level::Warn, "Prefab: no such prefab");
+            return;
+        };
+        let created = self.scene.instantiate_prefab(prefab, self.pivot_cursor);
+        if created.is_empty() {
+            self.log(Level::Warn, format!("Prefab '{name}' is empty"));
+            return;
+        }
+        self.scene.selected = Some(created[0]);
+        self.dirty = true;
+        self.log(
+            Level::Info,
+            format!("Instantiated prefab '{name}' ({} entities)", created.len()),
+        );
+    }
+
+    pub(crate) fn delete_prefab(&mut self, prefab: usize) {
+        if self.scene.delete_prefab(prefab) {
+            self.dirty = true;
+            self.log(Level::Info, "Prefab deleted");
+        }
+    }
 }
 
 /// Filesystem-safe folder name for a scene name ("My Game!" -> "my-game").
@@ -1230,6 +1281,39 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn prefab_create_and_instantiate_at_cursor() {
+        let mut app = App::new();
+        app.scene = Scene::demo();
+        let parent = app.scene.add(Entity::new(
+            "Rig",
+            Primitive::Cube,
+            Vec3::new(1.0, 0.0, 0.0),
+        ));
+        let child = app.scene.add(Entity::new(
+            "Lamp",
+            Primitive::Sphere,
+            Vec3::new(0.0, 2.0, 0.0),
+        ));
+        app.scene.entities[child].parent = Some(parent);
+        app.scene.selected = Some(parent);
+        app.create_prefab_from_selection();
+        assert_eq!(app.scene.prefabs.len(), 1);
+        assert_eq!(app.scene.prefabs[0].entities.len(), 2);
+        assert!(app.dirty);
+
+        app.pivot_cursor = Vec3::new(7.0, 0.0, 3.0);
+        let before = app.scene.entities.len();
+        app.instantiate_prefab(0);
+        assert_eq!(app.scene.entities.len(), before + 2);
+        let root = app.scene.selected.unwrap();
+        assert_eq!(
+            app.scene.entities[root].transform.position,
+            Vec3::new(7.0, 0.0, 3.0)
+        );
+        assert_eq!(app.scene.entities[root + 1].parent, Some(root));
     }
 
     #[test]

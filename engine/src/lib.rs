@@ -47,7 +47,8 @@ pub use renderer::{MeshKey, RenderStats, Renderer, ViewportRect};
 pub use retopo::{Quad, Retopo, closest_point_triangle, snap_to_surface};
 pub use rig::{Bone, Skeleton, SkinVertex, SkinnedMesh, auto_weights, skin_mesh};
 pub use scene::{
-    AssetRef, Entity, GameplayRole, MeshSource, Primitive, Scene, Transform, TriggerAction, World,
+    AssetRef, Entity, GameplayRole, MeshSource, Prefab, Primitive, Scene, Transform, TriggerAction,
+    World,
 };
 pub use sculpt::{Brush, sculpt};
 pub use shapekeys::{ShapeKey, ShapeKeySet};

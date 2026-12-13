@@ -154,6 +154,11 @@ pub fn builtin_commands() -> Vec<Command> {
             shortcut: "",
         },
         Command {
+            id: "create_prefab",
+            label: "Create Prefab from Selected Subtree",
+            shortcut: "",
+        },
+        Command {
             id: "toggle_game_mode",
             label: "Toggle Neon Arena (demo game)",
             shortcut: "",

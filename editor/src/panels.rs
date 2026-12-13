@@ -320,6 +320,7 @@ impl App {
             None,
             Duplicate,
             Delete,
+            CreatePrefab,
             Focus,
         }
 
@@ -914,6 +915,13 @@ impl App {
                     if ui.button("Delete").clicked() {
                         action = Action::Delete;
                     }
+                    if ui
+                        .button("Prefab from subtree")
+                        .on_hover_text("Save this entity and its children as a reusable prefab")
+                        .clicked()
+                    {
+                        action = Action::CreatePrefab;
+                    }
                 });
             });
 
@@ -929,6 +937,7 @@ impl App {
                 self.scene.remove_selected();
                 self.invalidate_edit_meshes();
             }
+            Action::CreatePrefab => self.create_prefab_from_selection(),
         }
     }
 
@@ -1123,6 +1132,45 @@ impl App {
                                 .color(Color32::from_gray(140)),
                         );
                     });
+                    // Prefabs: scene templates, instantiated at the 3D cursor.
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new("Prefabs").strong());
+                        if self.scene.prefabs.is_empty() {
+                            ui.label(
+                                RichText::new(
+                                    "(none — select an entity, then Inspector → Prefab from subtree)",
+                                )
+                                .color(Color32::from_gray(140)),
+                            );
+                        }
+                    });
+                    let prefab_list: Vec<(usize, String, usize)> = self
+                        .scene
+                        .prefabs
+                        .iter()
+                        .enumerate()
+                        .map(|(i, p)| (i, p.name.clone(), p.entities.len()))
+                        .collect();
+                    let mut prefab_deleted = false;
+                    for (i, name, count) in prefab_list {
+                        if prefab_deleted {
+                            break; // snapshot indices are stale after a delete
+                        }
+                        ui.horizontal(|ui| {
+                            if ui
+                                .button(format!("+ {name} ({count})"))
+                                .on_hover_text("Instantiate at the 3D cursor")
+                                .clicked()
+                            {
+                                self.instantiate_prefab(i);
+                            }
+                            if ui.button("Delete").clicked() {
+                                self.delete_prefab(i);
+                                prefab_deleted = true;
+                            }
+                        });
+                    }
                     if !self.import_jobs.is_empty() {
                         ui.separator();
                         let mut cancel_ids = Vec::new();

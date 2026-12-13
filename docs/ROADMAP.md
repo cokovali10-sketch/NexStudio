@@ -44,7 +44,7 @@ video editing, full CAD accuracy.
   sculpt brushes, shape keys, auto-weight rigging.
 - Animation: clips, timeline, Hermite interpolation, state machine, NLA stack.
 - NEX integration: lint/run, scene import, optional FFI.
-- Quality: ~218 unit tests, headless smoke + screenshot, CI.
+- Quality: ~220 unit tests, headless smoke + screenshot, CI.
 
 **Honest gaps:** triangle-only mesh editing, normal-map/tangent robustness,
 shadows are a single 2048 map with 3×3 PCF (no cascades), post FX stop at
@@ -177,8 +177,8 @@ Demo: build and run a small playable level with physics, AI and audio.
 
 - 🟡 Fixed-step game loop: physics now integrates with a fixed-step
   accumulator (`step_fixed`, 120 Hz, anti-spiral cap); the editor frame
-  loop itself is still variable-rate. Entity prefabs, scene streaming by
-  region remain.
+  loop itself is still variable-rate. Entity prefabs shipped (subtree
+  templates, instantiate at cursor); scene streaming by region remains.
 - 🟡 Rigid-body physics + kinematic character controller done (gravity,
   ground/collider landing, step-up ledges, wall blocking; engine-tested).
   Character-controller editor integration done (below); triggers shipped.

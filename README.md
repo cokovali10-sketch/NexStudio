@@ -4,7 +4,7 @@
 [![Latest release](https://img.shields.io/github/v/release/cokovali10-sketch/NexStudio)](https://github.com/cokovali10-sketch/NexStudio/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-2024-orange.svg)](Cargo.toml)
-[![Tests](https://img.shields.io/badge/tests-218-brightgreen.svg)](#features)
+[![Tests](https://img.shields.io/badge/tests-220-brightgreen.svg)](#features)
 
 A game development studio in Rust: a `wgpu` PBR engine, **NEX** scripting with
 hot reload, C++ hot paths with a pure-Rust fallback — and a built-in modeling
@@ -43,7 +43,7 @@ Vulkan/Metal/DX12 support is required. Prefer building from source? See
 - **Scriptable** — NEX lint/check/run with hot-reload diagnostics, Blueprint
   node graphs that generate NEX code, in-process DLL FFI, and an AI context
   panel that collects grounded diagnostics.
-- **CI-grade quality** — 218 unit tests, `clippy -D warnings` and `fmt` clean,
+- **CI-grade quality** — 220 unit tests, `clippy -D warnings` and `fmt` clean,
   headless smoke pipelines for every modeling feature, green on Windows and
   Ubuntu for every commit.
 
@@ -159,6 +159,12 @@ cargo run -p nex-editor -- --smoke 3   # headless render check, prints stats
   edge-detects enter/exit, applies effects (including dynamic colliders) and
   reports events for VFX/audio; reset restores authored visibility and
   re-arms triggers. Works identically in editor play and `nex-player`.
+- **Prefabs**: Inspector → **Prefab from subtree** (or the command palette)
+  saves the selected entity and its children as a reusable template in the
+  project; the Asset Browser's Prefabs row instantiates any of them at the
+  3D cursor (parenting and local offsets preserved) or deletes them. Built
+  levels from stamped-out prefab copies — players/platforms/props groups
+  included.
 
 ### Mesh modeling (Edit Mode)
 

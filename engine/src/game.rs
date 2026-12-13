@@ -666,6 +666,7 @@ pub fn neon_arena() -> GameLevel {
             selected: None,
             edit_meshes: Default::default(),
             animations: Vec::new(),
+            prefabs: Vec::new(),
         },
         colliders: Vec::new(),
         collectibles: Vec::new(),

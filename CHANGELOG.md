@@ -8,6 +8,14 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Prefabs: per-project entity templates (`Scene.prefabs`, persisted through
+  `ProjectFile` with defaults for older projects). `create_prefab_from_subtree`
+  captures a root entity plus descendants (root first, parent indices
+  remapped to prefab-local, local transforms preserved);
+  `instantiate_prefab` stamps a copy at a world position with parents
+  remapped to the new indices. Editor: Inspector "Prefab from subtree"
+  button and command-palette command to create, Asset Browser Prefabs row
+  to instantiate at the 3D cursor or delete.
 - Trigger volumes: `GameplayRole::Trigger` entities with a `TriggerAction`
   (Show/Hide/Toggle Target, Teleport To Target, Win Level), optional target
   entity and once-per-run flag, all persisted with safe defaults. The engine

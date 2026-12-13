@@ -425,9 +425,22 @@ pub struct ProjectFile {
     pub world: World,
     #[serde(default)]
     pub animations: Vec<crate::animation::AnimationClip>,
+    #[serde(default)]
+    pub prefabs: Vec<Prefab>,
 }
 
 pub const PROJECT_FORMAT: u32 = 3;
+
+/// A reusable entity template stored in the project. `entities[0]` is the
+/// root; `parent` indices are **local** to `entities` (not scene indices).
+/// Asset references keep their project asset indices, so prefabs are
+/// per-project templates for now.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Prefab {
+    pub name: String,
+    #[serde(default)]
+    pub entities: Vec<Entity>,
+}
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Scene {
@@ -446,6 +459,9 @@ pub struct Scene {
     /// Animation clips saved with the project.
     #[serde(default)]
     pub animations: Vec<crate::animation::AnimationClip>,
+    /// Reusable entity templates (see [`Prefab`]).
+    #[serde(default)]
+    pub prefabs: Vec<Prefab>,
 }
 
 impl Scene {
@@ -458,6 +474,7 @@ impl Scene {
             selected: Some(0),
             edit_meshes: HashMap::new(),
             animations: Vec::new(),
+            prefabs: Vec::new(),
         };
         scene
             .entities
@@ -484,6 +501,7 @@ impl Scene {
             && self.world == other.world
             && self.edit_meshes == other.edit_meshes
             && self.animations == other.animations
+            && self.prefabs == other.prefabs
     }
 
     pub fn selected_entity(&self) -> Option<&Entity> {
@@ -492,6 +510,88 @@ impl Scene {
 
     pub fn selected_entity_mut(&mut self) -> Option<&mut Entity> {
         self.selected.and_then(|i| self.entities.get_mut(i))
+    }
+
+    /// True when `idx` is `root` or one of its descendants (cycle-safe).
+    fn is_in_subtree(&self, idx: usize, root: usize) -> bool {
+        let mut cur = Some(idx);
+        let mut steps = 0;
+        while let Some(i) = cur {
+            if i == root {
+                return true;
+            }
+            steps += 1;
+            if steps > self.entities.len() {
+                return false;
+            }
+            cur = self.entities.get(i).and_then(|e| e.parent);
+        }
+        false
+    }
+
+    /// Capture the subtree rooted at `root` (root first, then descendants in
+    /// scene order) as a new prefab. Local transforms are preserved as-is,
+    /// so children keep their offsets relative to their parents; the root's
+    /// own parent is dropped. Returns the new prefab index.
+    pub fn create_prefab_from_subtree(&mut self, root: usize) -> Option<usize> {
+        self.entities.get(root)?;
+        let mut members: Vec<usize> = (0..self.entities.len())
+            .filter(|&i| self.is_in_subtree(i, root))
+            .collect();
+        if let Some(pos) = members.iter().position(|&i| i == root) {
+            let r = members.remove(pos);
+            members.insert(0, r);
+        }
+        let local_of: HashMap<usize, usize> = members
+            .iter()
+            .enumerate()
+            .map(|(local, &global)| (global, local))
+            .collect();
+        let entities: Vec<Entity> = members
+            .iter()
+            .map(|&g| {
+                let mut e = self.entities[g].clone();
+                e.parent = e.parent.and_then(|p| local_of.get(&p).copied());
+                e
+            })
+            .collect();
+        let base_name = self.entities[root].name.clone();
+        let mut name = base_name.clone();
+        let mut n = 2;
+        while self.prefabs.iter().any(|p| p.name == name) {
+            name = format!("{base_name} {n}");
+            n += 1;
+        }
+        self.prefabs.push(Prefab { name, entities });
+        Some(self.prefabs.len() - 1)
+    }
+
+    /// Instantiate a prefab with its root at `at` (world position; children
+    /// keep their local offsets). Returns the new entity indices, root first.
+    pub fn instantiate_prefab(&mut self, prefab: usize, at: Vec3) -> Vec<usize> {
+        let Some(template) = self.prefabs.get(prefab).cloned() else {
+            return Vec::new();
+        };
+        let base = self.entities.len();
+        let mut created = Vec::with_capacity(template.entities.len());
+        for (local, mut entity) in template.entities.into_iter().enumerate() {
+            entity.parent = entity.parent.map(|lp| base + lp);
+            if local == 0 {
+                entity.transform.position = at;
+            }
+            created.push(self.entities.len());
+            self.entities.push(entity);
+        }
+        created
+    }
+
+    pub fn delete_prefab(&mut self, prefab: usize) -> bool {
+        if prefab < self.prefabs.len() {
+            self.prefabs.remove(prefab);
+            true
+        } else {
+            false
+        }
     }
 
     /// Resolve an entity's world transform by walking the parent chain.
@@ -589,6 +689,7 @@ impl Scene {
             assets: self.assets.clone(),
             world: self.world.clone(),
             animations: self.animations.clone(),
+            prefabs: self.prefabs.clone(),
         }
     }
 
@@ -605,6 +706,7 @@ impl Scene {
             world: project.world,
             edit_meshes: HashMap::new(),
             animations: project.animations,
+            prefabs: project.prefabs,
         }
     }
 
@@ -732,6 +834,57 @@ mod tests {
         assert!(loaded.entities[0].trigger_once);
         assert_eq!(loaded.entities[1].trigger_action, TriggerAction::None);
         assert_eq!(loaded.entities[1].trigger_target, None);
+    }
+
+    #[test]
+    fn prefab_subtree_create_instantiate_and_roundtrip() {
+        let mut scene = Scene::demo();
+        // Parent (idx 3) with a child (idx 4) hanging off it.
+        scene.add(Entity::new(
+            "Rig",
+            Primitive::Cube,
+            Vec3::new(1.0, 0.0, 0.0),
+        ));
+        let child = scene.add(Entity::new(
+            "Lamp",
+            Primitive::Sphere,
+            Vec3::new(0.0, 2.0, 0.0),
+        ));
+        scene.entities[child].parent = Some(3);
+
+        let prefab = scene.create_prefab_from_subtree(3).unwrap();
+        assert_eq!(scene.prefabs[prefab].entities.len(), 2);
+        assert_eq!(scene.prefabs[prefab].name, "Rig");
+        assert_eq!(scene.prefabs[prefab].entities[0].parent, None);
+        assert_eq!(scene.prefabs[prefab].entities[1].parent, Some(0));
+
+        let created = scene.instantiate_prefab(prefab, Vec3::new(10.0, 0.0, 0.0));
+        assert_eq!(created.len(), 2);
+        assert_eq!(
+            scene.entities[created[0]].transform.position,
+            Vec3::new(10.0, 0.0, 0.0)
+        );
+        assert_eq!(scene.entities[created[0]].name, "Rig");
+        assert_eq!(scene.entities[created[1]].parent, Some(created[0]));
+        // Child keeps its local offset relative to the new root.
+        assert_eq!(
+            scene.entities[created[1]].transform.position,
+            Vec3::new(0.0, 2.0, 0.0)
+        );
+
+        // Leaf-only prefab, duplicate naming, bad inputs, persistence.
+        let leaf = scene.create_prefab_from_subtree(2).unwrap();
+        assert_eq!(scene.prefabs[leaf].entities.len(), 1);
+        let again = scene.create_prefab_from_subtree(3).unwrap();
+        assert_eq!(scene.prefabs[again].name, "Rig 2");
+        assert!(scene.instantiate_prefab(999, Vec3::ZERO).is_empty());
+        assert!(scene.delete_prefab(again));
+        assert!(!scene.delete_prefab(999));
+
+        let loaded = Scene::load_json(&scene.save_json()).unwrap();
+        assert_eq!(loaded.prefabs.len(), 2);
+        assert_eq!(loaded.prefabs[prefab].entities[1].parent, Some(0));
+        assert!(loaded.content_eq(&scene));
     }
 
     #[test]
