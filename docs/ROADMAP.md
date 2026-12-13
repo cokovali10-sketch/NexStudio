@@ -44,11 +44,12 @@ video editing, full CAD accuracy.
   sculpt brushes, shape keys, auto-weight rigging.
 - Animation: clips, timeline, Hermite interpolation, state machine, NLA stack.
 - NEX integration: lint/run, scene import, optional FFI.
-- Quality: ~206 unit tests, headless smoke + screenshot, CI.
+- Quality: ~214 unit tests, headless smoke + screenshot, CI.
 
 **Honest gaps:** triangle-only mesh editing, normal-map/tangent robustness,
 shadows are a single 2048 map with 3×3 PCF (no cascades), post FX stop at
-bloom + ACES + FXAA + depth SSAO (no TAA/DOF/motion blur yet), no audio,
+bloom + ACES + FXAA + depth SSAO (no TAA/DOF/motion blur yet), basic audio
+(mixer + spatial sources, no music streaming),
 several features are demo-driven rather than general.
 
 ---
@@ -186,7 +187,10 @@ Demo: build and run a small playable level with physics, AI and audio.
   collectibles and AABB colliders; `File > Play Scene` / `F5` / `--play` run
   the current scene first-person, and the Game menu drops markers at the 3D
   cursor. Triggers remain.
-- Audio mixer, 3D sources, music, ducking.
+- ✅ Audio mixer + spatial sources done (`nex-audio`: WAV clips, looping
+  voices, distance attenuation/panning, master volume/mute, cpal output with
+  silent fallback; entity `sound` fields loop in play mode and `nex-player`).
+  Music streaming and ducking remain.
 - Input mapping (keyboard/mouse/gamepad), rebinding.
 - Save/load, settings, localization hooks.
 - NEX gameplay API: spawn, query, events, timers, coroutines.

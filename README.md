@@ -4,7 +4,7 @@
 [![Latest release](https://img.shields.io/github/v/release/cokovali10-sketch/NexStudio)](https://github.com/cokovali10-sketch/NexStudio/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-2024-orange.svg)](Cargo.toml)
-[![Tests](https://img.shields.io/badge/tests-206-brightgreen.svg)](#features)
+[![Tests](https://img.shields.io/badge/tests-214-brightgreen.svg)](#features)
 
 A game development studio in Rust: a `wgpu` PBR engine, **NEX** scripting with
 hot reload, C++ hot paths with a pure-Rust fallback — and a built-in modeling
@@ -43,7 +43,7 @@ Vulkan/Metal/DX12 support is required. Prefer building from source? See
 - **Scriptable** — NEX lint/check/run with hot-reload diagnostics, Blueprint
   node graphs that generate NEX code, in-process DLL FFI, and an AI context
   panel that collects grounded diagnostics.
-- **CI-grade quality** — 206 unit tests, `clippy -D warnings` and `fmt` clean,
+- **CI-grade quality** — 214 unit tests, `clippy -D warnings` and `fmt` clean,
   headless smoke pipelines for every modeling feature, green on Windows and
   Ubuntu for every commit.
 
@@ -144,6 +144,14 @@ cargo run -p nex-editor -- --smoke 3   # headless render check, prints stats
   `dist/<scene-name>/` with the player binary, `game.nexproj`, every
   referenced asset at its relative path, and a README — a folder you can zip
   and hand to a player.
+- **Audio** (`nex-audio`): WAV clips (PCM8/16, float32), a stereo mixer with
+  per-voice volume, looping, spatial attenuation + equal-power panning
+  against the player listener, master volume/mute with soft clipping, and
+  cpal output that degrades to silence when no device exists (headless CI
+  safe). Any entity's Inspector **Sound** field (WAV path relative to the
+  project) loops as a spatial source in play mode and in `nex-player`;
+  World settings persist `audio_volume`/`audio_muted`; pickup/win synth SFX
+  play in both. Player flags: `--volume X`, `--mute`.
 
 ### Mesh modeling (Edit Mode)
 

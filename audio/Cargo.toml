@@ -1,0 +1,12 @@
+[package]
+name = "nex-audio"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Nex Studio audio: WAV clips, spatial mixer with voices/loops/master volume, and cpal output (silent when no device exists)."
+
+[dependencies]
+nex-engine = { path = "../engine" }
+cpal = "0.15"

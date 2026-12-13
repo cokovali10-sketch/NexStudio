@@ -125,6 +125,11 @@ pub struct World {
     pub fog_color: [f32; 3],
     #[serde(default = "default_fog_density")]
     pub fog_density: f32,
+    /// Master audio volume (0..1), applied to the runtime mixer.
+    #[serde(default = "default_audio_volume")]
+    pub audio_volume: f32,
+    #[serde(default)]
+    pub audio_muted: bool,
 }
 
 impl Default for World {
@@ -146,6 +151,8 @@ impl Default for World {
             spot_pitch: -90.0,
             fog_color: [0.55, 0.62, 0.75],
             fog_density: 0.015,
+            audio_volume: 0.8,
+            audio_muted: false,
         }
     }
 }
@@ -160,6 +167,10 @@ fn default_spot_pitch() -> f32 {
 
 fn default_fog_density() -> f32 {
     0.015
+}
+
+fn default_audio_volume() -> f32 {
+    0.8
 }
 
 impl World {
@@ -278,6 +289,10 @@ pub struct Entity {
     /// the spawn marker are excluded automatically regardless of this flag.
     #[serde(default = "default_true")]
     pub collides: bool,
+    /// Optional looping sound (WAV path, relative to the project file)
+    /// played as a spatial source at this entity during play.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sound: Option<String>,
 }
 
 impl Entity {
@@ -302,6 +317,7 @@ impl Entity {
             skeleton: None,
             gameplay: GameplayRole::None,
             collides: true,
+            sound: None,
         }
     }
 
@@ -326,6 +342,7 @@ impl Entity {
             skeleton: None,
             gameplay: GameplayRole::None,
             collides: true,
+            sound: None,
         }
     }
 
@@ -589,6 +606,54 @@ mod tests {
         let loaded = Scene::load_json(&no_fields).unwrap();
         assert_eq!(loaded.entities[0].gameplay, GameplayRole::None);
         assert!(loaded.entities[0].collides);
+    }
+
+    #[test]
+    fn audio_settings_and_entity_sound_roundtrip() {
+        let mut scene = Scene::demo();
+        scene.world.audio_volume = 0.35;
+        scene.world.audio_muted = true;
+        scene.entities[1].sound = Some("sounds/coin.wav".to_string());
+        let loaded = Scene::load_json(&scene.save_json()).unwrap();
+        assert_eq!(loaded.world.audio_volume, 0.35);
+        assert!(loaded.world.audio_muted);
+        assert_eq!(loaded.entities[1].sound.as_deref(), Some("sounds/coin.wav"));
+        assert_eq!(loaded.entities[0].sound, None);
+        // Older files without the fields keep safe defaults: strip them out.
+        fn strip_field(json: &str, key: &str) -> String {
+            let pat = format!("\"{key}\":");
+            let Some(i) = json.find(&pat) else {
+                return json.to_string();
+            };
+            // Backtrack over whitespace to the preceding comma (pretty JSON
+            // puts the comma at the end of the previous line).
+            let bytes = json.as_bytes();
+            let mut start = i;
+            while start > 0 {
+                start -= 1;
+                if bytes[start] == b',' {
+                    break;
+                }
+                if !matches!(bytes[start], b' ' | b'\n' | b'\r' | b'\t') {
+                    start = i;
+                    break;
+                }
+            }
+            let rest = &json[i + pat.len()..];
+            let end = rest
+                .find([',', '}'])
+                .map(|e| i + pat.len() + e)
+                .unwrap_or(json.len());
+            format!("{}{}", &json[..start], &json[end..])
+        }
+        let old = strip_field(
+            &strip_field(&scene.save_json(), "audio_volume"),
+            "audio_muted",
+        );
+        let loaded = Scene::load_json(&old).unwrap();
+        assert_eq!(loaded.world.audio_volume, 0.8);
+        assert!(!loaded.world.audio_muted);
+        assert_eq!(World::default().audio_volume, 0.8);
     }
 
     #[test]

@@ -129,6 +129,7 @@ impl App {
             Ok(json) => match Scene::load_json(&json) {
                 Ok(scene) => {
                     self.scene = scene;
+                    self.apply_audio_settings();
                     self.dirty = false;
                     self.pending_snapshot = None;
                     self.undo.clear();

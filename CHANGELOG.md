@@ -8,6 +8,17 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Audio runtime (`nex-audio` crate): WAV decoding (PCM8/16 and float32,
+  mono/stereo), synth tone/melody generators, and a stereo `Mixer` with
+  registered clips, per-voice volume, looping, spatial attenuation and
+  equal-power panning toward the listener, master volume/mute and soft-clip
+  limiting. cpal output (`open_output`) is best-effort — no device means a
+  silent, fully working run. Entities gain an optional `sound` WAV path that
+  loops as a spatial source in editor play mode and in `nex-player`
+  (Inspector field; missing files warn, never block); `World` persists
+  `audio_volume`/`audio_muted` (World panel sliders, defaults for older
+  projects) with pickup/win synth SFX in both runtimes and `--volume/--mute`
+  player flags. Linux CI installs `libasound2-dev` for cpal.
 - Standalone player (`nex-player` crate/binary) and one-click game packaging:
   `nex-player <project.nexproj>` (or `--arena`) runs a saved project with the
   same first-person controller, `GameSession`, pickup bursts and HDR renderer

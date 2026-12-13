@@ -9,6 +9,7 @@ description = "Nex Studio editor binary: 3D viewport, Edit Mode modeling tools, 
 
 [dependencies]
 nex-engine = { path = "../engine" }
+nex-audio = { path = "../audio" }
 nex-scripting = { path = "../nex-scripting" }
 winit.workspace = true
 pollster.workspace = true

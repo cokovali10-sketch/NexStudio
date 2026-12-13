@@ -46,7 +46,9 @@ roadmap (M0–M7) so the two can progress independently.
 7. **Streaming** — background glTF import with progress/cancellation is
    shipped; still missing texture streaming, per-frame load budgets and a
    cooked asset format.
-8. **Audio** — mixer, spatial sources, streaming music (no audio layer yet).
+8. **Audio** — `nex-audio` mixer + spatial sources shipped (WAV clips,
+   looping entity sounds, master volume/mute, cpal output with no-device
+   fallback, synth SFX); streaming music and ducking remain.
 9. **Networking** (if multiplayer) — transport + snapshot/interpolation;
    keep determinism in fixed-step physics.
 10. **Platform/packaging** — standalone `nex-player` and the editor's

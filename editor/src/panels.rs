@@ -384,6 +384,25 @@ impl App {
                         .changed();
                 });
                 ui.horizontal(|ui| {
+                    ui.label("Sound");
+                    let mut sound = entity.sound.clone().unwrap_or_default();
+                    if ui
+                        .text_edit_singleline(&mut sound)
+                        .on_hover_text(
+                            "WAV path (relative to the project file): loops as a \
+                             spatial source at this entity in play mode",
+                        )
+                        .changed()
+                    {
+                        changed = true;
+                        entity.sound = if sound.trim().is_empty() {
+                            None
+                        } else {
+                            Some(sound.trim().to_string())
+                        };
+                    }
+                });
+                ui.horizontal(|ui| {
                     ui.label("Color");
                     changed |= ui.color_edit_button_rgb(&mut entity.color).changed();
                 });
@@ -958,6 +977,15 @@ impl App {
                 }
 
                 ui.separator();
+                ui.label(RichText::new("Audio").strong());
+                changed |= ui
+                    .add(
+                        egui::Slider::new(&mut world.audio_volume, 0.0..=1.0).text("Master volume"),
+                    )
+                    .changed();
+                changed |= ui.checkbox(&mut world.audio_muted, "Muted").changed();
+
+                ui.separator();
                 if ui.button("Reset lighting").clicked() {
                     world = nex_engine::World::default();
                     changed = true;
@@ -979,6 +1007,7 @@ impl App {
             });
         if changed {
             self.scene.world = world;
+            self.apply_audio_settings();
         }
     }
 

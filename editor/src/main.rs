@@ -107,6 +107,16 @@ pub(crate) struct App {
     pub(crate) egui_state: Option<EguiState>,
     pub(crate) egui_renderer: Option<EguiRenderer>,
     pub(crate) renderer: Option<Renderer>,
+    /// Shared audio mixer (game SFX + spatial scene sounds); the output
+    /// stream is opened in `resumed` and stays silent if no device exists.
+    pub(crate) audio: nex_audio::SharedMixer,
+    pub(crate) audio_stream: Option<nex_audio::OutputStream>,
+    pub(crate) audio_collect: Option<nex_audio::ClipId>,
+    pub(crate) audio_win: Option<nex_audio::ClipId>,
+    /// Looping voices started for entity sounds in the current play session.
+    pub(crate) scene_audio_voices: Vec<nex_audio::VoiceId>,
+    /// WAV path -> registered clip, reused across play sessions.
+    pub(crate) sound_clips: std::collections::HashMap<PathBuf, nex_audio::ClipId>,
 
     pub(crate) scene: Scene,
     pub(crate) camera: Camera,
@@ -257,6 +267,12 @@ impl App {
             egui_state: None,
             egui_renderer: None,
             renderer: None,
+            audio: nex_audio::Mixer::shared(48_000),
+            audio_stream: None,
+            audio_collect: None,
+            audio_win: None,
+            scene_audio_voices: Vec::new(),
+            sound_clips: std::collections::HashMap::new(),
             scene: Scene::demo(),
             camera: Camera::default(),
             gizmo_mode: gizmo::GizmoMode::Translate,
@@ -620,6 +636,13 @@ impl ApplicationHandler for App {
         }
         let surface_format = renderer.config.format;
         self.renderer = Some(renderer);
+
+        // Audio output is best-effort: no device (headless CI) stays silent.
+        self.audio_stream = nex_audio::open_output(&self.audio);
+        if self.audio_stream.is_none() {
+            self.log(Level::Warn, "Audio output unavailable — running silent");
+        }
+        self.apply_audio_settings();
 
         let egui_state = EguiState::new(
             self.egui_ctx.clone(),

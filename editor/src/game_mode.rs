@@ -84,6 +84,7 @@ impl App {
             self.camera.fov_deg = 75.0;
         }
         self.set_game_cursor(true);
+        self.audio_begin();
         self.log(
             Level::Info,
             format!(
@@ -94,10 +95,127 @@ impl App {
         );
     }
 
+    /// Push the scene's audio settings (master volume / mute) into the mixer.
+    pub(crate) fn apply_audio_settings(&self) {
+        if let Ok(mut mixer) = self.audio.lock() {
+            mixer.set_master_volume(self.scene.world.audio_volume);
+            mixer.set_muted(self.scene.world.audio_muted);
+        }
+    }
+
+    /// Register synth SFX once and start looping spatial sounds for entities
+    /// that carry a `sound` path in the played scene.
+    fn audio_begin(&mut self) {
+        self.audio_stop_scene();
+        self.apply_audio_settings();
+        let base = self
+            .project_path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| std::path::PathBuf::from("."));
+        let mut to_start: Vec<(std::path::PathBuf, Vec3)> = Vec::new();
+        for entity in &self.scene.entities {
+            let Some(sound) = &entity.sound else { continue };
+            if !entity.visible {
+                continue;
+            }
+            let rel = std::path::Path::new(sound);
+            let resolved = if rel.is_absolute() {
+                rel.to_path_buf()
+            } else {
+                let joined = base.join(rel);
+                if joined.exists() {
+                    joined
+                } else {
+                    rel.to_path_buf()
+                }
+            };
+            to_start.push((resolved, entity.transform.position));
+        }
+        let Ok(mut mixer) = self.audio.lock() else {
+            return;
+        };
+        if self.audio_collect.is_none() {
+            self.audio_collect =
+                Some(mixer.register_clip(nex_audio::synth_tone(880.0, 140, 48_000, 0.7)));
+        }
+        if self.audio_win.is_none() {
+            self.audio_win = Some(mixer.register_clip(nex_audio::synth_melody(
+                &[(523.0, 120), (659.0, 120), (784.0, 120), (1047.0, 320)],
+                48_000,
+                0.7,
+            )));
+        }
+        let mut errors: Vec<String> = Vec::new();
+        for (path, pos) in to_start {
+            let clip = match self.sound_clips.get(&path) {
+                Some(id) => *id,
+                None => match mixer.register_wav(&path) {
+                    Ok(id) => {
+                        self.sound_clips.insert(path.clone(), id);
+                        id
+                    }
+                    Err(e) => {
+                        errors.push(format!("Sound '{}': {e}", path.display()));
+                        continue;
+                    }
+                },
+            };
+            if let Some(voice) = mixer.play(
+                clip,
+                nex_audio::PlayOptions {
+                    volume: 0.9,
+                    position: Some(pos),
+                    looping: true,
+                    ..Default::default()
+                },
+            ) {
+                self.scene_audio_voices.push(voice);
+            }
+        }
+        drop(mixer);
+        for e in errors {
+            self.log(Level::Warn, e);
+        }
+    }
+
+    fn audio_stop_scene(&mut self) {
+        if let Ok(mut mixer) = self.audio.lock() {
+            for voice in self.scene_audio_voices.drain(..) {
+                mixer.stop(voice);
+            }
+        } else {
+            self.scene_audio_voices.clear();
+        }
+    }
+
+    fn audio_play_collect(&self, at: Vec3) {
+        let (Some(clip), Ok(mut mixer)) = (self.audio_collect, self.audio.lock()) else {
+            return;
+        };
+        let _ = mixer.play(
+            clip,
+            nex_audio::PlayOptions {
+                volume: 0.8,
+                position: Some(at),
+                ..Default::default()
+            },
+        );
+    }
+
+    fn audio_play_win(&self) {
+        let (Some(clip), Ok(mut mixer)) = (self.audio_win, self.audio.lock()) else {
+            return;
+        };
+        let _ = mixer.play(clip, nex_audio::PlayOptions::default());
+    }
+
     pub(crate) fn exit_game_mode(&mut self) {
         if !self.game_mode {
             return;
         }
+        self.audio_stop_scene();
         self.game_mode = false;
         self.game_session = None;
         self.game_title.clear();
@@ -179,17 +297,21 @@ impl App {
             match session.phase {
                 GamePhase::Paused => {
                     self.set_game_cursor(false);
+                    if let Ok(mut mixer) = self.audio.lock() {
+                        mixer.set_muted(true);
+                    }
                     self.log(Level::Info, "Paused — P to resume, Esc to exit");
                 }
                 GamePhase::Playing => {
                     self.set_game_cursor(true);
+                    self.apply_audio_settings();
                     self.log(Level::Info, "Resumed");
                 }
                 GamePhase::Won => {}
             }
         }
 
-        let (events, won_time, eye, yaw_deg, pitch_deg, sprinting) = {
+        let (events, won_time, eye, yaw_deg, pitch_deg, sprinting, forward) = {
             let Some(session) = self.game_session.as_mut() else {
                 return;
             };
@@ -205,12 +327,18 @@ impl App {
                 player.yaw_deg,
                 player.pitch_deg,
                 player.is_sprinting() && player.horizontal_speed() > 0.5 && player.body.grounded,
+                player.forward(),
             )
         };
+        if let Ok(mut mixer) = self.audio.lock() {
+            mixer.set_listener(eye, forward);
+        }
         for pos in &events.collected_positions {
             self.spawn_collect_burst(*pos);
+            self.audio_play_collect(*pos);
         }
         if let Some(time) = won_time {
+            self.audio_play_win();
             self.set_game_cursor(false);
             self.log(
                 Level::Info,

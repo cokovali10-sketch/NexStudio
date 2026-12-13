@@ -37,6 +37,8 @@ Options:
   --ssao X           SSAO strength 0..1 (default 0.6)
   --exposure X       Exposure multiplier (default 1.0)
   --bloom X          Bloom intensity (default 0.35)
+  --volume X         Master audio volume 0..1 (default: project setting)
+  --mute             Mute audio
   -h, --help         Show this help
 
 Controls: WASD/arrows move · Shift sprint · Space jump · mouse look ·
@@ -54,6 +56,8 @@ struct PlayerArgs {
     ssao: Option<f32>,
     exposure: Option<f32>,
     bloom: Option<f32>,
+    mute: bool,
+    volume: Option<f32>,
 }
 
 fn parse_args<I: Iterator<Item = String>>(mut iter: I) -> Result<PlayerArgs, String> {
@@ -62,6 +66,14 @@ fn parse_args<I: Iterator<Item = String>>(mut iter: I) -> Result<PlayerArgs, Str
         match arg.as_str() {
             "--arena" => args.arena = true,
             "--novsync" => args.novsync = true,
+            "--mute" => args.mute = true,
+            "--volume" => {
+                let v = iter.next().ok_or("--volume needs a value")?;
+                let parsed: f32 = v
+                    .parse()
+                    .map_err(|_| format!("--volume: '{v}' is not a number"))?;
+                args.volume = Some(parsed.clamp(0.0, 1.0));
+            }
             "--nofxaa" => args.nofxaa = true,
             "--nossao" => args.ssao = Some(0.0),
             "--smoke" => {
@@ -167,6 +179,43 @@ fn preload_assets(renderer: &mut Renderer, scene: &Scene, base: &Path) {
     }
 }
 
+/// Start looping spatial voices for entities that carry a `sound` path.
+/// Missing files warn and are skipped — a broken sound never blocks a run.
+fn start_scene_sounds(
+    scene: &Scene,
+    base: &Path,
+    audio: &nex_audio::SharedMixer,
+) -> Vec<nex_audio::VoiceId> {
+    let Ok(mut mixer) = audio.lock() else {
+        return Vec::new();
+    };
+    let mut voices = Vec::new();
+    for entity in &scene.entities {
+        let Some(sound) = &entity.sound else { continue };
+        if !entity.visible {
+            continue;
+        }
+        let path = resolve_asset_path(base, sound);
+        match mixer.register_wav(&path) {
+            Ok(clip) => {
+                if let Some(v) = mixer.play(
+                    clip,
+                    nex_audio::PlayOptions {
+                        volume: 0.9,
+                        position: Some(entity.transform.position),
+                        looping: true,
+                        ..Default::default()
+                    },
+                ) {
+                    voices.push(v);
+                }
+            }
+            Err(e) => eprintln!("nex-player: warning: sound for '{}': {e}", entity.name),
+        }
+    }
+    voices
+}
+
 fn spawn_collect_burst(particles: &mut Vec<Particle>, at: Vec3) {
     for i in 0..22u32 {
         let angle = (i as f32) * 2.39996; // golden-angle spread
@@ -199,6 +248,12 @@ struct PlayerApp {
     jump_queued: bool,
     pointer_locked: bool,
     particles: Vec<Particle>,
+    audio: nex_audio::SharedMixer,
+    audio_stream: Option<nex_audio::OutputStream>,
+    audio_collect: Option<nex_audio::ClipId>,
+    audio_win: Option<nex_audio::ClipId>,
+    audio_volume: f32,
+    audio_muted: bool,
     last_frame: Instant,
     frames: u32,
     screenshot_done: bool,
@@ -267,10 +322,27 @@ impl PlayerApp {
         let input = self.input();
         self.jump_queued = false;
         let events = self.session.update(dt, input, &mut self.scene);
+        if let Ok(mut mixer) = self.audio.lock() {
+            let p = &self.session.player;
+            mixer.set_listener(p.eye_position(), p.forward());
+        }
         for pos in &events.collected_positions {
             spawn_collect_burst(&mut self.particles, *pos);
+            if let (Some(clip), Ok(mut mixer)) = (self.audio_collect, self.audio.lock()) {
+                let _ = mixer.play(
+                    clip,
+                    nex_audio::PlayOptions {
+                        volume: 0.8,
+                        position: Some(*pos),
+                        ..Default::default()
+                    },
+                );
+            }
         }
         if events.just_won {
+            if let (Some(clip), Ok(mut mixer)) = (self.audio_win, self.audio.lock()) {
+                let _ = mixer.play(clip, nex_audio::PlayOptions::default());
+            }
             self.set_cursor(false);
         }
 
@@ -414,6 +486,12 @@ impl ApplicationHandler for PlayerApp {
         preload_assets(&mut renderer, &self.scene, &self.base_dir.clone());
         self.renderer = Some(renderer);
 
+        // Audio is best-effort: no device (headless CI) means a silent run.
+        self.audio_stream = nex_audio::open_output(&self.audio);
+        if self.audio_stream.is_none() {
+            eprintln!("nex-player: no audio output device — running silent");
+        }
+
         let player = &self.session.player;
         self.camera
             .set_first_person(player.eye_position(), player.yaw_deg, player.pitch_deg);
@@ -452,6 +530,10 @@ impl ApplicationHandler for PlayerApp {
                             KeyCode::KeyP => {
                                 self.session.toggle_pause();
                                 let locked = self.session.phase == GamePhase::Playing;
+                                if let Ok(mut mixer) = self.audio.lock() {
+                                    mixer.set_muted(!locked || self.audio_muted);
+                                    mixer.set_master_volume(self.audio_volume);
+                                }
                                 self.set_cursor(locked);
                             }
                             KeyCode::KeyR => {
@@ -508,6 +590,24 @@ fn main() {
     };
     let scene = level.scene.clone();
     let session = GameSession::from_level(level);
+
+    // Audio: project world settings, overridden by CLI flags.
+    let audio_volume = args.volume.unwrap_or(scene.world.audio_volume);
+    let audio_muted = args.mute || scene.world.audio_muted;
+    let audio = nex_audio::Mixer::shared(48_000);
+    let (audio_collect, audio_win) = {
+        let mut mixer = audio.lock().unwrap();
+        mixer.set_master_volume(audio_volume);
+        mixer.set_muted(audio_muted);
+        let collect = mixer.register_clip(nex_audio::synth_tone(880.0, 140, 48_000, 0.7));
+        let win = mixer.register_clip(nex_audio::synth_melody(
+            &[(523.0, 120), (659.0, 120), (784.0, 120), (1047.0, 320)],
+            48_000,
+            0.7,
+        ));
+        (Some(collect), Some(win))
+    };
+    let _scene_voices = start_scene_sounds(&scene, &base_dir, &audio);
     let mut camera = Camera::default();
     let player = &session.player;
     camera.set_first_person(player.eye_position(), player.yaw_deg, player.pitch_deg);
@@ -526,6 +626,12 @@ fn main() {
         jump_queued: false,
         pointer_locked: false,
         particles: Vec::new(),
+        audio,
+        audio_stream: None,
+        audio_collect,
+        audio_win,
+        audio_volume,
+        audio_muted,
         last_frame: Instant::now(),
         frames: 0,
         screenshot_done: false,
@@ -545,15 +651,27 @@ mod tests {
         assert!(a.project.is_none());
 
         let a = parse_args(
-            ["game.nexproj", "--smoke", "30", "--ssao", "0", "--novsync"]
-                .iter()
-                .map(|s| s.to_string()),
+            [
+                "game.nexproj",
+                "--smoke",
+                "30",
+                "--ssao",
+                "0",
+                "--novsync",
+                "--mute",
+                "--volume",
+                "0.25",
+            ]
+            .iter()
+            .map(|s| s.to_string()),
         )
         .unwrap();
         assert_eq!(a.project, Some(PathBuf::from("game.nexproj")));
         assert_eq!(a.smoke_frames, Some(30));
         assert_eq!(a.ssao, Some(0.0));
         assert!(a.novsync);
+        assert!(a.mute);
+        assert_eq!(a.volume, Some(0.25));
     }
 
     #[test]
@@ -565,6 +683,39 @@ mod tests {
             parse_args(["a.nexproj".to_string(), "b.nexproj".to_string()].into_iter()).is_err()
         );
         assert!(parse_args(std::iter::empty()).is_err());
+    }
+
+    #[test]
+    fn scene_sounds_start_looping_voices() {
+        // Minimal PCM16 mono WAV written by hand.
+        let dir =
+            std::env::temp_dir().join(format!("nex-player-sound-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut bytes = Vec::new();
+        bytes.extend(b"RIFF");
+        bytes.extend(36u32.to_le_bytes());
+        bytes.extend(b"WAVEfmt ");
+        bytes.extend(16u32.to_le_bytes());
+        bytes.extend(1u16.to_le_bytes());
+        bytes.extend(1u16.to_le_bytes());
+        bytes.extend(48_000u32.to_le_bytes());
+        bytes.extend(96_000u32.to_le_bytes());
+        bytes.extend(2u16.to_le_bytes());
+        bytes.extend(16u16.to_le_bytes());
+        bytes.extend(b"data");
+        bytes.extend(4u32.to_le_bytes());
+        bytes.extend(0i16.to_le_bytes());
+        bytes.extend(1000i16.to_le_bytes());
+        std::fs::write(dir.join("tone.wav"), &bytes).unwrap();
+
+        let mut scene = Scene::demo();
+        scene.entities[0].sound = Some("tone.wav".to_string());
+        scene.entities[1].sound = Some("missing.wav".to_string());
+        let audio = nex_audio::Mixer::shared(48_000);
+        let voices = start_scene_sounds(&scene, &dir, &audio);
+        assert_eq!(voices.len(), 1, "only the loadable sound starts");
+        assert_eq!(audio.lock().unwrap().voice_count(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
