@@ -62,6 +62,10 @@ impl App {
                     self.export_gltf();
                     ui.close_menu();
                 }
+                if ui.button("Build Cooked Game...").clicked() {
+                    self.build_cooked_game();
+                    ui.close_menu();
+                }
                 if ui.button("Build Standalone Player...").clicked() {
                     self.build_standalone_player();
                     ui.close_menu();

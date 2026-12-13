@@ -445,23 +445,66 @@ fn on_update(dt: f64) {\n    // Called every frame by the runtime while the scri
     /// (keeping their relative paths) into `dist/<scene-name>/` with a
     /// README. The player exe is looked up next to the editor exe first,
     /// then under `target/release|debug`.
+    /// Cook (bake glTF assets to .nexmesh + rewritten project) into
+    /// `dist-cooked/<scene>/` and copy the player binary in: same result as
+    /// `nex-build`, without leaving the editor.
+    pub(crate) fn build_cooked_game(&mut self) {
+        self.save_project();
+        let exe_name = player_exe_name();
+        let Some(player_exe) = find_player_binary() else {
+            self.log(
+                Level::Error,
+                format!(
+                    "Standalone player not found ({exe_name}). Build it first: \
+cargo build -p nex-player --release"
+                ),
+            );
+            return;
+        };
+        let project_dir = self
+            .project_path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."));
+        let out_dir = project_dir
+            .join("dist-cooked")
+            .join(slugify(&self.scene.name));
+        match nex_engine::cook_project(&self.project_path, &out_dir) {
+            Ok(report) => {
+                let dest = out_dir.join(exe_name);
+                if let Err(e) = std::fs::copy(&player_exe, &dest) {
+                    self.log(
+                        Level::Error,
+                        format!("Cook done but player copy failed: {e}"),
+                    );
+                    return;
+                }
+                for m in &report.missing_assets {
+                    self.log(Level::Warn, format!("Asset not cooked: {m}"));
+                }
+                for w in &report.warnings {
+                    self.log(Level::Warn, w.clone());
+                }
+                self.log(
+                    Level::Info,
+                    format!(
+                        "Cooked game built: {} (assets {}/{}, {} LOD levels) — run nex-player game.nexproj there",
+                        out_dir.display(),
+                        report.assets_cooked,
+                        report.assets_total,
+                        report.lod_levels
+                    ),
+                );
+            }
+            Err(e) => self.log(Level::Error, format!("Cook failed: {e}")),
+        }
+    }
+
     pub(crate) fn build_standalone_player(&mut self) {
         self.save_project();
-        let exe_name = if cfg!(windows) {
-            "nex-player.exe"
-        } else {
-            "nex-player"
-        };
-        let mut candidates: Vec<PathBuf> = Vec::new();
-        if let Ok(exe) = std::env::current_exe()
-            && let Some(dir) = exe.parent()
-        {
-            candidates.push(dir.join(exe_name));
-        }
-        for profile in ["release", "debug"] {
-            candidates.push(PathBuf::from("target").join(profile).join(exe_name));
-        }
-        let Some(player_exe) = candidates.into_iter().find(|p| p.exists()) else {
+        let exe_name = player_exe_name();
+        let Some(player_exe) = find_player_binary() else {
             self.log(
                 Level::Error,
                 format!(
@@ -523,6 +566,7 @@ cargo build -p nex-player --release"
             "save" => self.save_project(),
             "export_gltf" => self.export_gltf(),
             "build_player" => self.build_standalone_player(),
+            "build_cooked" => self.build_cooked_game(),
             "load_texture" => self.load_texture(),
             "load_normal_texture" => self.load_normal_texture(),
             "import_nex" => self.import_nex_scene(),
@@ -1171,6 +1215,31 @@ cargo build -p nex-player --release"
             self.log(Level::Info, "Prefab deleted");
         }
     }
+}
+
+/// Platform file name of the standalone player binary.
+pub(crate) fn player_exe_name() -> &'static str {
+    if cfg!(windows) {
+        "nex-player.exe"
+    } else {
+        "nex-player"
+    }
+}
+
+/// Locate a built `nex-player`: next to the editor exe, then
+/// `target/release|debug` relative to the working directory.
+pub(crate) fn find_player_binary() -> Option<PathBuf> {
+    let exe_name = player_exe_name();
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe()
+        && let Some(dir) = exe.parent()
+    {
+        candidates.push(dir.join(exe_name));
+    }
+    for profile in ["release", "debug"] {
+        candidates.push(PathBuf::from("target").join(profile).join(exe_name));
+    }
+    candidates.into_iter().find(|p| p.exists())
 }
 
 /// Filesystem-safe folder name for a scene name ("My Game!" -> "my-game").

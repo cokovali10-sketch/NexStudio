@@ -29,6 +29,11 @@ pub fn builtin_commands() -> Vec<Command> {
             shortcut: "Ctrl+S",
         },
         Command {
+            id: "build_cooked",
+            label: "Build Cooked Game (bake assets)",
+            shortcut: "",
+        },
+        Command {
             id: "build_player",
             label: "Build Standalone Player",
             shortcut: "",

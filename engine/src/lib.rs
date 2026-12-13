@@ -4,6 +4,7 @@ pub mod animation;
 pub mod blueprint;
 pub mod boolean;
 pub mod camera;
+pub mod cook;
 pub mod ecs;
 pub mod editable;
 pub mod game;
@@ -33,6 +34,7 @@ pub use animation::{AnimEvent, AnimationClip, AnimationState, Keyframe};
 pub use blueprint::{Blueprint, BlueprintNode, NodeKind};
 pub use boolean::{BoolOp, boolean};
 pub use camera::Camera;
+pub use cook::{COOKED_PROJECT_NAME, CookReport, cook_project, read_mesh, write_mesh};
 pub use editable::EditableMesh;
 pub use game::{
     EnemyDef, GameLevel, GamePhase, GameSession, GameUpdate, MoverDef, PlayerController,

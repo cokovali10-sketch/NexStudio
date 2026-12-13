@@ -174,6 +174,21 @@ fn resolve_asset_path(base: &Path, rel: &str) -> PathBuf {
 fn preload_assets(renderer: &mut Renderer, scene: &Scene, base: &Path) {
     for (i, asset) in scene.assets.iter().enumerate() {
         let path = resolve_asset_path(base, &asset.path);
+        // Cooked (.nexmesh) assets carry their LOD chain; glTF loads raw.
+        if path.extension().is_some_and(|e| e == "nexmesh") {
+            match nex_engine::read_mesh(&path) {
+                Ok(levels) => {
+                    renderer.preload_asset_levels(i as u32, &levels);
+                }
+                Err(e) => {
+                    eprintln!(
+                        "nex-player: warning: asset '{}' failed to load: {e}",
+                        asset.name
+                    );
+                }
+            }
+            continue;
+        }
         match nex_engine::gltf_import::load(&path) {
             Ok(data) => {
                 renderer.preload_asset(i as u32, &data);

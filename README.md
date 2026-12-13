@@ -4,7 +4,7 @@
 [![Latest release](https://img.shields.io/github/v/release/cokovali10-sketch/NexStudio)](https://github.com/cokovali10-sketch/NexStudio/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-2024-orange.svg)](Cargo.toml)
-[![Tests](https://img.shields.io/badge/tests-234-brightgreen.svg)](#features)
+[![Tests](https://img.shields.io/badge/tests-239-brightgreen.svg)](#features)
 
 A game development studio in Rust: a `wgpu` PBR engine, **NEX** scripting with
 hot reload, C++ hot paths with a pure-Rust fallback — and a built-in modeling
@@ -43,7 +43,7 @@ Vulkan/Metal/DX12 support is required. Prefer building from source? See
 - **Scriptable** — NEX lint/check/run with hot-reload diagnostics, Blueprint
   node graphs that generate NEX code, in-process DLL FFI, and an AI context
   panel that collects grounded diagnostics.
-- **CI-grade quality** — 234 unit tests, `clippy -D warnings` and `fmt` clean,
+- **CI-grade quality** — 239 unit tests, `clippy -D warnings` and `fmt` clean,
   headless smoke pipelines for every modeling feature, green on Windows and
   Ubuntu for every commit.
 
@@ -144,6 +144,13 @@ cargo run -p nex-editor -- --smoke 3   # headless render check, prints stats
   `dist/<scene-name>/` with the player binary, `game.nexproj`, every
   referenced asset at its relative path, and a README — a folder you can zip
   and hand to a player.
+- **Cook step + `nex-build` CLI**: `nex-build game.nexproj [--out DIR]
+  [--player PATH] [--no-player]` bakes every glTF asset into a compact
+  `.nexmesh` binary with its LOD chain, rewrites the project to reference
+  the cooked files (`game.nexproj`), copies `nex-player` alongside and
+  writes a `BUILD.txt` report (missing assets/warnings included, never
+  fatal). `nex-player` reads `.nexmesh` directly. The editor's
+  `File > Build Cooked Game...` does the same without leaving the GUI.
 - **Audio** (`nex-audio`): WAV clips (PCM8/16, float32), a stereo mixer with
   per-voice volume, looping, spatial attenuation + equal-power panning
   against the player listener, master volume/mute with soft clipping, and

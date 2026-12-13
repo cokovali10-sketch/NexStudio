@@ -1,0 +1,15 @@
+[package]
+name = "nex-build"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+description = "Nex Studio build tool: cooks a .nexproj (glTF -> .nexmesh LOD binaries, rewritten project) and packages it with nex-player."
+
+[[bin]]
+name = "nex-build"
+path = "src/main.rs"
+
+[dependencies]
+nex-engine = { path = "../engine" }

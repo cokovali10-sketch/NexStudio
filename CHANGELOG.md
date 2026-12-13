@@ -8,6 +8,16 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Asset cook step + `nex-build` CLI (new `build` crate): engine
+  `cook::cook_project` bakes referenced glTF assets into `.nexmesh`
+  binaries (magic header + LOD levels, bytemuck vertices/indices), rewrites
+  asset paths in a cooked `game.nexproj` and returns a `CookReport`
+  (missing assets and gameplay warnings are reported, not fatal).
+  `nex-build <project> [--out DIR] [--player PATH] [--no-player]` prints
+  the report, copies `nex-player` next to the cooked game and writes
+  `BUILD.txt`. `nex-player` loads `.nexmesh` with its LOD chain. Editor:
+  File → Build Cooked Game… runs the same cook into `dist-cooked/<scene>/`.
+  Release archives ship `nex-build` too.
 - Enemies: `GameplayRole::Enemy` entities with `enemy_speed`/`enemy_range`/
   `enemy_stop` (fallbacks 0 / 12m / 1.2m). `GameLevel` compiles them to
   `EnemyDef`s (never colliders); `GameSession` steers them toward the player

@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "engine",
     "audio",
+    "build",
     "editor",
     "player",
     "nex-scripting",
