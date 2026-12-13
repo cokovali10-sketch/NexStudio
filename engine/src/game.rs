@@ -451,6 +451,8 @@ pub struct GameLevel {
     pub hazards: Vec<usize>,
     /// Enemies (`GameplayRole::Enemy`).
     pub enemies: Vec<EnemyDef>,
+    /// First `VehicleStart` marker as (feet position, yaw), if any.
+    pub vehicle_spawn: Option<(Vec3, f32)>,
 }
 
 impl GameLevel {
@@ -478,6 +480,8 @@ impl GameLevel {
         let mut trigger_initial_visibility: Vec<(usize, bool)> = Vec::new();
         let mut spawn = None;
         let mut spawn_entity = None;
+        let mut vehicle_spawn: Option<(Vec3, f32)> = None;
+        let mut vehicle_entity = None;
 
         for (i, entity) in scene.entities.iter().enumerate() {
             if !entity.visible {
@@ -562,6 +566,13 @@ impl GameLevel {
                     });
                     continue;
                 }
+                GameplayRole::VehicleStart => {
+                    if vehicle_spawn.is_none() {
+                        vehicle_spawn = Some((world.position, world.rotation.y));
+                        vehicle_entity = Some(i);
+                    }
+                    continue;
+                }
                 GameplayRole::None => {}
             }
             if !entity.collides {
@@ -587,13 +598,15 @@ impl GameLevel {
             collider_entities.push(Some(i));
         }
 
-        let (spawn_feet, spawn_yaw_deg) = spawn.unwrap_or((Vec3::new(0.0, 2.0, 6.0), 0.0));
+        let (spawn_feet, spawn_yaw_deg) = spawn
+            .or(vehicle_spawn)
+            .unwrap_or((Vec3::new(0.0, 2.0, 6.0), 0.0));
         let mut play_scene = scene.clone();
-        // The spawn marker is an authoring gizmo, not level geometry.
-        if let Some(i) = spawn_entity
-            && let Some(entity) = play_scene.entities.get_mut(i)
-        {
-            entity.visible = false;
+        // Spawn markers are authoring gizmos, not level geometry.
+        for marker in [spawn_entity, vehicle_entity].into_iter().flatten() {
+            if let Some(entity) = play_scene.entities.get_mut(marker) {
+                entity.visible = false;
+            }
         }
         Self {
             scene: play_scene,
@@ -607,6 +620,7 @@ impl GameLevel {
             movers,
             hazards,
             enemies,
+            vehicle_spawn,
         }
     }
 }
@@ -1677,6 +1691,7 @@ pub fn neon_arena() -> GameLevel {
         movers: Vec::new(),
         hazards: Vec::new(),
         enemies: Vec::new(),
+        vehicle_spawn: None,
     }
 }
 
@@ -2260,6 +2275,30 @@ mod tests {
             Vec3::new(20.0, 1.0, 0.0),
             "out-of-range enemy never moved"
         );
+    }
+
+    #[test]
+    fn vehicle_start_is_recorded_and_fallback_spawn() {
+        let mut scene = Scene::demo();
+        let mut marker = Entity {
+            gameplay: GameplayRole::VehicleStart,
+            ..Entity::new(
+                "VehicleStart",
+                Primitive::Cylinder,
+                Vec3::new(3.0, 0.0, 4.0),
+            )
+        };
+        marker.transform.rotation.y = 30.0;
+        marker.transform.scale = Vec3::new(2.0, 0.3, 2.0);
+        scene.add(marker);
+
+        let level = GameLevel::from_scene(&scene);
+        assert_eq!(level.vehicle_spawn, Some((Vec3::new(3.0, 0.0, 4.0), 30.0)));
+        assert_eq!(level.spawn_feet, Vec3::new(3.0, 0.0, 4.0));
+        assert_eq!(level.spawn_yaw_deg, 30.0);
+        // Marker hidden in the played copy, and not a collider.
+        assert!(!level.scene.entities[3].visible);
+        assert!(!level.collider_entities.contains(&Some(3)));
     }
 
     #[test]

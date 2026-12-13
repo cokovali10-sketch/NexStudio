@@ -604,6 +604,9 @@ cargo build -p nex-player --release"
             "add_trigger" => self.add_trigger(),
             "add_hazard" => self.add_hazard(),
             "add_enemy" => self.add_enemy(),
+            "add_vehicle_start" => self.add_vehicle_start(),
+            "add_vehicle_prefab" => self.add_vehicle_prefab(),
+            "add_garage_prefab" => self.add_garage_prefab(),
             "add_mover" => self.add_mover(),
             "create_prefab" => self.create_prefab_from_selection(),
             "play_scene" => {
@@ -733,6 +736,7 @@ cargo build -p nex-player --release"
                 Primitive::Cone => nex_engine::mesh::cone(0.5, 1.0, 32, [1.0; 3]),
                 Primitive::Torus => nex_engine::mesh::torus(0.7, 0.2, 32, 12, [1.0; 3]),
                 Primitive::Terrain => nex_engine::mesh::terrain(4.0, 16, 0.8, 7, [1.0; 3]),
+                Primitive::Cylinder => nex_engine::mesh::cylinder(0.5, 1.0, 32, [1.0; 3]),
             }),
             MeshSource::Asset(ai) => {
                 let asset = self.scene.assets.get(ai as usize)?;
@@ -912,6 +916,7 @@ cargo build -p nex-player --release"
                 Primitive::Cone => nex_engine::mesh::cone(0.5, 1.0, 32, [1.0; 3]),
                 Primitive::Torus => nex_engine::mesh::torus(0.7, 0.2, 32, 12, [1.0; 3]),
                 Primitive::Terrain => nex_engine::mesh::terrain(4.0, 16, 0.8, 7, [1.0; 3]),
+                Primitive::Cylinder => nex_engine::mesh::cylinder(0.5, 1.0, 32, [1.0; 3]),
             },
             MeshSource::Asset(ai) => match self.scene.assets.get(ai as usize) {
                 Some(asset) => {
@@ -1093,6 +1098,14 @@ cargo build -p nex-player --release"
                 [0.9, 0.05, 0.05],
                 false,
             ),
+            GameplayRole::VehicleStart => (
+                "Vehicle Start",
+                Primitive::Cylinder,
+                self.pivot_cursor,
+                [0.35, 0.55, 0.95],
+                [0.05, 0.15, 0.5],
+                false,
+            ),
             GameplayRole::None => (
                 "Entity",
                 Primitive::Cube,
@@ -1148,6 +1161,89 @@ cargo build -p nex-player --release"
             e.transform.scale = Vec3::new(0.8, 1.2, 0.8);
         }
         self.dirty = true;
+    }
+
+    /// Vehicle spawn marker (flat pad look; yaw = entity rotation Y).
+    pub(crate) fn add_vehicle_start(&mut self) {
+        self.add_gameplay_entity(GameplayRole::VehicleStart);
+        if let Some(e) = self.scene.selected_entity_mut() {
+            e.transform.scale = Vec3::new(2.0, 0.3, 2.0);
+        }
+        self.dirty = true;
+    }
+
+    /// Register a prefab template (deduped name) and stamp it at the cursor.
+    fn stamp_prefab(&mut self, mut prefab: nex_engine::Prefab, what: &str) {
+        let base = prefab.name.clone();
+        let mut n = 2;
+        while self.scene.prefabs.iter().any(|p| p.name == prefab.name) {
+            prefab.name = format!("{base} {n}");
+            n += 1;
+        }
+        self.scene.prefabs.push(prefab);
+        let idx = self.scene.prefabs.len() - 1;
+        self.instantiate_prefab(idx);
+        self.log(Level::Info, format!("Added {what} prefab at the 3D cursor"));
+    }
+
+    /// Ready-made vehicle template: body, cabin, cylinder wheels, lights.
+    /// Drive it with the engine `VehicleController` from game code/scripts.
+    pub(crate) fn add_vehicle_prefab(&mut self) {
+        let mut root = Entity::new("Vehicle", Primitive::Cube, Vec3::ZERO);
+        root.transform.scale = Vec3::new(1.8, 0.6, 3.6);
+        root.color = [0.75, 0.30, 0.25];
+        root.emission = [0.05, 0.02, 0.02];
+        let mut entities = vec![root];
+        let mut cabin = Entity::new("Cabin", Primitive::Cube, Vec3::new(0.0, 0.55, -0.2));
+        cabin.transform.scale = Vec3::new(1.5, 0.5, 1.6);
+        cabin.color = [0.20, 0.25, 0.35];
+        cabin.parent = Some(0);
+        entities.push(cabin);
+        for (sx, sz) in [(-0.95, -1.25), (0.95, -1.25), (-0.95, 1.25), (0.95, 1.25)] {
+            let mut wheel = Entity::new("Wheel", Primitive::Cylinder, Vec3::new(sx, -0.35, sz));
+            wheel.transform.scale = Vec3::new(0.7, 0.25, 0.7);
+            wheel.transform.rotation.z = 90.0;
+            wheel.color = [0.08, 0.08, 0.08];
+            wheel.parent = Some(0);
+            entities.push(wheel);
+        }
+        for sx in [-0.6, 0.6] {
+            let mut light = Entity::new("Headlight", Primitive::Sphere, Vec3::new(sx, 0.05, -1.85));
+            light.transform.scale = Vec3::splat(0.18);
+            light.color = [1.0, 0.95, 0.8];
+            light.emission = [2.0, 1.8, 1.2];
+            light.parent = Some(0);
+            entities.push(light);
+        }
+        self.stamp_prefab(
+            nex_engine::Prefab {
+                name: "Vehicle".to_string(),
+                entities,
+            },
+            "Vehicle",
+        );
+    }
+
+    /// Garage pad template: flat pad + trigger volume that prints on entry
+    /// (retarget the script/action in the Inspector for upgrades etc.).
+    pub(crate) fn add_garage_prefab(&mut self) {
+        let mut pad = Entity::new("Garage Pad", Primitive::Cylinder, Vec3::ZERO);
+        pad.transform.scale = Vec3::new(3.0, 0.2, 3.0);
+        pad.color = [0.35, 0.35, 0.40];
+        pad.emission = [0.02, 0.05, 0.02];
+        let mut trigger = Entity::new("Garage Trigger", Primitive::Cube, Vec3::new(0.0, 1.0, 0.0));
+        trigger.transform.scale = Vec3::new(2.6, 2.0, 2.6);
+        trigger.gameplay = GameplayRole::Trigger;
+        trigger.collides = false;
+        trigger.script = Some("on_enter:\n  print \"garage\"".to_string());
+        trigger.parent = Some(0);
+        self.stamp_prefab(
+            nex_engine::Prefab {
+                name: "Garage Pad".to_string(),
+                entities: vec![pad, trigger],
+            },
+            "Garage Pad",
+        );
     }
 
     /// A ready-made oscillating platform (edit offset/period in Inspector).
@@ -1436,6 +1532,31 @@ mod tests {
             Vec3::new(7.0, 0.0, 3.0)
         );
         assert_eq!(app.scene.entities[root + 1].parent, Some(root));
+    }
+
+    #[test]
+    fn vehicle_and_garage_prefabs_stamp_templates() {
+        let mut app = App::new();
+        app.scene = Scene::demo();
+        app.pivot_cursor = Vec3::new(4.0, 0.0, 2.0);
+        let before = app.scene.entities.len();
+        app.add_vehicle_prefab();
+        assert_eq!(app.scene.entities.len(), before + 8);
+        let root = app.scene.selected.unwrap();
+        assert_eq!(app.scene.entities[root].name, "Vehicle");
+        assert_eq!(
+            app.scene.entities[root].transform.position,
+            Vec3::new(4.0, 0.0, 2.0)
+        );
+        assert_eq!(app.scene.prefabs.last().unwrap().entities.len(), 8);
+
+        let before = app.scene.entities.len();
+        app.add_garage_prefab();
+        assert_eq!(app.scene.entities.len(), before + 2);
+        let pad = app.scene.selected.unwrap();
+        let trigger = &app.scene.entities[pad + 1];
+        assert_eq!(trigger.gameplay, GameplayRole::Trigger);
+        assert_eq!(trigger.parent, Some(pad));
     }
 
     #[test]

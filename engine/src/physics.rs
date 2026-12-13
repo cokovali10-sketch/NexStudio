@@ -233,6 +233,77 @@ fn step_body(body: &mut RigidBody, dt: f32, gravity: f32, colliders: &[Collider]
     }
 }
 
+/// Distance from `origin.y` down to the highest collider top below it
+/// (ground-probe for vehicles/characters), considering only colliders whose
+/// XZ box (expanded by `expand`) contains the probe point. Includes the
+/// world ground plane `y = 0` as a floor. `None` when nothing is within
+/// `max_distance`.
+pub fn raycast_down(
+    origin: Vec3,
+    colliders: &[Collider],
+    expand: f32,
+    max_distance: f32,
+) -> Option<f32> {
+    let mut best: Option<f32> = None;
+    let consider = |top: f32, best: &mut Option<f32>| {
+        let dist = origin.y - top;
+        if dist >= 0.0 && dist <= max_distance && best.is_none_or(|b| dist < b) {
+            *best = Some(dist);
+        }
+    };
+    consider(0.0, &mut best);
+    for c in colliders {
+        if (origin.x - c.center.x).abs() <= c.half.x + expand
+            && (origin.z - c.center.z).abs() <= c.half.z + expand
+        {
+            consider(c.center.y + c.half.y, &mut best);
+        }
+    }
+    best
+}
+
+/// True when the XZ point is inside any collider box expanded by `expand`
+/// whose top is above `min_top` (ground steering ignores low props).
+pub fn point_blocked_xz(pos: Vec3, colliders: &[Collider], expand: f32, min_top: f32) -> bool {
+    colliders.iter().any(|c| {
+        c.center.y + c.half.y > min_top
+            && (pos.x - c.center.x).abs() <= c.half.x + expand
+            && (pos.z - c.center.z).abs() <= c.half.z + expand
+    })
+}
+
+/// Cheap obstacle avoidance for ground steering: if the probe point ahead
+/// is blocked, rotate the desired direction by the smallest tested angle
+/// (±45°, then ±90°) whose probe point is clear. Returns a unit XZ dir.
+pub fn steer_around(pos: Vec3, dir: Vec3, colliders: &[Collider], probe: f32) -> Vec3 {
+    let len = (dir.x * dir.x + dir.z * dir.z).sqrt();
+    if len < 1e-6 {
+        return dir;
+    }
+    let dir = Vec3::new(dir.x / len, 0.0, dir.z / len);
+    let blocked = |d: Vec3| {
+        point_blocked_xz(
+            Vec3::new(pos.x + d.x * probe, pos.y, pos.z + d.z * probe),
+            colliders,
+            0.4,
+            pos.y,
+        )
+    };
+    if !blocked(dir) {
+        return dir;
+    }
+    for deg in [45.0f32, -45.0, 90.0, -90.0] {
+        let a = deg.to_radians();
+        let (s, c) = a.sin_cos();
+        // Rotate around Y (engine yaw increases toward the left/CCW from above).
+        let rotated = Vec3::new(dir.x * c - dir.z * s, 0.0, dir.x * s + dir.z * c);
+        if !blocked(rotated) {
+            return rotated;
+        }
+    }
+    dir
+}
+
 fn aabb_overlap(a_min: Vec3, a_max: Vec3, b_min: Vec3, b_max: Vec3) -> bool {
     a_min.x < b_max.x
         && a_max.x > b_min.x
@@ -316,6 +387,62 @@ mod tests {
         }
         // Body must not tunnel through the box (center y > 1.0).
         assert!(w.bodies[0].position.y > 1.0 - 1e-3);
+    }
+
+    #[test]
+    fn raycast_down_finds_highest_top_and_floor() {
+        let colliders = vec![
+            Collider {
+                center: Vec3::new(0.0, 0.5, 0.0),
+                half: Vec3::splat(0.5),
+            },
+            Collider {
+                center: Vec3::new(5.0, 1.0, 0.0),
+                half: Vec3::splat(1.0),
+            },
+        ];
+        // Above the small box (top y=1): distance 2 from y=3.
+        assert_eq!(
+            raycast_down(Vec3::new(0.0, 3.0, 0.0), &colliders, 0.0, 10.0),
+            Some(2.0)
+        );
+        // Over the tall box (top y=2).
+        assert_eq!(
+            raycast_down(Vec3::new(5.0, 3.0, 0.0), &colliders, 0.0, 10.0),
+            Some(1.0)
+        );
+        // Empty XZ: falls to the y=0 plane; too far -> None.
+        assert_eq!(
+            raycast_down(Vec3::new(9.0, 3.0, 0.0), &colliders, 0.0, 10.0),
+            Some(3.0)
+        );
+        assert_eq!(
+            raycast_down(Vec3::new(9.0, 30.0, 0.0), &colliders, 0.0, 10.0),
+            None
+        );
+        // Expand pulls nearby probes onto the box.
+        assert!(raycast_down(Vec3::new(0.9, 3.0, 0.0), &colliders, 0.5, 10.0).is_some());
+    }
+
+    #[test]
+    fn steer_around_deflects_from_wall() {
+        let wall = vec![Collider {
+            center: Vec3::new(0.0, 0.5, -3.0),
+            half: Vec3::new(5.0, 0.5, 0.5),
+        }];
+        let pos = Vec3::ZERO;
+        // Clear path stays unchanged.
+        let clear = steer_around(pos, Vec3::new(1.0, 0.0, 0.0), &wall, 1.0);
+        assert_eq!(clear, Vec3::new(1.0, 0.0, 0.0));
+        // Driving at the wall deflects sideways.
+        let deflected = steer_around(pos, Vec3::new(0.0, 0.0, -1.0), &wall, 3.0);
+        assert_ne!(deflected, Vec3::new(0.0, 0.0, -1.0));
+        assert!(!point_blocked_xz(
+            Vec3::new(pos.x + deflected.x * 3.0, 0.0, pos.z + deflected.z * 3.0),
+            &wall,
+            0.4,
+            0.0
+        ));
     }
 
     #[test]

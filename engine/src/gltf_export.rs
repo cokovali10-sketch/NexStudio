@@ -137,6 +137,7 @@ fn primitive_mesh(p: Primitive) -> MeshData {
         Primitive::Cone => mesh::cone(0.5, 1.0, 32, [1.0; 3]),
         Primitive::Torus => mesh::torus(0.7, 0.2, 32, 12, [1.0; 3]),
         Primitive::Terrain => mesh::terrain(4.0, 16, 0.8, 7, [1.0; 3]),
+        Primitive::Cylinder => mesh::cylinder(0.5, 1.0, 24, [1.0; 3]),
     }
 }
 

@@ -30,6 +30,7 @@ pub mod shapekeys;
 pub mod statemachine;
 pub mod texture_paint;
 pub mod uv;
+pub mod vehicle;
 
 pub use animation::{AnimEvent, AnimationClip, AnimationState, Keyframe};
 pub use blueprint::{Blueprint, BlueprintNode, NodeKind};
@@ -64,3 +65,4 @@ pub use shapekeys::{ShapeKey, ShapeKeySet};
 pub use statemachine::{State, StateMachine, Transition};
 pub use texture_paint::{PaintMode, PaintableMesh, paint};
 pub use uv::smart_project;
+pub use vehicle::{VehicleController, VehicleInput, VehicleParams};

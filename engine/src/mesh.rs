@@ -157,6 +157,69 @@ pub fn plane(size: f32, color: [f32; 3]) -> MeshData {
 }
 
 /// Line-list vertices for a ground grid, returned as raw `[x, y, z, r, g, b]` pairs.
+/// A cylinder along the Y axis (radius, height, segments): smooth side
+/// with wrapped UV seam, plus normal-shaded caps. Wheels are cylinders
+/// rotated 90° around Z/X as needed.
+pub fn cylinder(radius: f32, height: f32, segments: u32, color: [f32; 3]) -> MeshData {
+    let mut vertices: Vec<Vertex> = Vec::new();
+    let mut indices: Vec<u32> = Vec::new();
+    let seg = segments.max(3);
+    let half = height * 0.5;
+    // Side (duplicated seam column for the UV wrap).
+    for i in 0..=seg {
+        let u = i as f32 / seg as f32;
+        let a = u * std::f32::consts::TAU;
+        let (s, c) = a.sin_cos();
+        let n = [c, 0.0, s];
+        vertices.push(Vertex::with_uv(
+            [c * radius, -half, s * radius],
+            n,
+            color,
+            [u, 0.0],
+        ));
+        vertices.push(Vertex::with_uv(
+            [c * radius, half, s * radius],
+            n,
+            color,
+            [u, 1.0],
+        ));
+    }
+    for i in 0..seg {
+        let a = i * 2;
+        // Outward winding (matches the sphere/cone convention).
+        indices.extend_from_slice(&[a, a + 2, a + 1, a + 1, a + 2, a + 3]);
+    }
+    // Caps: center fan with flat ±Y normals.
+    for cap in 0..2 {
+        let up = cap == 1;
+        let y = if up { half } else { -half };
+        let n = [0.0, if up { 1.0 } else { -1.0 }, 0.0];
+        let center = vertices.len() as u32;
+        vertices.push(Vertex::with_uv([0.0, y, 0.0], n, color, [0.5, 0.5]));
+        let ring_start = vertices.len() as u32;
+        for i in 0..=seg {
+            let u = i as f32 / seg as f32;
+            let a = u * std::f32::consts::TAU;
+            let (s, c) = a.sin_cos();
+            vertices.push(Vertex::with_uv(
+                [c * radius, y, s * radius],
+                n,
+                color,
+                [c * 0.5 + 0.5, s * 0.5 + 0.5],
+            ));
+        }
+        for i in 0..seg {
+            let a = ring_start + i;
+            if up {
+                indices.extend_from_slice(&[center, a, a + 1]);
+            } else {
+                indices.extend_from_slice(&[center, a + 1, a]);
+            }
+        }
+    }
+    MeshData { vertices, indices }
+}
+
 /// A cone (radius, height, segments).
 pub fn cone(radius: f32, height: f32, segments: u32, color: [f32; 3]) -> MeshData {
     let mut vertices = Vec::new();

@@ -73,6 +73,48 @@ impl Camera {
         self.ortho = false;
     }
 
+    /// Snap into a vehicle chase camera: behind the target by `distance`
+    /// (opposite the heading `yaw_deg`, engine convention 0 = -Z) and
+    /// `height` above it, looking at the target. Reuses the orbit
+    /// representation, so no pitch sign-flips.
+    pub fn set_chase(&mut self, target: Vec3, yaw_deg: f32, distance: f32, height: f32) {
+        self.set_chase_smooth(target, yaw_deg, distance, height, 1.0, 0.0);
+    }
+
+    /// Like [`Self::set_chase`], but the eye eases toward the desired chase
+    /// position with rate `lag` (1/s; `>= 100` or `dt <= 0` snaps). Call
+    /// [`Self::set_chase`] once first so smoothing starts from the rig.
+    pub fn set_chase_smooth(
+        &mut self,
+        target: Vec3,
+        yaw_deg: f32,
+        distance: f32,
+        height: f32,
+        lag: f32,
+        dt: f32,
+    ) {
+        let yaw = yaw_deg.to_radians();
+        let back = Vec3::new(yaw.sin(), 0.0, yaw.cos());
+        let desired = target + back * distance.max(0.1) + Vec3::Y * height;
+        let blend = if lag >= 100.0 || dt <= 0.0 {
+            1.0
+        } else {
+            1.0 - (-lag * dt).exp()
+        };
+        let eye = if blend >= 1.0 {
+            desired
+        } else {
+            self.position() + (desired - self.position()) * blend
+        };
+        let off = eye - target;
+        let len = off.length().max(1e-4);
+        self.yaw = off.x.atan2(off.z).to_degrees().rem_euclid(360.0);
+        self.pitch = (off.y / len).asin().to_degrees();
+        self.distance = len;
+        self.target = target;
+        self.ortho = false;
+    }
+
     /// Camera right vector in world space.
     pub fn right(&self) -> Vec3 {
         let yaw = self.yaw.to_radians();
@@ -205,6 +247,34 @@ mod tests {
         // forward math must still put the target above the eye.
         cam.set_first_person(eye, 90.0, 90.0);
         assert!((cam.target.y - eye.y - 1.0).abs() < 1e-4);
+    }
+
+    #[test]
+    fn chase_camera_sits_behind_and_smooths() {
+        let mut cam = Camera::default();
+        // Vehicle at origin facing -Z (yaw 0): eye behind at +Z, above.
+        cam.set_chase(Vec3::ZERO, 0.0, 10.0, 3.0);
+        let p = cam.position();
+        assert!(
+            (p.x).abs() < 1e-4 && (p.z - 10.0).abs() < 1e-3 && (p.y - 3.0).abs() < 1e-3,
+            "{p:?}"
+        );
+        // The vehicle projects to screen centre (it is the look target).
+        let proj = cam.project(Vec3::ZERO, 1.5).expect("vehicle visible");
+        assert!((proj.x - 0.5).abs() < 1e-3 && (proj.y - 0.5).abs() < 1e-3);
+
+        // Smooth chase converges monotonically onto the desired eye point
+        // (target + back*10 + up*3 for yaw 90 = (30, 3, 0)).
+        let target = Vec3::new(20.0, 0.0, 0.0);
+        let desired = Vec3::new(30.0, 3.0, 0.0);
+        let mut prev = cam.position().distance(desired);
+        for _ in 0..120 {
+            cam.set_chase_smooth(target, 90.0, 10.0, 3.0, 6.0, 1.0 / 60.0);
+            let d = cam.position().distance(desired);
+            assert!(d <= prev + 1e-4, "eye should converge, {prev} -> {d}");
+            prev = d;
+        }
+        assert!(prev < 0.5, "settled at the desired eye, dist {prev}");
     }
 
     #[test]

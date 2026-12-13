@@ -8,6 +8,17 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Vehicle/driving support (from DeadWheels' `games/deadwheels/GAPS.md`):
+  engine `VehicleController` (throttle/steer/handbrake, bicycle-style yaw
+  authority, reverse clamp, XZ circle collision with impact speed scrub,
+  wheel-spin/steer visuals), `Camera::set_chase`/`set_chase_smooth`,
+  `Cylinder` primitive everywhere primitives are matched (renderer, glTF
+  export, editor base meshes), `physics::raycast_down` ground probe,
+  `point_blocked_xz` and `steer_around` avoidance helpers, and a
+  `VehicleStart` gameplay role recorded by `GameLevel` (also the FPS spawn
+  fallback). Editor: Game → Add Vehicle Start, Add Vehicle (prefab: body,
+  cabin, cylinder wheels, lights) and Add Garage Pad (prefab: pad + trigger
+  with an `on_enter` print script).
 - Engine HUD text: procedural 5×7 bitmap font atlas (`hud` module) with
   `HudLine` layout and an instanced screen-space pipeline in
   `Renderer::draw_hud` (swapchain-alpha pass after the post composite).

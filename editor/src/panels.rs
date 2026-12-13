@@ -105,6 +105,18 @@ impl App {
                     self.add_enemy();
                     ui.close_menu();
                 }
+                if ui.button("Add Vehicle Start").clicked() {
+                    self.add_vehicle_start();
+                    ui.close_menu();
+                }
+                if ui.button("Add Vehicle (prefab)").clicked() {
+                    self.add_vehicle_prefab();
+                    ui.close_menu();
+                }
+                if ui.button("Add Garage Pad (prefab)").clicked() {
+                    self.add_garage_prefab();
+                    ui.close_menu();
+                }
                 if ui.button("Add Moving Platform").clicked() {
                     self.add_mover();
                     ui.close_menu();
@@ -2267,6 +2279,9 @@ impl App {
                                 }
                                 nex_engine::Primitive::Terrain => {
                                     nex_engine::mesh::terrain(4.0, 16, 0.8, 7, [1.0; 3])
+                                }
+                                nex_engine::Primitive::Cylinder => {
+                                    nex_engine::mesh::cylinder(0.5, 1.0, 32, [1.0; 3])
                                 }
                             },
                             MeshSource::Asset(ai) => match self.scene.assets.get(ai as usize) {

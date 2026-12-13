@@ -15,16 +15,18 @@ pub enum Primitive {
     Cone,
     Torus,
     Terrain,
+    Cylinder,
 }
 
 impl Primitive {
-    pub const ALL: [Primitive; 6] = [
+    pub const ALL: [Primitive; 7] = [
         Primitive::Cube,
         Primitive::Sphere,
         Primitive::Plane,
         Primitive::Cone,
         Primitive::Torus,
         Primitive::Terrain,
+        Primitive::Cylinder,
     ];
 
     pub fn label(self) -> &'static str {
@@ -35,6 +37,7 @@ impl Primitive {
             Primitive::Cone => "Cone",
             Primitive::Torus => "Torus",
             Primitive::Terrain => "Terrain",
+            Primitive::Cylinder => "Cylinder",
         }
     }
 
@@ -45,7 +48,8 @@ impl Primitive {
             Primitive::Plane => Primitive::Cone,
             Primitive::Cone => Primitive::Torus,
             Primitive::Torus => Primitive::Terrain,
-            Primitive::Terrain => Primitive::Cube,
+            Primitive::Terrain => Primitive::Cylinder,
+            Primitive::Cylinder => Primitive::Cube,
         }
     }
 }
@@ -248,16 +252,20 @@ pub enum GameplayRole {
     /// A chaser: steers toward the player within aggro range and kills on
     /// contact (like a hazard). Never collides.
     Enemy,
+    /// Vehicle spawn marker (feet position + yaw for driving games).
+    /// Also used as the session spawn when no Player Start exists.
+    VehicleStart,
 }
 
 impl GameplayRole {
-    pub const ALL: [GameplayRole; 6] = [
+    pub const ALL: [GameplayRole; 7] = [
         GameplayRole::None,
         GameplayRole::PlayerStart,
         GameplayRole::Pickup,
         GameplayRole::Trigger,
         GameplayRole::Hazard,
         GameplayRole::Enemy,
+        GameplayRole::VehicleStart,
     ];
 
     pub fn label(self) -> &'static str {
@@ -268,6 +276,7 @@ impl GameplayRole {
             GameplayRole::Trigger => "Trigger",
             GameplayRole::Hazard => "Hazard",
             GameplayRole::Enemy => "Enemy",
+            GameplayRole::VehicleStart => "Vehicle Start",
         }
     }
 }

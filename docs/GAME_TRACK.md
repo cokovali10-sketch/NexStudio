@@ -47,6 +47,9 @@ roadmap (M0–M7) so the two can progress independently.
   runtimes.
 - Engine HUD text: procedural bitmap-font `draw_hud` for games/player
   (titles, counters, hints, banners) without egui in the runtime.
+- Vehicles: `VehicleController`, chase camera, cylinder primitive,
+  `VehicleStart`, ground-probe/steer-around physics helpers, Vehicle and
+  Garage Pad prefabs (from DeadWheels' GAPS list).
 
 ## Gaps for a 60/144 Hz game
 

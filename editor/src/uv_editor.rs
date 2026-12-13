@@ -25,6 +25,7 @@ pub fn draw(ui: &mut egui::Ui, scene: &Scene) -> bool {
             Primitive::Cone => nex_engine::mesh::cone(0.5, 1.0, 32, [1.0; 3]),
             Primitive::Torus => nex_engine::mesh::torus(0.7, 0.2, 32, 12, [1.0; 3]),
             Primitive::Terrain => nex_engine::mesh::terrain(4.0, 16, 0.8, 7, [1.0; 3]),
+            Primitive::Cylinder => nex_engine::mesh::cylinder(0.5, 1.0, 32, [1.0; 3]),
         },
         MeshSource::Asset(i) => {
             let Some(asset) = scene.assets.get(i as usize) else {

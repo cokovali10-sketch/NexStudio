@@ -169,6 +169,21 @@ pub fn builtin_commands() -> Vec<Command> {
             shortcut: "",
         },
         Command {
+            id: "add_vehicle_start",
+            label: "Add Vehicle Start",
+            shortcut: "",
+        },
+        Command {
+            id: "add_vehicle_prefab",
+            label: "Add Vehicle (prefab)",
+            shortcut: "",
+        },
+        Command {
+            id: "add_garage_prefab",
+            label: "Add Garage Pad (prefab)",
+            shortcut: "",
+        },
+        Command {
             id: "add_mover",
             label: "Add Moving Platform",
             shortcut: "",
