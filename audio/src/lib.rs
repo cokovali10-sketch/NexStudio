@@ -170,6 +170,31 @@ pub fn synth_melody(notes: &[(f32, u32)], sample_rate: u32, volume: f32) -> Clip
     Clip::new(all, 1, sample_rate)
 }
 
+/// Seamlessly-looping engine hum: additive harmonics over an integer
+/// number of fundamental cycles, so the clip wraps without clicks. Pair
+/// with [`PlayOptions::pitch`] / [`Mixer::set_voice_pitch`] driven by
+/// [`engine_pitch`].
+pub fn synth_engine_loop(base_freq: f32, seconds: f32, sample_rate: u32, volume: f32) -> Clip {
+    let frames = ((sample_rate as f32 * seconds).round() as usize).max(1);
+    let cycles = (base_freq * seconds).round().max(1.0);
+    let mut samples = Vec::with_capacity(frames);
+    for i in 0..frames {
+        let phase = std::f32::consts::TAU * cycles * i as f32 / frames as f32;
+        let mut v = 0.0f32;
+        for k in 1..=4u32 {
+            v += (phase * k as f32).sin() / k as f32;
+        }
+        samples.push(volume * v * 0.7);
+    }
+    Clip::new(samples, 1, sample_rate)
+}
+
+/// Playback-rate multiplier for a vehicle engine voice from normalized
+/// speed (0 = idle rumble 0.6×, 1 = full throttle 2.3×).
+pub fn engine_pitch(speed_norm: f32) -> f32 {
+    0.6 + 1.7 * speed_norm.clamp(0.0, 1.0)
+}
+
 /// How a voice is played.
 #[derive(Clone, Copy, Debug)]
 pub struct PlayOptions {
@@ -179,6 +204,9 @@ pub struct PlayOptions {
     /// Distance at which spatial voices reach silence.
     pub max_distance: f32,
     pub looping: bool,
+    /// Playback rate multiplier (pitch + speed): 1.0 natural, 2.0 octave
+    /// up at double speed. Clamped to 0.25..4.0.
+    pub pitch: f32,
 }
 
 impl Default for PlayOptions {
@@ -188,6 +216,7 @@ impl Default for PlayOptions {
             position: None,
             max_distance: 30.0,
             looping: false,
+            pitch: 1.0,
         }
     }
 }
@@ -200,6 +229,7 @@ struct Voice {
     position: Option<Vec3>,
     max_distance: f32,
     looping: bool,
+    pitch: f32,
     playing: bool,
 }
 
@@ -288,9 +318,23 @@ impl Mixer {
             position: opts.position,
             max_distance: opts.max_distance.max(0.1),
             looping: opts.looping,
+            pitch: opts.pitch.clamp(0.25, 4.0),
             playing: true,
         });
         Some(id)
+    }
+
+    /// Change a playing voice's playback rate (0.25..4.0); false if unknown.
+    pub fn set_voice_pitch(&mut self, id: VoiceId, pitch: f32) -> bool {
+        let Some(voice) = self.voices.iter_mut().find(|v| v.id == id) else {
+            return false;
+        };
+        voice.pitch = pitch.clamp(0.25, 4.0);
+        true
+    }
+
+    pub fn voice_pitch(&self, id: VoiceId) -> Option<f32> {
+        self.voices.iter().find(|v| v.id == id).map(|v| v.pitch)
     }
 
     pub fn stop(&mut self, id: VoiceId) {
@@ -342,7 +386,8 @@ impl Mixer {
                 let s = voice.clip.sample_at(voice.pos, voice.looping);
                 acc[0] += s[0] * gl * voice.volume;
                 acc[1] += s[1] * gr * voice.volume;
-                let step = voice.clip.sample_rate as f64 / self.output_rate as f64;
+                let step =
+                    voice.clip.sample_rate as f64 / self.output_rate as f64 * voice.pitch as f64;
                 voice.pos += step;
                 let len = voice.clip.frames() as f64;
                 if voice.pos >= len {
@@ -501,6 +546,60 @@ mod tests {
         let out = m.render(480);
         assert!(out.iter().all(|s| s.abs() <= 1.0));
         assert!(rms(&out) > 0.1);
+    }
+
+    #[test]
+    fn pitch_changes_playback_speed_and_is_clamped() {
+        // 100ms clip at pitch 2 finishes in ~50ms of output; pitch ignored = 100ms.
+        let (mut m, id) = tone_mixer();
+        m.play(
+            id,
+            PlayOptions {
+                pitch: 2.0,
+                ..Default::default()
+            },
+        )
+        .unwrap();
+        let _ = m.render(2_400);
+        assert_eq!(m.voice_count(), 0, "double pitch ends in half the frames");
+
+        let (mut m, id) = tone_mixer();
+        let v = m.play(id, PlayOptions::default()).unwrap();
+        assert_eq!(m.voice_pitch(v), Some(1.0));
+        assert!(m.set_voice_pitch(v, 0.5));
+        assert_eq!(m.voice_pitch(v), Some(0.5));
+        assert!(m.set_voice_pitch(v, 99.0));
+        assert_eq!(m.voice_pitch(v), Some(4.0), "clamped to 4x");
+        assert!(!m.set_voice_pitch(VoiceId(999), 1.0));
+        let _ = m.render(2_400);
+        assert_eq!(
+            m.voice_count(),
+            1,
+            "clamped pitch still playing at 50ms mark"
+        );
+    }
+
+    #[test]
+    fn engine_loop_is_seamless_and_pitch_maps_speed() {
+        let clip = synth_engine_loop(55.0, 0.5, 48_000, 0.8);
+        assert_eq!(clip.frames(), 24_000);
+        // Integer cycles: one frame past the end wraps to the start value.
+        let first = clip.samples[0];
+        let period = (55.0f32 * 0.5).round() as usize; // 28 cycles (rounded)
+        let _ = period;
+        let last_steps = clip.samples[clip.samples.len() - 2..]
+            .iter()
+            .map(|s| (s - first).abs())
+            .sum::<f32>();
+        assert!(
+            last_steps < 0.05,
+            "loop boundary continuity, got {last_steps}"
+        );
+
+        assert!((engine_pitch(0.0) - 0.6).abs() < 1e-6);
+        assert!((engine_pitch(1.0) - 2.3).abs() < 1e-6);
+        assert!((engine_pitch(5.0) - 2.3).abs() < 1e-6, "clamped");
+        assert!((engine_pitch(-1.0) - 0.6).abs() < 1e-6, "clamped");
     }
 
     #[test]

@@ -829,6 +829,7 @@ name = "deadwheels"
 version = "0.1.0"
 dependencies = [
  "image",
+ "nex-audio",
  "nex-engine",
  "pollster",
  "serde",
