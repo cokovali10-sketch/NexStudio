@@ -63,7 +63,8 @@ pub struct WorldData {
     pub scene: Scene,
     pub colliders: Vec<Aabb>,
     pub car: CarEntities,
-    pub zombie_bodies: Vec<(usize, usize)>, // (body, head) entity indices
+    pub zombie_bodies: Vec<(usize, usize, usize, usize)>, // (body, head, arm_l, arm_r)
+    pub garage_signs: Vec<usize>,
     pub pickup_entities: Vec<usize>,
     pub pickup_spawns: Vec<(PickupKind, Vec3)>,
     pub garage_pads: Vec<Vec3>,
@@ -162,6 +163,70 @@ pub fn build_world(seed: u64) -> WorldData {
         );
     }
 
+    // Streetlights along the east-west roads (emissive heads; scene has one
+    // real point light, these are set dressing that blooms at dusk).
+    for road_z in [-80.0f32, -40.0, 0.0, 40.0, 80.0] {
+        for i in -4..=4 {
+            let x = i as f32 * 25.0;
+            ent(
+                &mut scene,
+                "LampPole",
+                Primitive::Cube,
+                Vec3::new(x, 2.1, road_z - 6.4),
+                Vec3::new(0.18, 4.2, 0.18),
+                [0.12, 0.12, 0.13],
+                [0.0; 3],
+                0.5,
+                0.6,
+                false,
+            );
+            ent(
+                &mut scene,
+                "LampHead",
+                Primitive::Cube,
+                Vec3::new(x, 4.25, road_z - 5.8),
+                Vec3::new(1.5, 0.16, 0.3),
+                [0.9, 0.65, 0.3],
+                [1.5, 0.95, 0.4],
+                0.2,
+                0.5,
+                false,
+            );
+        }
+    }
+    // Crosswalk stripes at the four inner intersections.
+    for cx in [-40.0f32, 40.0] {
+        for cz in [-40.0f32, 40.0] {
+            for k in -2..=2 {
+                let stripe = [0.72, 0.72, 0.7];
+                ent(
+                    &mut scene,
+                    "Crosswalk",
+                    Primitive::Cube,
+                    Vec3::new(cx + k as f32 * 2.2, 0.07, cz + 7.8),
+                    Vec3::new(1.6, 0.04, 0.5),
+                    stripe,
+                    [0.0; 3],
+                    0.0,
+                    0.9,
+                    false,
+                );
+                ent(
+                    &mut scene,
+                    "Crosswalk",
+                    Primitive::Cube,
+                    Vec3::new(cx + 7.8, 0.07, cz + k as f32 * 2.2),
+                    Vec3::new(0.5, 0.04, 1.6),
+                    stripe,
+                    [0.0; 3],
+                    0.0,
+                    0.9,
+                    false,
+                );
+            }
+        }
+    }
+
     // City blocks between the roads: 1-3 buildings per block.
     let palette: [[f32; 3]; 6] = [
         [0.32, 0.3, 0.36],
@@ -243,12 +308,85 @@ pub fn build_world(seed: u64) -> WorldData {
         colliders.push(Aabb::new(pos, scale * 0.5));
     }
 
+    // Wrecked cars as roadside obstacles (rusty shells, rotated AABB colliders).
+    for (pos, yaw_deg, color) in [
+        (Vec3::new(12.0, 0.0, -8.0), 75.0, [0.3, 0.32, 0.3]),
+        (Vec3::new(-30.0, 0.0, 44.0), -20.0, [0.36, 0.3, 0.26]),
+        (Vec3::new(52.0, 0.0, 8.0), 15.0, [0.28, 0.3, 0.34]),
+        (Vec3::new(-64.0, 0.0, -52.0), 130.0, [0.34, 0.28, 0.22]),
+        (Vec3::new(88.0, 0.0, -12.0), -75.0, [0.3, 0.34, 0.28]),
+        (Vec3::new(-8.0, 0.0, -88.0), 40.0, [0.38, 0.3, 0.28]),
+    ] {
+        let body = ent(
+            &mut scene,
+            "Wreck",
+            Primitive::Cube,
+            pos + Vec3::new(0.0, 0.55, 0.0),
+            Vec3::new(2.2, 0.7, 4.4),
+            color,
+            [0.0; 3],
+            0.2,
+            0.85,
+            true,
+        );
+        scene.entities[body].transform.rotation = Vec3::new(0.0, yaw_deg, 0.0);
+        let cabin = ent(
+            &mut scene,
+            "WreckCabin",
+            Primitive::Cube,
+            Vec3::ZERO,
+            Vec3::new(1.9, 0.55, 2.0),
+            [0.08, 0.09, 0.1],
+            [0.0; 3],
+            0.2,
+            0.7,
+            false,
+        );
+        scene.entities[cabin].parent = Some(body);
+        scene.entities[cabin].transform = Transform {
+            position: Vec3::new(0.0, 0.6, -0.15),
+            rotation: Vec3::new(4.0, 0.0, 3.0),
+            scale: Vec3::new(1.9, 0.55, 2.0),
+        };
+        for (wx, wz) in [
+            (1.05f32, -1.45f32),
+            (-1.05, -1.45),
+            (1.05, 1.45),
+            (-1.05, 1.45),
+        ] {
+            let w = ent(
+                &mut scene,
+                "WreckWheel",
+                Primitive::Sphere,
+                Vec3::ZERO,
+                Vec3::new(0.3, 0.66, 0.66),
+                [0.05, 0.05, 0.05],
+                [0.0; 3],
+                0.1,
+                0.9,
+                false,
+            );
+            scene.entities[w].parent = Some(body);
+            scene.entities[w].transform.position = Vec3::new(wx, -0.23, wz);
+        }
+        let (sy, cy) = yaw_deg.to_radians().sin_cos();
+        let (hx, hz) = (
+            cy.abs() * 1.1 + sy.abs() * 2.2,
+            sy.abs() * 1.1 + cy.abs() * 2.2,
+        );
+        colliders.push(Aabb::new(
+            pos + Vec3::new(0.0, 0.55, 0.0),
+            Vec3::new(hx, 0.6, hz),
+        ));
+    }
+
     // Garage pads: emissive pads + corner posts + a floating sign cube.
     let garage_pads = [
         Vec3::new(60.0, 0.0, 60.0),
         Vec3::new(-70.0, 0.0, -40.0),
         Vec3::new(0.0, 0.0, 95.0),
     ];
+    let mut garage_signs = Vec::new();
     for pad in garage_pads {
         ent(
             &mut scene,
@@ -278,7 +416,7 @@ pub fn build_world(seed: u64) -> WorldData {
                 );
             }
         }
-        ent(
+        let sign = ent(
             &mut scene,
             "GarageSign",
             Primitive::Cube,
@@ -290,6 +428,7 @@ pub fn build_world(seed: u64) -> WorldData {
             0.5,
             false,
         );
+        garage_signs.push(sign);
     }
 
     // The car: body root + cabin + spoiler + headlights + 4 wheels (parented).
@@ -354,6 +493,75 @@ pub fn build_world(seed: u64) -> WorldData {
         scene.entities[light].parent = Some(root);
         scene.entities[light].transform.position = Vec3::new(sx, 0.05, -2.22);
     }
+    // Hood slope, front bumper, roof light bar, exhausts (parented to the body).
+    let hood = ent(
+        &mut scene,
+        "Hood",
+        Primitive::Cube,
+        Vec3::ZERO,
+        Vec3::new(2.0, 0.16, 1.15),
+        [0.45, 0.07, 0.05],
+        [0.0; 3],
+        0.6,
+        0.35,
+        false,
+    );
+    scene.entities[hood].parent = Some(root);
+    scene.entities[hood].transform = Transform {
+        position: Vec3::new(0.0, 0.42, -1.55),
+        rotation: Vec3::new(-10.0, 0.0, 0.0),
+        scale: Vec3::new(2.0, 0.16, 1.15),
+    };
+    let bumper = ent(
+        &mut scene,
+        "Bumper",
+        Primitive::Cube,
+        Vec3::ZERO,
+        Vec3::new(2.25, 0.35, 0.3),
+        [0.08, 0.08, 0.09],
+        [0.0; 3],
+        0.4,
+        0.6,
+        false,
+    );
+    scene.entities[bumper].parent = Some(root);
+    scene.entities[bumper].transform.position = Vec3::new(0.0, -0.05, -2.28);
+    for sx in [-0.66f32, -0.22, 0.22, 0.66] {
+        let lamp = ent(
+            &mut scene,
+            "RoofLight",
+            Primitive::Cube,
+            Vec3::ZERO,
+            Vec3::new(0.28, 0.16, 0.12),
+            [1.2, 1.1, 0.8],
+            [1.8, 1.5, 0.9],
+            0.1,
+            0.4,
+            false,
+        );
+        scene.entities[lamp].parent = Some(root);
+        scene.entities[lamp].transform.position = Vec3::new(sx, 0.98, -1.02);
+    }
+    for sx in [-0.7f32, 0.7] {
+        let exhaust = ent(
+            &mut scene,
+            "Exhaust",
+            Primitive::Cylinder,
+            Vec3::ZERO,
+            Vec3::new(0.16, 0.45, 0.16),
+            [0.5, 0.5, 0.55],
+            [0.0; 3],
+            0.8,
+            0.35,
+            false,
+        );
+        scene.entities[exhaust].parent = Some(root);
+        scene.entities[exhaust].transform = Transform {
+            position: Vec3::new(sx, -0.15, 2.3),
+            rotation: Vec3::new(90.0, 0.0, 0.0),
+            scale: Vec3::new(0.16, 0.45, 0.16),
+        };
+    }
     let mut wheels = [0usize; 4];
     for (i, (wx, wz)) in [
         (1.05f32, -1.45f32),
@@ -367,9 +575,9 @@ pub fn build_world(seed: u64) -> WorldData {
         let w = ent(
             &mut scene,
             "Wheel",
-            Primitive::Sphere,
+            Primitive::Cylinder,
             Vec3::ZERO,
-            Vec3::new(0.3, 0.66, 0.66),
+            Vec3::new(0.66, 0.3, 0.66),
             [0.04, 0.04, 0.05],
             [0.0; 3],
             0.1,
@@ -411,9 +619,32 @@ pub fn build_world(seed: u64) -> WorldData {
         );
         scene.entities[head].parent = Some(body);
         scene.entities[head].transform.position = Vec3::new(0.0, 0.85, 0.0);
+        let mut arms = [0usize; 2];
+        for (ai, side) in [-0.52f32, 0.52].iter().enumerate() {
+            let arm = ent(
+                &mut scene,
+                &format!("ZombieArm{i}"),
+                Primitive::Cube,
+                Vec3::ZERO,
+                Vec3::new(0.18, 0.18, 0.78),
+                [0.32, 0.42, 0.26],
+                [0.0; 3],
+                0.0,
+                0.9,
+                false,
+            );
+            scene.entities[arm].parent = Some(body);
+            scene.entities[arm].transform = Transform {
+                position: Vec3::new(*side, 0.72, -0.55),
+                rotation: Vec3::new(78.0, 0.0, 0.0),
+                scale: Vec3::new(0.18, 0.18, 0.78),
+            };
+            scene.entities[arm].visible = false;
+            arms[ai] = arm;
+        }
         scene.entities[body].visible = false;
         scene.entities[head].visible = false;
-        zombie_bodies.push((body, head));
+        zombie_bodies.push((body, head, arms[0], arms[1]));
     }
 
     // Pickup spawn points scattered on roadsides.
@@ -462,6 +693,7 @@ pub fn build_world(seed: u64) -> WorldData {
         colliders,
         car,
         zombie_bodies,
+        garage_signs,
         pickup_entities,
         pickup_spawns,
         garage_pads: garage_pads.to_vec(),

@@ -55,13 +55,14 @@ points. Brutes (bigger, red-lit eyes) need much faster rams.
 
 ## Layout
 
-- `src/car.rs` — arcade vehicle physics + circle-vs-AABB collision
+- `src/car.rs` — arcade vehicle wrapper delegating to the engine `VehicleController` (boost/fuel gating + crash-severity reporting on top)
 - `src/zombies.rs` — zombie pool AI states (asleep/alive/dying/gone)
 - `src/upgrades.rs` — garage tracks, costs, derived car stats
 - `src/world.rs` — procedural city/scene building on the engine scene graph
 - `src/game.rs` — orchestration: phases, spawner, pickups, saves, visuals sync
 - `src/main.rs` — winit window + wgpu renderer loop (modeled on `nex-player`),
-  chase camera, title-bar HUD, headless `--smoke` demo driver
+  engine chase camera with impact shake, on-screen HUD text (`draw_hud`),
+  headless `--smoke` demo driver
 
 ## Status & engine gaps
 

@@ -3,6 +3,13 @@
 Written from the game side (2026-12-13): everything below was worked around
 inside the game crate. Ordered by how much it hurt.
 
+**Update (same day):** the engine side landed most of this list —
+`VehicleController` + `Camera::set_chase[_smooth]` + `Cylinder` primitive +
+`physics::raycast_down`/`steer_around` (commit `3858ef5`) and bitmap-font HUD
+text rendering (commit `0e4fb2b`). Deadwheel's car now delegates to the
+engine controller, wheels are cylinders, the camera is the engine chase rig
+and the HUD is drawn with `Renderer::draw_hud`. Items 6–10 remain open.
+
 1. **No vehicle controller.** `PlayerController` is feet/eye FPS with jump,
    coyote time and step height; `GameSession` spawns at *feet* and the
    player camera is the eye. A driving game needs a `VehicleController`

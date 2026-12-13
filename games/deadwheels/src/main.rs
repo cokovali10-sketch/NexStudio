@@ -3,7 +3,7 @@
 //! You drive the car: ram zombies for scrap, grab fuel/repairs, stop at
 //! garage pads to upgrade engine/armor/spikes/tank, and don't run dry.
 //! Loop modeled on `nex-player`: winit window, wgpu `Renderer::draw_scene`,
-//! title-bar HUD (the engine has no in-game HUD text widget yet — see GAPS.md).
+//! engine HUD text (`draw_hud`) plus a title-bar summary.
 
 mod car;
 mod game;
@@ -98,7 +98,9 @@ struct App {
     window: Option<Arc<Window>>,
     renderer: Option<Renderer>,
     keys: HashSet<KeyCode>,
-    cam_pos: Vec3,
+    shake: f32,
+    prev_hp: f32,
+    prev_kills: u32,
     last_frame: Instant,
     frames: u32,
     screenshot_done: bool,
@@ -175,14 +177,32 @@ impl App {
         let input = self.input();
         self.game.update(dt, input);
 
-        // Chase camera: behind and above the car, distance grows with speed.
-        let fwd = self.game.car.forward();
+        // Engine chase camera (smooth lag) + shake on damage/kills.
+        let dmg = (self.prev_hp - self.game.hp).max(0.0);
+        self.prev_hp = self.game.hp;
+        if dmg > 0.0 {
+            self.shake = (self.shake + dmg * 0.015).min(0.5);
+        }
+        if self.game.kills > self.prev_kills {
+            self.shake = (self.shake + 0.12).min(0.6);
+            self.prev_kills = self.game.kills;
+        }
+        self.shake *= (-dt * 5.0).exp();
+        let t = self.frames as f32 * 0.016;
+        let jitter = Vec3::new(
+            (t * 47.0).sin() * self.shake * 0.35,
+            (t * 59.0).sin() * self.shake * 0.25,
+            (t * 43.0).cos() * self.shake * 0.35,
+        );
         let dist = 9.5 + self.game.car.speed.abs() * 0.07;
-        let desired = self.game.car.pos - fwd * dist + Vec3::new(0.0, 3.4, 0.0);
-        let blend = (dt * 3.5).min(1.0);
-        self.cam_pos = self.cam_pos.lerp(desired, blend);
-        self.camera
-            .set_first_person(self.cam_pos, self.game.car.yaw_deg, -15.0);
+        self.camera.set_chase_smooth(
+            self.game.car.pos + Vec3::new(0.0, 0.5, 0.0) + jitter,
+            self.game.car.yaw_deg,
+            dist,
+            3.2,
+            4.0,
+            dt,
+        );
         let target_fov = if input.boost && self.game.car.speed > 18.0 {
             82.0
         } else {
@@ -222,6 +242,115 @@ impl App {
             rect,
             &self.game.particles,
         );
+        // In-engine HUD text: stats top-left, HP/fuel bars bottom-left,
+        // speed bottom-right, phase banners centered.
+        {
+            let g = &self.game;
+            let stats = g.stats();
+            let bar = |frac: f32| {
+                let n = (frac.clamp(0.0, 1.0) * 10.0).round() as usize;
+                format!("[{}{}]", "#".repeat(n), "-".repeat(10 - n))
+            };
+            let hp_frac = g.hp / stats.max_hp.max(1.0);
+            let hp_color = if hp_frac < 0.3 {
+                [1.0, 0.35, 0.3, 0.95]
+            } else {
+                [0.55, 1.0, 0.7, 0.95]
+            };
+            let mut hud = vec![
+                nex_engine::HudLine::new("DEADWHEELS", 12.0, 10.0, 2.0)
+                    .with_color([1.0, 1.0, 1.0, 0.95]),
+                nex_engine::HudLine::new(
+                    format!("SCRAP {} · KILLS {} · {:.0}s", g.scrap, g.kills, g.elapsed),
+                    12.0,
+                    34.0,
+                    1.75,
+                )
+                .with_color([0.85, 0.92, 1.0, 0.95]),
+                nex_engine::HudLine::new(
+                    format!("HP {} {:.0}", bar(hp_frac), g.hp),
+                    12.0,
+                    rect.height - 64.0,
+                    1.75,
+                )
+                .with_color(hp_color),
+                nex_engine::HudLine::new(
+                    format!(
+                        "FUEL {} {:.0}",
+                        bar(g.fuel / stats.fuel_max.max(1.0)),
+                        g.fuel
+                    ),
+                    12.0,
+                    rect.height - 40.0,
+                    1.75,
+                )
+                .with_color([1.0, 0.75, 0.4, 0.95]),
+            ];
+            let speed_text = format!("{:.0} KM/H", g.car.speed_kmh());
+            let sw = nex_engine::hud::text_width(&speed_text, 3.0);
+            hud.push(
+                nex_engine::HudLine::new(
+                    speed_text,
+                    rect.width - sw - 12.0,
+                    rect.height - 76.0,
+                    3.0,
+                )
+                .with_color([1.0, 1.0, 1.0, 0.95]),
+            );
+            let center = |text: &str, scale: f32, y: f32, color: [f32; 4]| {
+                let w = nex_engine::hud::text_width(text, scale);
+                nex_engine::HudLine::new(text.to_string(), (rect.width - w) * 0.5, y, scale)
+                    .with_color(color)
+            };
+            match g.phase {
+                Phase::Paused => hud.push(center(
+                    "PAUSED",
+                    4.0,
+                    rect.height * 0.5 - 16.0,
+                    [1.0, 1.0, 1.0, 0.95],
+                )),
+                Phase::Garage => {
+                    hud.push(center(
+                        "GARAGE",
+                        3.0,
+                        rect.height * 0.42,
+                        [0.4, 0.9, 1.0, 0.95],
+                    ));
+                    let cost = |t: Track| match g.upgrades.cost(t) {
+                        Some(c) => format!("{c}"),
+                        None => "MAX".to_string(),
+                    };
+                    hud.push(center(
+                        &format!(
+                            "[1] ENGINE {} · [2] ARMOR {} · [3] SPIKES {} · [4] TANK {} · W/ESC LEAVE",
+                            cost(Track::Engine),
+                            cost(Track::Armor),
+                            cost(Track::Spikes),
+                            cost(Track::Tank)
+                        ),
+                        1.75,
+                        rect.height * 0.42 + 34.0,
+                        [0.9, 0.95, 1.0, 0.95],
+                    ));
+                }
+                Phase::GameOver => {
+                    hud.push(center(
+                        &g.game_over_reason.to_uppercase(),
+                        4.0,
+                        rect.height * 0.5 - 32.0,
+                        [1.0, 0.4, 0.35, 0.95],
+                    ));
+                    hud.push(center(
+                        "R — RESTART (UPGRADES + SCRAP KEPT)",
+                        2.0,
+                        rect.height * 0.5 + 10.0,
+                        [1.0, 1.0, 1.0, 0.9],
+                    ));
+                }
+                Phase::Driving => {}
+            }
+            renderer.draw_hud(&mut encoder, &view, &hud);
+        }
         renderer.queue.submit(std::iter::once(encoder.finish()));
 
         if let Some(path) = &self.args.screenshot
@@ -271,7 +400,12 @@ impl ApplicationHandler for App {
         }
         renderer.set_grid(false);
         self.renderer = Some(renderer);
-        self.cam_pos = self.game.car.pos - self.game.car.forward() * 9.5 + Vec3::new(0.0, 3.4, 0.0);
+        self.camera.set_chase(
+            self.game.car.pos + Vec3::new(0.0, 0.5, 0.0),
+            self.game.car.yaw_deg,
+            9.5,
+            3.2,
+        );
         self.camera.fov_deg = 75.0;
         self.last_frame = Instant::now();
         println!(
@@ -444,7 +578,7 @@ fn main() {
         println!("deadwheels: save loaded");
     }
     let mut camera = Camera::default();
-    camera.set_first_person(game.car.pos, 0.0, -15.0);
+    camera.set_chase(game.car.pos + Vec3::new(0.0, 0.5, 0.0), 0.0, 9.5, 3.2);
 
     let mut app = App {
         args,
@@ -453,7 +587,9 @@ fn main() {
         window: None,
         renderer: None,
         keys: HashSet::new(),
-        cam_pos: Vec3::ZERO,
+        shake: 0.0,
+        prev_hp: 100.0,
+        prev_kills: 0,
         last_frame: Instant::now(),
         frames: 0,
         screenshot_done: false,

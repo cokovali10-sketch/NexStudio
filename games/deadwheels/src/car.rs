@@ -4,7 +4,7 @@
 //! vehicle physics lives here in the game crate for now — see `GAPS.md` in
 //! the game root for the proposed engine `VehicleController`.
 
-use nex_engine::Vec3;
+use nex_engine::{Collider, Vec3, VehicleController, VehicleInput, VehicleParams};
 
 /// Axis-aligned box collider in the XZ plane (Y ignored for ground vehicles).
 #[derive(Clone, Copy, Debug)]
@@ -23,6 +23,9 @@ impl Aabb {
 
     /// Push a circle (XZ) out of this box. Returns penetration depth along
     /// the push direction, or 0 when there is no overlap.
+    /// (Retained as a utility; the engine `VehicleController` does its own
+    /// push-out during `Car::step` delegation.)
+    #[allow(dead_code)]
     pub fn push_out_circle(&self, pos: &mut Vec3, radius: f32) -> f32 {
         let cx = pos.x.clamp(self.min.x, self.max.x);
         let cz = pos.z.clamp(self.min.z, self.max.z);
@@ -125,8 +128,10 @@ impl Car {
         self.speed.abs() * 3.6
     }
 
-    /// Advance one fixed step. Returns the strongest wall impact speed
-    /// this step (0 = no hit), used for crash damage by the caller.
+    /// Advance one step via the engine \VehicleController\ (the drivable
+    /// counterpart of the FPS \PlayerController\). Returns crash severity
+    /// derived from the speed scrubbed by collision this step (0 = no hard
+    /// hit), used for crash damage by the caller.
     pub fn step(
         &mut self,
         dt: f32,
@@ -141,72 +146,49 @@ impl Car {
             0.0
         };
         let boost = input.boost && throttle > 0.0 && fuel_on;
-        let mut top = stats.top_speed;
-        if boost {
-            top *= 1.22;
-        }
-
-        if throttle > 0.0 {
-            self.speed += throttle * stats.accel * if boost { 1.5 } else { 1.0 } * dt;
-            if self.speed > top {
-                self.speed = top;
-            }
-        } else if throttle < 0.0 {
-            if self.speed > 0.5 {
-                self.speed -= 20.0 * dt; // brake
-                if self.speed < 0.0 {
-                    self.speed = 0.0;
-                }
-            } else {
-                self.speed += throttle * stats.accel * 0.55 * dt; // reverse
-                if self.speed < -8.0 {
-                    self.speed = -8.0;
-                }
-            }
-        }
-        // Rolling drag + handbrake.
-        self.speed -= self.speed * 0.35 * dt;
-        if input.handbrake {
-            let decel = 24.0 * dt;
-            self.speed -= self.speed.signum() * decel.min(self.speed.abs());
-        }
-        if self.speed.abs() < 0.02 && throttle == 0.0 {
-            self.speed = 0.0;
-        }
-
-        // Steering needs motion; reverses naturally with signed speed.
-        let speed_factor = (self.speed / 8.0).clamp(-1.0, 1.0);
-        let turn_mult = if input.handbrake { 1.6 } else { 1.0 };
-        self.yaw_deg += input.steer * stats.turn_rate * turn_mult * speed_factor * dt;
-        self.yaw_deg = self.yaw_deg.rem_euclid(360.0);
-
-        let target_steer = -input.steer * 26.0;
-        self.steer_visual_deg += (target_steer - self.steer_visual_deg) * (dt * 10.0).min(1.0);
-        self.wheel_spin_deg += self.speed / 0.32 * dt * 57.2958;
-
-        self.pos += self.forward() * self.speed * dt;
+        let mut vc = VehicleController::new(self.pos, self.yaw_deg);
+        vc.speed = self.speed;
+        vc.radius = CAR_RADIUS;
+        vc.params = VehicleParams {
+            max_speed: stats.top_speed * if boost { 1.22 } else { 1.0 },
+            max_reverse: 8.0,
+            accel: stats.accel * if boost { 1.5 } else { 1.0 },
+            brake_decel: 20.0,
+            coast_decel: 3.5,
+            turn_rate_deg: stats.turn_rate,
+            wheel_radius: 0.33,
+        };
+        let engine_colliders: Vec<Collider> = colliders
+            .iter()
+            .map(|c| Collider {
+                center: (c.min + c.max) * 0.5,
+                half: (c.max - c.min) * 0.5,
+            })
+            .collect();
+        let prev_speed = self.speed;
+        vc.update(
+            dt,
+            VehicleInput {
+                throttle,
+                steer: input.steer,
+                handbrake: input.handbrake,
+            },
+            &engine_colliders,
+        );
+        self.pos = vc.position;
         self.pos.x = self.pos.x.clamp(-108.0, 108.0);
         self.pos.z = self.pos.z.clamp(-108.0, 108.0);
         self.pos.y = 0.0;
-
-        let mut impact = 0.0f32;
-        let fwd = self.forward();
-        for c in colliders {
-            let before = self.pos;
-            if c.push_out_circle(&mut self.pos, CAR_RADIUS) > 0.0 {
-                let pushed = self.pos - before;
-                // Closing speed along the push normal = impact severity.
-                let plen = (pushed.x * pushed.x + pushed.z * pushed.z).sqrt();
-                let closing = if plen > 1e-6 {
-                    ((fwd * self.speed).x * pushed.x + (fwd * self.speed).z * pushed.z) / plen
-                } else {
-                    self.speed.abs()
-                };
-                impact = impact.max(closing.abs());
-                self.speed *= 0.35;
-            }
+        self.yaw_deg = vc.yaw_deg;
+        self.speed = vc.speed;
+        self.steer_visual_deg = vc.steer_visual_deg;
+        self.wheel_spin_deg = vc.wheel_spin_deg;
+        let drop = prev_speed - vc.speed;
+        if drop > 4.0 && prev_speed > 6.0 {
+            drop
+        } else {
+            0.0
         }
-        impact
     }
 }
 

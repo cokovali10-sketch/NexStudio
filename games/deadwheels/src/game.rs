@@ -37,6 +37,7 @@ pub struct SaveGame {
 pub struct Game {
     pub scene: Scene,
     colliders: Vec<crate::car::Aabb>,
+    garage_signs: Vec<usize>,
     car_entities: crate::world::CarEntities,
     garage_pads: Vec<Vec3>,
     spawn: Vec3,
@@ -54,6 +55,7 @@ pub struct Game {
     pub phase: Phase,
     pub game_over_reason: &'static str,
     spawn_timer: f32,
+    smoke_timer: f32,
     rng: Rng,
     save_path: Option<PathBuf>,
     pickup_spin: f32,
@@ -67,6 +69,7 @@ impl Game {
             colliders,
             car: car_entities,
             zombie_bodies,
+            garage_signs,
             pickup_entities,
             pickup_spawns,
             garage_pads,
@@ -74,7 +77,7 @@ impl Game {
         } = wd;
         let zombies = zombie_bodies
             .iter()
-            .map(|&(b, h)| Zombie::new(b, h))
+            .map(|&(b, h, al, ar)| Zombie::new(b, h, al, ar))
             .collect();
         let pickups = pickup_spawns
             .iter()
@@ -92,6 +95,7 @@ impl Game {
         let mut game = Self {
             scene,
             colliders,
+            garage_signs,
             car_entities,
             garage_pads,
             spawn,
@@ -109,6 +113,7 @@ impl Game {
             phase: Phase::Driving,
             game_over_reason: "",
             spawn_timer: 1.5,
+            smoke_timer: 0.0,
             rng: Rng::new(seed),
             save_path: None,
             pickup_spin: 0.0,
@@ -272,6 +277,15 @@ impl Game {
         if let Some(e) = self.scene.entities.get_mut(head_idx) {
             e.color = head_color;
             e.emission = head_emission;
+            let s = if brute { 0.55 } else { 0.38 };
+            e.transform.scale = Vec3::new(s, s, s);
+        }
+        if let Some(e) = self.scene.entities.get_mut(body_idx) {
+            e.transform.scale = if brute {
+                Vec3::new(1.05, 1.7, 0.62)
+            } else {
+                Vec3::new(0.72, 1.15, 0.42)
+            };
         }
     }
 
@@ -312,6 +326,26 @@ impl Game {
                 burn += 1.1;
             }
             self.fuel = (self.fuel - burn * stats.fuel_use_mult * dt).max(0.0);
+        }
+
+        if self.hp < stats.max_hp * 0.35 {
+            self.smoke_timer -= dt;
+            if self.smoke_timer <= 0.0 {
+                self.smoke_timer = 0.09;
+                let front = self.car.pos + self.car.forward() * 1.9 + Vec3::new(0.0, 0.9, 0.0);
+                let back = -self.car.forward() * 0.8;
+                for i in 0..2 {
+                    let life = 0.7;
+                    self.particles.push(Particle {
+                        position: front + Vec3::new(i as f32 * 0.25 - 0.12, 0.0, 0.0),
+                        velocity: back + Vec3::new(0.0, 1.3, 0.0),
+                        color: [0.32, 0.32, 0.34],
+                        size: 0.2,
+                        life,
+                        max_life: life,
+                    });
+                }
+            }
         }
 
         self.spawn_zombies(dt);
@@ -422,7 +456,7 @@ impl Game {
                 } else {
                     0.0
                 };
-                e.transform.rotation = Vec3::new(self.car.wheel_spin_deg, steer, 0.0);
+                e.transform.rotation = Vec3::new(90.0, steer, 0.0);
             }
         }
         for z in &self.zombies {
@@ -439,6 +473,12 @@ impl Game {
             if let Some(e) = self.scene.entities.get_mut(z.head) {
                 e.visible = visible;
             }
+            for (arm, phase) in [(z.arm_l, 0.0f32), (z.arm_r, std::f32::consts::PI)] {
+                if let Some(e) = self.scene.entities.get_mut(arm) {
+                    e.visible = visible;
+                    e.transform.rotation.x = 78.0 + (z.bob_phase * 2.0 + phase).sin() * 16.0;
+                }
+            }
         }
         for p in &self.pickups {
             if let Some(e) = self.scene.entities.get_mut(p.entity) {
@@ -446,6 +486,13 @@ impl Game {
                 let bob = (self.pickup_spin * 0.03).sin() * 0.15;
                 e.transform.position = p.pos + Vec3::new(0.0, 0.55 + bob, 0.0);
                 e.transform.rotation = Vec3::new(0.0, self.pickup_spin, 0.0);
+            }
+        }
+        for (i, &sign) in self.garage_signs.iter().enumerate() {
+            if let Some(e) = self.scene.entities.get_mut(sign) {
+                let bob = (self.pickup_spin * 0.045 + i as f32 * 2.1).sin() * 0.25;
+                e.transform.position.y = 3.4 + bob;
+                e.transform.rotation.y = self.pickup_spin * 0.4 + i as f32 * 40.0;
             }
         }
     }
