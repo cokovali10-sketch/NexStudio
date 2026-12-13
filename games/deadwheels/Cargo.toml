@@ -1,0 +1,19 @@
+[package]
+name = "deadwheels"
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+description = "DeadWheels: zombie car survival on Nex Studio — you ARE the car. Ram zombies, haul scrap, upgrade in garages, stay alive on fuel."
+
+[[bin]]
+name = "deadwheels"
+path = "src/main.rs"
+
+[dependencies]
+nex-engine = { path = "../../engine" }
+wgpu.workspace = true
+winit.workspace = true
+pollster.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+image = { version = "0.25", default-features = false, features = ["png"] }
