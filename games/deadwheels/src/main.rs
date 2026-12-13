@@ -56,20 +56,30 @@ struct Args {
 }
 
 fn parse_args<I: Iterator<Item = String>>(mut iter: I) -> Result<Args, String> {
-    let mut args = Args { seed: 42, ..Default::default() };
+    let mut args = Args {
+        seed: 42,
+        ..Default::default()
+    };
     while let Some(arg) = iter.next() {
         match arg.as_str() {
             "--seed" => {
                 let v = iter.next().ok_or("--seed needs a value")?;
-                args.seed = v.parse().map_err(|_| format!("--seed: '{v}' is not a number"))?;
+                args.seed = v
+                    .parse()
+                    .map_err(|_| format!("--seed: '{v}' is not a number"))?;
             }
             "--smoke" => {
                 let v = iter.next().ok_or("--smoke needs a frame count")?;
-                args.smoke = Some(v.parse().map_err(|_| format!("--smoke: '{v}' is not a number"))?);
+                args.smoke = Some(
+                    v.parse()
+                        .map_err(|_| format!("--smoke: '{v}' is not a number"))?,
+                );
             }
             "--save" => args.save = Some(PathBuf::from(iter.next().ok_or("--save needs a path")?)),
             "--screenshot" => {
-                args.screenshot = Some(PathBuf::from(iter.next().ok_or("--screenshot needs a path")?))
+                args.screenshot = Some(PathBuf::from(
+                    iter.next().ok_or("--screenshot needs a path")?,
+                ))
             }
             "--novsync" => args.novsync = true,
             "--nofxaa" => args.nofxaa = true,
@@ -124,16 +134,27 @@ impl App {
             Phase::Garage => {
                 let cost = |t: Track| match g.upgrades.cost(t) {
                     Some(c) => {
-                        if g.scrap >= c { format!("{c}¢") } else { format!("{c}¢ ✗") }
+                        if g.scrap >= c {
+                            format!("{c}¢")
+                        } else {
+                            format!("{c}¢ ✗")
+                        }
                     }
                     None => "MAX".to_string(),
                 };
                 format!(
                     " · GARAGE [1]Engine {} [2]Armor {} [3]Spikes {} [4]Tank {} · W/Esc to leave",
-                    cost(Track::Engine), cost(Track::Armor), cost(Track::Spikes), cost(Track::Tank))
+                    cost(Track::Engine),
+                    cost(Track::Armor),
+                    cost(Track::Spikes),
+                    cost(Track::Tank)
+                )
             }
             Phase::Paused => " · PAUSED (P)".to_string(),
-            Phase::GameOver => format!(" · {} — R restart (keep upgrades+scrap)", g.game_over_reason),
+            Phase::GameOver => format!(
+                " · {} — R restart (keep upgrades+scrap)",
+                g.game_over_reason
+            ),
         };
         window.set_title(&format!(
             "DeadWheels — {:.0} km/h · HP {:.0}/{:.0} · Fuel {:.0}/{:.0} · Scrap {} · Kills {} · {:.0}s · E{} A{} S{} T{}{}",
@@ -145,7 +166,9 @@ impl App {
     }
 
     fn render_frame(&mut self) {
-        let Some(window) = self.window.clone() else { return };
+        let Some(window) = self.window.clone() else {
+            return;
+        };
         let dt = self.last_frame.elapsed().as_secs_f32().clamp(0.0, 0.05);
         self.last_frame = Instant::now();
 
@@ -158,11 +181,18 @@ impl App {
         let desired = self.game.car.pos - fwd * dist + Vec3::new(0.0, 3.4, 0.0);
         let blend = (dt * 3.5).min(1.0);
         self.cam_pos = self.cam_pos.lerp(desired, blend);
-        self.camera.set_first_person(self.cam_pos, self.game.car.yaw_deg, -15.0);
-        let target_fov = if input.boost && self.game.car.speed > 18.0 { 82.0 } else { 75.0 };
+        self.camera
+            .set_first_person(self.cam_pos, self.game.car.yaw_deg, -15.0);
+        let target_fov = if input.boost && self.game.car.speed > 18.0 {
+            82.0
+        } else {
+            75.0
+        };
         self.camera.fov_deg += (target_fov - self.camera.fov_deg) * (dt * 8.0).min(1.0);
 
-        let Some(renderer) = self.renderer.as_mut() else { return };
+        let Some(renderer) = self.renderer.as_mut() else {
+            return;
+        };
         let output = match renderer.surface.get_current_texture() {
             Ok(o) => o,
             Err(_) => {
@@ -170,19 +200,33 @@ impl App {
                 return;
             }
         };
-        let view = output.texture.create_view(&wgpu::TextureViewDescriptor::default());
-        let mut encoder = renderer.device.create_command_encoder(
-            &wgpu::CommandEncoderDescriptor { label: Some("deadwheels frame") });
+        let view = output
+            .texture
+            .create_view(&wgpu::TextureViewDescriptor::default());
+        let mut encoder = renderer
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("deadwheels frame"),
+            });
         let rect = ViewportRect {
-            x: 0.0, y: 0.0,
+            x: 0.0,
+            y: 0.0,
             width: renderer.config.width as f32,
             height: renderer.config.height as f32,
         };
-        renderer.draw_scene(&mut encoder, &view, &self.game.scene, &self.camera, rect,
-                            &self.game.particles);
+        renderer.draw_scene(
+            &mut encoder,
+            &view,
+            &self.game.scene,
+            &self.camera,
+            rect,
+            &self.game.particles,
+        );
         renderer.queue.submit(std::iter::once(encoder.finish()));
 
-        if let Some(path) = &self.args.screenshot && !self.screenshot_done {
+        if let Some(path) = &self.args.screenshot
+            && !self.screenshot_done
+        {
             self.screenshot_done = true;
             let mut buf = Vec::new();
             let (w, h) = renderer.read_texture(&output.texture, &mut buf);
@@ -230,11 +274,17 @@ impl ApplicationHandler for App {
         self.cam_pos = self.game.car.pos - self.game.car.forward() * 9.5 + Vec3::new(0.0, 3.4, 0.0);
         self.camera.fov_deg = 75.0;
         self.last_frame = Instant::now();
-        println!("DeadWheels: WASD drive · Shift boost · Space handbrake · stop on cyan pads to upgrade · P pause · R restart · F6/F8 save/load");
+        println!(
+            "DeadWheels: WASD drive · Shift boost · Space handbrake · stop on cyan pads to upgrade · P pause · R restart · F6/F8 save/load"
+        );
     }
 
-    fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: winit::window::WindowId,
-                    event: WindowEvent) {
+    fn window_event(
+        &mut self,
+        event_loop: &ActiveEventLoop,
+        _id: winit::window::WindowId,
+        event: WindowEvent,
+    ) {
         match event {
             WindowEvent::CloseRequested => event_loop.exit(),
             WindowEvent::Resized(size) => {
@@ -243,7 +293,9 @@ impl ApplicationHandler for App {
                 }
             }
             WindowEvent::KeyboardInput { event, .. } => {
-                let PhysicalKey::Code(code) = event.physical_key else { return };
+                let PhysicalKey::Code(code) = event.physical_key else {
+                    return;
+                };
                 match event.state {
                     ElementState::Pressed => {
                         self.keys.insert(code);
@@ -266,10 +318,18 @@ impl ApplicationHandler for App {
                                     println!("deadwheels: loaded");
                                 }
                             }
-                            KeyCode::Digit1 => { self.game.buy(Track::Engine); }
-                            KeyCode::Digit2 => { self.game.buy(Track::Armor); }
-                            KeyCode::Digit3 => { self.game.buy(Track::Spikes); }
-                            KeyCode::Digit4 => { self.game.buy(Track::Tank); }
+                            KeyCode::Digit1 => {
+                                self.game.buy(Track::Engine);
+                            }
+                            KeyCode::Digit2 => {
+                                self.game.buy(Track::Armor);
+                            }
+                            KeyCode::Digit3 => {
+                                self.game.buy(Track::Spikes);
+                            }
+                            KeyCode::Digit4 => {
+                                self.game.buy(Track::Tank);
+                            }
                             _ => {}
                         }
                     }
@@ -297,7 +357,10 @@ fn main() {
             std::process::exit(2);
         }
     };
-    let save_path = args.save.clone().unwrap_or_else(|| PathBuf::from("deadwheels-save.json"));
+    let save_path = args
+        .save
+        .clone()
+        .unwrap_or_else(|| PathBuf::from("deadwheels-save.json"));
 
     if let Some(frames) = args.smoke {
         let mut game = Game::new(args.seed);
@@ -319,19 +382,22 @@ fn main() {
                 recoveries += 1;
             }
             // Demo driver: steer at the nearest live zombie (fallback: weave).
-            let steer = match game.zombies.iter().filter(|z| z.is_alive())
-                .min_by(|a, b| {
-                    let da = (a.pos.x - game.car.pos.x).powi(2) + (a.pos.z - game.car.pos.z).powi(2);
-                    let db = (b.pos.x - game.car.pos.x).powi(2) + (b.pos.z - game.car.pos.z).powi(2);
-                    da.partial_cmp(&db).unwrap()
-                }) {
+            let steer = match game.zombies.iter().filter(|z| z.is_alive()).min_by(|a, b| {
+                let da = (a.pos.x - game.car.pos.x).powi(2) + (a.pos.z - game.car.pos.z).powi(2);
+                let db = (b.pos.x - game.car.pos.x).powi(2) + (b.pos.z - game.car.pos.z).powi(2);
+                da.partial_cmp(&db).unwrap()
+            }) {
                 Some(z) => {
                     let dx = z.pos.x - game.car.pos.x;
                     let dz = z.pos.z - game.car.pos.z;
                     let desired = (-dx).atan2(-dz).to_degrees().rem_euclid(360.0);
                     let mut diff = desired - game.car.yaw_deg;
-                    while diff > 180.0 { diff -= 360.0; }
-                    while diff < -180.0 { diff += 360.0; }
+                    while diff > 180.0 {
+                        diff -= 360.0;
+                    }
+                    while diff < -180.0 {
+                        diff += 360.0;
+                    }
                     (diff / 30.0).clamp(-1.0, 1.0)
                 }
                 None => (t * 0.35).sin(),
@@ -341,7 +407,11 @@ fn main() {
                 throttle: if reversing { -0.8 } else { 1.0 },
                 // Alternate the reverse-steer sign so repeated wall bumps
                 // walk the car around the obstacle instead of into it again.
-                steer: if reversing { if recoveries % 2 == 0 { 1.0 } else { -1.0 } } else { steer },
+                steer: if reversing {
+                    if recoveries.is_multiple_of(2) { 1.0 } else { -1.0 }
+                } else {
+                    steer
+                },
                 handbrake: false,
                 boost: (i % 600) < 180 && !reversing,
             };
@@ -350,8 +420,14 @@ fn main() {
                 let alive = game.zombies.iter().filter(|z| z.is_alive()).count();
                 eprintln!(
                     "smoke t={t:.0}s pos=({:.1},{:.1}) speed={:.1} kills={} scrap={} hp={:.0} fuel={:.0} alive={alive}",
-                    game.car.pos.x, game.car.pos.z, game.car.speed, game.kills, game.scrap,
-                    game.hp, game.fuel);
+                    game.car.pos.x,
+                    game.car.pos.z,
+                    game.car.speed,
+                    game.kills,
+                    game.scrap,
+                    game.hp,
+                    game.fuel
+                );
             }
         }
         println!("{}", game.smoke_summary());

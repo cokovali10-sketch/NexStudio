@@ -4,7 +4,7 @@
 
 use crate::car::{Car, CarInput, CarStats};
 use crate::upgrades::{Track, Upgrades};
-use crate::world::{build_world, PickupKind, Rng, WorldData};
+use crate::world::{PickupKind, Rng, WorldData, build_world};
 use crate::zombies::{Zombie, ZombieState};
 use nex_engine::{Particle, Scene, Vec3};
 use serde::{Deserialize, Serialize};
@@ -63,19 +63,41 @@ impl Game {
     pub fn new(seed: u64) -> Self {
         let wd: WorldData = build_world(seed);
         let WorldData {
-            scene, colliders, car: car_entities, zombie_bodies,
-            pickup_entities, pickup_spawns, garage_pads, spawn,
+            scene,
+            colliders,
+            car: car_entities,
+            zombie_bodies,
+            pickup_entities,
+            pickup_spawns,
+            garage_pads,
+            spawn,
         } = wd;
-        let zombies = zombie_bodies.iter().map(|&(b, h)| Zombie::new(b, h)).collect();
-        let pickups = pickup_spawns.iter().zip(pickup_entities.iter())
-            .map(|(&(kind, pos), &entity)| Pickup { kind, entity, pos, active: true, respawn: 0.0 })
+        let zombies = zombie_bodies
+            .iter()
+            .map(|&(b, h)| Zombie::new(b, h))
+            .collect();
+        let pickups = pickup_spawns
+            .iter()
+            .zip(pickup_entities.iter())
+            .map(|(&(kind, pos), &entity)| Pickup {
+                kind,
+                entity,
+                pos,
+                active: true,
+                respawn: 0.0,
+            })
             .collect();
         let upgrades = Upgrades::default();
         let stats = upgrades.stats();
         let mut game = Self {
-            scene, colliders, car_entities, garage_pads, spawn,
+            scene,
+            colliders,
+            car_entities,
+            garage_pads,
+            spawn,
             car: Car::new(spawn, 0.0),
-            zombies, pickups,
+            zombies,
+            pickups,
             particles: Vec::new(),
             upgrades,
             scrap: 0,
@@ -104,16 +126,28 @@ impl Game {
     }
 
     pub fn save(&self) -> Result<(), String> {
-        let Some(path) = &self.save_path else { return Err("no save path".into()) };
-        let data = SaveGame { scrap: self.scrap, upgrades: self.upgrades, total_kills: self.total_kills };
+        let Some(path) = &self.save_path else {
+            return Err("no save path".into());
+        };
+        let data = SaveGame {
+            scrap: self.scrap,
+            upgrades: self.upgrades,
+            total_kills: self.total_kills,
+        };
         let text = serde_json::to_string_pretty(&data).map_err(|e| e.to_string())?;
         std::fs::write(path, text).map_err(|e| e.to_string())
     }
 
     pub fn load_save(&mut self) -> bool {
-        let Some(path) = &self.save_path else { return false };
-        let Ok(text) = std::fs::read_to_string(path) else { return false };
-        let Ok(data) = serde_json::from_str::<SaveGame>(&text) else { return false };
+        let Some(path) = &self.save_path else {
+            return false;
+        };
+        let Ok(text) = std::fs::read_to_string(path) else {
+            return false;
+        };
+        let Ok(data) = serde_json::from_str::<SaveGame>(&text) else {
+            return false;
+        };
         self.scrap = data.scrap;
         self.upgrades = data.upgrades;
         self.total_kills = data.total_kills;
@@ -179,7 +213,11 @@ impl Game {
             let life = 0.5 + (i % 4) as f32 * 0.12;
             self.particles.push(Particle {
                 position: at,
-                velocity: Vec3::new(angle.cos() * speed, 1.6 + (i % 4) as f32 * 0.5, angle.sin() * speed),
+                velocity: Vec3::new(
+                    angle.cos() * speed,
+                    1.6 + (i % 4) as f32 * 0.5,
+                    angle.sin() * speed,
+                ),
                 color,
                 size: 0.09 + (i % 3) as f32 * 0.035,
                 life,
@@ -200,7 +238,11 @@ impl Game {
         if alive >= cap {
             return;
         }
-        let Some(zombie) = self.zombies.iter_mut().find(|z| z.state == ZombieState::Asleep) else {
+        let Some(zombie) = self
+            .zombies
+            .iter_mut()
+            .find(|z| z.state == ZombieState::Asleep)
+        else {
             return;
         };
         let angle = self.rng.range(0.0, std::f32::consts::TAU);
@@ -212,7 +254,12 @@ impl Game {
         );
         let brute = self.elapsed > 90.0 && self.rng.next_f32() < 0.12;
         let speed_scale = (1.0 + self.elapsed / 900.0).min(1.35);
-        zombie.spawn(pos, self.rng.range(2.4, 4.2) * speed_scale, brute, &mut self.rng);
+        zombie.spawn(
+            pos,
+            self.rng.range(2.4, 4.2) * speed_scale,
+            brute,
+            &mut self.rng,
+        );
         let (body_idx, head_idx) = (zombie.body, zombie.head);
         let (body_color, head_color, head_emission) = if brute {
             ([0.42, 0.2, 0.18], [0.5, 0.3, 0.24], [0.9, 0.1, 0.05])
@@ -370,7 +417,11 @@ impl Game {
         }
         for (i, &w) in self.car_entities.wheels.iter().enumerate() {
             if let Some(e) = self.scene.entities.get_mut(w) {
-                let steer = if i < 2 { self.car.steer_visual_deg } else { 0.0 };
+                let steer = if i < 2 {
+                    self.car.steer_visual_deg
+                } else {
+                    0.0
+                };
                 e.transform.rotation = Vec3::new(self.car.wheel_spin_deg, steer, 0.0);
             }
         }
@@ -402,9 +453,18 @@ impl Game {
     pub fn smoke_summary(&self) -> String {
         format!(
             "deadwheels smoke: {}s, kills {}, scrap {}, car pos ({:.1},{:.1}) speed {:.1} m/s, hp {:.0}, fuel {:.0}, upgrades E{} A{} S{} T{}",
-            self.elapsed, self.kills, self.scrap, self.car.pos.x, self.car.pos.z,
-            self.car.speed, self.hp, self.fuel,
-            self.upgrades.engine, self.upgrades.armor, self.upgrades.spikes, self.upgrades.tank,
+            self.elapsed,
+            self.kills,
+            self.scrap,
+            self.car.pos.x,
+            self.car.pos.z,
+            self.car.speed,
+            self.hp,
+            self.fuel,
+            self.upgrades.engine,
+            self.upgrades.armor,
+            self.upgrades.spikes,
+            self.upgrades.tank,
         )
     }
 }
@@ -437,7 +497,14 @@ mod tests {
         let fwd = game.car.forward();
         let target = car_pos + fwd * 12.0;
         game.zombies[0].spawn(target, 0.0, false, &mut game.rng);
-        drive(&mut game, 3.0, CarInput { throttle: 1.0, ..Default::default() });
+        drive(
+            &mut game,
+            3.0,
+            CarInput {
+                throttle: 1.0,
+                ..Default::default()
+            },
+        );
         assert!(game.kills >= 1, "ram kill expected, kills={}", game.kills);
         assert!(game.scrap >= 12, "scrap from kill, got {}", game.scrap);
     }
@@ -446,7 +513,14 @@ mod tests {
     fn fuel_empty_strands_the_car() {
         let mut game = Game::new(7);
         game.fuel = 0.5;
-        drive(&mut game, 10.0, CarInput { throttle: 1.0, ..Default::default() });
+        drive(
+            &mut game,
+            10.0,
+            CarInput {
+                throttle: 1.0,
+                ..Default::default()
+            },
+        );
         assert_eq!(game.phase, Phase::GameOver);
         assert!(game.game_over_reason.contains("fuel"));
     }

@@ -54,7 +54,9 @@ impl Upgrades {
 
     /// Buy one level if affordable. Returns true on purchase.
     pub fn buy(&mut self, track: Track, scrap: &mut u32) -> bool {
-        let Some(cost) = self.cost(track) else { return false };
+        let Some(cost) = self.cost(track) else {
+            return false;
+        };
         if *scrap < cost {
             return false;
         }
@@ -111,7 +113,13 @@ mod tests {
     #[test]
     fn stats_scale_with_levels() {
         let base = Upgrades::default().stats();
-        let maxed = Upgrades { engine: 5, armor: 5, spikes: 5, tank: 5 }.stats();
+        let maxed = Upgrades {
+            engine: 5,
+            armor: 5,
+            spikes: 5,
+            tank: 5,
+        }
+        .stats();
         assert!(maxed.top_speed > base.top_speed);
         assert!(maxed.max_hp > base.max_hp);
         assert!(maxed.kill_radius > base.kill_radius);

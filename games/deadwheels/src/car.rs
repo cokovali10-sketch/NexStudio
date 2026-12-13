@@ -15,7 +15,10 @@ pub struct Aabb {
 
 impl Aabb {
     pub fn new(center: Vec3, half: Vec3) -> Self {
-        Self { min: center - half, max: center + half }
+        Self {
+            min: center - half,
+            max: center + half,
+        }
     }
 
     /// Push a circle (XZ) out of this box. Returns penetration depth along
@@ -42,8 +45,14 @@ impl Aabb {
         let near = pos.z - self.min.z + radius;
         let far = self.max.z - pos.z + radius;
         let (axis, depth) = [
-            (0, left), (1, right), (2, near), (3, far),
-            (0, f32::MAX), (1, f32::MAX), (2, f32::MAX), (3, f32::MAX),
+            (0, left),
+            (1, right),
+            (2, near),
+            (3, far),
+            (0, f32::MAX),
+            (1, f32::MAX),
+            (2, f32::MAX),
+            (3, f32::MAX),
         ]
         .into_iter()
         .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
@@ -61,14 +70,14 @@ impl Aabb {
 /// Derived vehicle stats from upgrade levels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CarStats {
-    pub top_speed: f32,     // m/s forward
-    pub accel: f32,         // m/s^2 at full throttle
-    pub turn_rate: f32,     // deg/s at full speed factor
+    pub top_speed: f32, // m/s forward
+    pub accel: f32,     // m/s^2 at full throttle
+    pub turn_rate: f32, // deg/s at full speed factor
     pub max_hp: f32,
     pub fuel_max: f32,
     pub fuel_use_mult: f32,
-    pub kill_radius: f32,   // m, zombie ram detection around the car
-    pub kill_speed: f32,    // m/s minimum speed for lethal ram
+    pub kill_radius: f32, // m, zombie ram detection around the car
+    pub kill_speed: f32,  // m/s minimum speed for lethal ram
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -97,7 +106,13 @@ pub const CAR_RADIUS: f32 = 1.7;
 
 impl Car {
     pub fn new(pos: Vec3, yaw_deg: f32) -> Self {
-        Self { pos, yaw_deg, speed: 0.0, steer_visual_deg: 0.0, wheel_spin_deg: 0.0 }
+        Self {
+            pos,
+            yaw_deg,
+            speed: 0.0,
+            steer_visual_deg: 0.0,
+            wheel_spin_deg: 0.0,
+        }
     }
 
     /// Engine yaw convention: 0 faces -Z, forward = (-sin yaw, 0, -cos yaw).
@@ -112,9 +127,19 @@ impl Car {
 
     /// Advance one fixed step. Returns the strongest wall impact speed
     /// this step (0 = no hit), used for crash damage by the caller.
-    pub fn step(&mut self, dt: f32, input: CarInput, stats: &CarStats,
-                fuel_on: bool, colliders: &[Aabb]) -> f32 {
-        let throttle = if fuel_on { input.throttle.clamp(-1.0, 1.0) } else { 0.0 };
+    pub fn step(
+        &mut self,
+        dt: f32,
+        input: CarInput,
+        stats: &CarStats,
+        fuel_on: bool,
+        colliders: &[Aabb],
+    ) -> f32 {
+        let throttle = if fuel_on {
+            input.throttle.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        };
         let boost = input.boost && throttle > 0.0 && fuel_on;
         let mut top = stats.top_speed;
         if boost {
@@ -191,8 +216,14 @@ mod tests {
 
     fn stats() -> CarStats {
         CarStats {
-            top_speed: 25.0, accel: 10.0, turn_rate: 100.0, max_hp: 100.0,
-            fuel_max: 100.0, fuel_use_mult: 1.0, kill_radius: 2.0, kill_speed: 4.0,
+            top_speed: 25.0,
+            accel: 10.0,
+            turn_rate: 100.0,
+            max_hp: 100.0,
+            fuel_max: 100.0,
+            fuel_use_mult: 1.0,
+            kill_radius: 2.0,
+            kill_speed: 4.0,
         }
     }
 
@@ -200,8 +231,16 @@ mod tests {
     fn accelerates_forward_and_caps_at_top_speed() {
         let mut car = Car::new(Vec3::ZERO, 0.0);
         for _ in 0..600 {
-            car.step(1.0 / 60.0, CarInput { throttle: 1.0, ..Default::default() },
-                     &stats(), true, &[]);
+            car.step(
+                1.0 / 60.0,
+                CarInput {
+                    throttle: 1.0,
+                    ..Default::default()
+                },
+                &stats(),
+                true,
+                &[],
+            );
         }
         assert!(car.speed > 20.0 && car.speed <= 25.0, "speed {}", car.speed);
         assert!(car.pos.z < -50.0, "drove toward -Z, z={}", car.pos.z);
@@ -211,18 +250,49 @@ mod tests {
     fn steering_turns_only_with_motion_and_reverses() {
         let mut car = Car::new(Vec3::ZERO, 0.0);
         // stationary: steering does nothing
-        car.step(0.1, CarInput { steer: 1.0, throttle: 0.0, ..Default::default() },
-                 &stats(), true, &[]);
+        car.step(
+            0.1,
+            CarInput {
+                steer: 1.0,
+                throttle: 0.0,
+                ..Default::default()
+            },
+            &stats(),
+            true,
+            &[],
+        );
         assert_eq!(car.yaw_deg, 0.0);
         car.speed = 10.0;
-        car.step(0.1, CarInput { steer: 1.0, ..Default::default() }, &stats(), true, &[]);
-        assert!(car.yaw_deg > 0.0, "left steer increases yaw, got {}", car.yaw_deg);
+        car.step(
+            0.1,
+            CarInput {
+                steer: 1.0,
+                ..Default::default()
+            },
+            &stats(),
+            true,
+            &[],
+        );
+        assert!(
+            car.yaw_deg > 0.0,
+            "left steer increases yaw, got {}",
+            car.yaw_deg
+        );
     }
 
     #[test]
     fn out_of_fuel_means_no_throttle() {
         let mut car = Car::new(Vec3::ZERO, 0.0);
-        car.step(0.5, CarInput { throttle: 1.0, ..Default::default() }, &stats(), false, &[]);
+        car.step(
+            0.5,
+            CarInput {
+                throttle: 1.0,
+                ..Default::default()
+            },
+            &stats(),
+            false,
+            &[],
+        );
         assert_eq!(car.speed, 0.0);
     }
 
@@ -231,9 +301,21 @@ mod tests {
         let wall = Aabb::new(Vec3::new(0.0, 0.0, -10.0), Vec3::new(5.0, 2.0, 1.0));
         let mut car = Car::new(Vec3::new(0.0, 0.0, -8.0), 0.0);
         car.speed = 12.0;
-        let impact = car.step(0.1, CarInput { throttle: 1.0, ..Default::default() },
-                              &stats(), true, &[wall]);
-        assert!(car.pos.z > -10.0 + 1.0 - CAR_RADIUS - 0.01, "pos z {}", car.pos.z);
+        let impact = car.step(
+            0.1,
+            CarInput {
+                throttle: 1.0,
+                ..Default::default()
+            },
+            &stats(),
+            true,
+            &[wall],
+        );
+        assert!(
+            car.pos.z > -10.0 + 1.0 - CAR_RADIUS - 0.01,
+            "pos z {}",
+            car.pos.z
+        );
         assert!(impact > 1.0, "impact {impact}");
         assert!(car.speed < 12.0, "speed damped to {}", car.speed);
     }

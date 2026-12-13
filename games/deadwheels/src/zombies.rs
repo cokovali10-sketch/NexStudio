@@ -10,10 +10,10 @@ pub const STOP_DISTANCE: f32 = 1.6;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ZombieState {
-    Asleep,      // pooled, invisible, waiting for a spawn slot
+    Asleep, // pooled, invisible, waiting for a spawn slot
     Alive,
-    Dying(f32),  // fall timer (seconds since fatal hit)
-    Gone,        // corpse despawned, back to pool after a delay handled by caller
+    Dying(f32), // fall timer (seconds since fatal hit)
+    Gone,       // corpse despawned, back to pool after a delay handled by caller
 }
 
 #[derive(Clone, Debug)]
@@ -41,7 +41,8 @@ fn yaw_toward(from: Vec3, to: Vec3) -> f32 {
 impl Zombie {
     pub fn new(body: usize, head: usize) -> Self {
         Self {
-            body, head,
+            body,
+            head,
             pos: Vec3::ZERO,
             yaw_deg: 0.0,
             hp: 5.0,
@@ -93,7 +94,11 @@ impl Zombie {
             ZombieState::Asleep | ZombieState::Gone => false,
             ZombieState::Dying(t) => {
                 let t = t + dt;
-                self.state = if t > 2.5 { ZombieState::Gone } else { ZombieState::Dying(t) };
+                self.state = if t > 2.5 {
+                    ZombieState::Gone
+                } else {
+                    ZombieState::Dying(t)
+                };
                 false
             }
             ZombieState::Alive => {
