@@ -251,6 +251,7 @@ struct PlayerApp {
     audio: nex_audio::SharedMixer,
     audio_stream: Option<nex_audio::OutputStream>,
     audio_collect: Option<nex_audio::ClipId>,
+    audio_trigger: Option<nex_audio::ClipId>,
     audio_win: Option<nex_audio::ClipId>,
     audio_volume: f32,
     audio_muted: bool,
@@ -337,6 +338,22 @@ impl PlayerApp {
                         ..Default::default()
                     },
                 );
+            }
+        }
+        for idx in &events.trigger_entered {
+            if let Some(e) = self.scene.entities.get(*idx) {
+                let pos = e.transform.position;
+                spawn_collect_burst(&mut self.particles, pos);
+                if let (Some(clip), Ok(mut mixer)) = (self.audio_trigger, self.audio.lock()) {
+                    let _ = mixer.play(
+                        clip,
+                        nex_audio::PlayOptions {
+                            volume: 0.8,
+                            position: Some(pos),
+                            ..Default::default()
+                        },
+                    );
+                }
             }
         }
         if events.just_won {
@@ -595,17 +612,18 @@ fn main() {
     let audio_volume = args.volume.unwrap_or(scene.world.audio_volume);
     let audio_muted = args.mute || scene.world.audio_muted;
     let audio = nex_audio::Mixer::shared(48_000);
-    let (audio_collect, audio_win) = {
+    let (audio_collect, audio_trigger, audio_win) = {
         let mut mixer = audio.lock().unwrap();
         mixer.set_master_volume(audio_volume);
         mixer.set_muted(audio_muted);
         let collect = mixer.register_clip(nex_audio::synth_tone(880.0, 140, 48_000, 0.7));
+        let trigger = mixer.register_clip(nex_audio::synth_tone(330.0, 160, 48_000, 0.7));
         let win = mixer.register_clip(nex_audio::synth_melody(
             &[(523.0, 120), (659.0, 120), (784.0, 120), (1047.0, 320)],
             48_000,
             0.7,
         ));
-        (Some(collect), Some(win))
+        (Some(collect), Some(trigger), Some(win))
     };
     let _scene_voices = start_scene_sounds(&scene, &base_dir, &audio);
     let mut camera = Camera::default();
@@ -629,6 +647,7 @@ fn main() {
         audio,
         audio_stream: None,
         audio_collect,
+        audio_trigger,
         audio_win,
         audio_volume,
         audio_muted,

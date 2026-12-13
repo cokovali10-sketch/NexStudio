@@ -236,13 +236,16 @@ pub enum GameplayRole {
     PlayerStart,
     /// A collectible; collecting every pickup ends a run.
     Pickup,
+    /// A trigger volume: fires its [`TriggerAction`] when the player enters.
+    Trigger,
 }
 
 impl GameplayRole {
-    pub const ALL: [GameplayRole; 3] = [
+    pub const ALL: [GameplayRole; 4] = [
         GameplayRole::None,
         GameplayRole::PlayerStart,
         GameplayRole::Pickup,
+        GameplayRole::Trigger,
     ];
 
     pub fn label(self) -> &'static str {
@@ -250,6 +253,47 @@ impl GameplayRole {
             GameplayRole::None => "None",
             GameplayRole::PlayerStart => "Player Start",
             GameplayRole::Pickup => "Pickup",
+            GameplayRole::Trigger => "Trigger",
+        }
+    }
+}
+
+/// What a [`GameplayRole::Trigger`] entity does when the player enters it.
+/// Effects (visibility, colliders, teleport, finishing) are applied by the
+/// game session itself, so editor play and the standalone player behave
+/// identically; enter/exit events are also reported for VFX/audio.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum TriggerAction {
+    #[default]
+    None,
+    ShowTarget,
+    HideTarget,
+    ToggleTarget,
+    /// Move the player to the target entity (feet + yaw); to this entity
+    /// itself when no target is set.
+    TeleportToTarget,
+    /// Finish the run (like collecting the last pickup).
+    WinLevel,
+}
+
+impl TriggerAction {
+    pub const ALL: [TriggerAction; 6] = [
+        TriggerAction::None,
+        TriggerAction::ShowTarget,
+        TriggerAction::HideTarget,
+        TriggerAction::ToggleTarget,
+        TriggerAction::TeleportToTarget,
+        TriggerAction::WinLevel,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            TriggerAction::None => "None",
+            TriggerAction::ShowTarget => "Show Target",
+            TriggerAction::HideTarget => "Hide Target",
+            TriggerAction::ToggleTarget => "Toggle Target",
+            TriggerAction::TeleportToTarget => "Teleport To Target",
+            TriggerAction::WinLevel => "Win Level",
         }
     }
 }
@@ -293,6 +337,15 @@ pub struct Entity {
     /// played as a spatial source at this entity during play.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sound: Option<String>,
+    /// Action fired when a [`GameplayRole::Trigger`] entity is entered.
+    #[serde(default)]
+    pub trigger_action: TriggerAction,
+    /// Entity the trigger action applies to (visibility / teleport target).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trigger_target: Option<usize>,
+    /// Fire only once per run (re-armed by reset).
+    #[serde(default)]
+    pub trigger_once: bool,
 }
 
 impl Entity {
@@ -318,6 +371,9 @@ impl Entity {
             gameplay: GameplayRole::None,
             collides: true,
             sound: None,
+            trigger_action: TriggerAction::None,
+            trigger_target: None,
+            trigger_once: false,
         }
     }
 
@@ -343,6 +399,9 @@ impl Entity {
             gameplay: GameplayRole::None,
             collides: true,
             sound: None,
+            trigger_action: TriggerAction::None,
+            trigger_target: None,
+            trigger_once: false,
         }
     }
 
@@ -654,6 +713,25 @@ mod tests {
         assert_eq!(loaded.world.audio_volume, 0.8);
         assert!(!loaded.world.audio_muted);
         assert_eq!(World::default().audio_volume, 0.8);
+    }
+
+    #[test]
+    fn trigger_fields_survive_roundtrip() {
+        let mut scene = Scene::demo();
+        scene.entities[0].gameplay = GameplayRole::Trigger;
+        scene.entities[0].trigger_action = TriggerAction::TeleportToTarget;
+        scene.entities[0].trigger_target = Some(2);
+        scene.entities[0].trigger_once = true;
+        let loaded = Scene::load_json(&scene.save_json()).unwrap();
+        assert_eq!(loaded.entities[0].gameplay, GameplayRole::Trigger);
+        assert_eq!(
+            loaded.entities[0].trigger_action,
+            TriggerAction::TeleportToTarget
+        );
+        assert_eq!(loaded.entities[0].trigger_target, Some(2));
+        assert!(loaded.entities[0].trigger_once);
+        assert_eq!(loaded.entities[1].trigger_action, TriggerAction::None);
+        assert_eq!(loaded.entities[1].trigger_target, None);
     }
 
     #[test]

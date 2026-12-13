@@ -8,6 +8,16 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Trigger volumes: `GameplayRole::Trigger` entities with a `TriggerAction`
+  (Show/Hide/Toggle Target, Teleport To Target, Win Level), optional target
+  entity and once-per-run flag, all persisted with safe defaults. The engine
+  `GameLevel` compiles them into AABB volumes (not colliders);
+  `GameSession` edge-detects enter/exit, fires effects (visibility plus
+  per-entity collider enable/disable, teleport to the target's feet/yaw,
+  finishing the run), reports `trigger_entered`/`trigger_exited` events and
+  restores authored visibility/colliders on reset. Editor: Game > Add
+  Trigger plus Inspector action/target/once controls and a synth trigger
+  tone; `nex-player` consumes the same events (burst + tone).
 - Audio runtime (`nex-audio` crate): WAV decoding (PCM8/16 and float32,
   mono/stereo), synth tone/melody generators, and a stereo `Mixer` with
   registered clips, per-voice volume, looping, spatial attenuation and

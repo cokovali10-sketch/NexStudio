@@ -34,7 +34,8 @@ pub use boolean::{BoolOp, boolean};
 pub use camera::Camera;
 pub use editable::EditableMesh;
 pub use game::{
-    GameLevel, GamePhase, GameSession, GameUpdate, PlayerController, PlayerInput, neon_arena,
+    GameLevel, GamePhase, GameSession, GameUpdate, PlayerController, PlayerInput, TriggerVolume,
+    neon_arena,
 };
 pub use math::{Mat4, Quat, Vec3};
 pub use modifiers::{Axis, Modifier, apply_stack};
@@ -45,7 +46,9 @@ pub use procedural::{ProcTextureKind, fbm_2d, generate_texture, value_noise_2d, 
 pub use renderer::{MeshKey, RenderStats, Renderer, ViewportRect};
 pub use retopo::{Quad, Retopo, closest_point_triangle, snap_to_surface};
 pub use rig::{Bone, Skeleton, SkinVertex, SkinnedMesh, auto_weights, skin_mesh};
-pub use scene::{AssetRef, Entity, GameplayRole, MeshSource, Primitive, Scene, Transform, World};
+pub use scene::{
+    AssetRef, Entity, GameplayRole, MeshSource, Primitive, Scene, Transform, TriggerAction, World,
+};
 pub use sculpt::{Brush, sculpt};
 pub use shapekeys::{ShapeKey, ShapeKeySet};
 pub use statemachine::{State, StateMachine, Transition};

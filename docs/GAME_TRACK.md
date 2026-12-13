@@ -26,6 +26,10 @@ roadmap (M0–M7) so the two can progress independently.
   and AABB colliders from them (`File > Play Scene`, `F5`, Game menu, `--play`).
   Markers can be placed from the Game menu at the 3D cursor; Neon Arena is a
   bundled level on the same pipeline rather than a special-cased mode.
+- Trigger volumes (`GameplayRole::Trigger`): enter/exit edge detection with
+  actions (show/hide/toggle target + collision, teleport pad, win level),
+  optional once-per-run, reset re-arming — engine-applied, so editor play
+  and `nex-player` match.
 
 ## Gaps for a 60/144 Hz game
 

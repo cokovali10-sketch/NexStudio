@@ -112,6 +112,7 @@ pub(crate) struct App {
     pub(crate) audio: nex_audio::SharedMixer,
     pub(crate) audio_stream: Option<nex_audio::OutputStream>,
     pub(crate) audio_collect: Option<nex_audio::ClipId>,
+    pub(crate) audio_trigger: Option<nex_audio::ClipId>,
     pub(crate) audio_win: Option<nex_audio::ClipId>,
     /// Looping voices started for entity sounds in the current play session.
     pub(crate) scene_audio_voices: Vec<nex_audio::VoiceId>,
@@ -270,6 +271,7 @@ impl App {
             audio: nex_audio::Mixer::shared(48_000),
             audio_stream: None,
             audio_collect: None,
+            audio_trigger: None,
             audio_win: None,
             scene_audio_voices: Vec::new(),
             sound_clips: std::collections::HashMap::new(),

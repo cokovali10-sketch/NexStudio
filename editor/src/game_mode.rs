@@ -140,6 +140,10 @@ impl App {
             self.audio_collect =
                 Some(mixer.register_clip(nex_audio::synth_tone(880.0, 140, 48_000, 0.7)));
         }
+        if self.audio_trigger.is_none() {
+            self.audio_trigger =
+                Some(mixer.register_clip(nex_audio::synth_tone(330.0, 160, 48_000, 0.7)));
+        }
         if self.audio_win.is_none() {
             self.audio_win = Some(mixer.register_clip(nex_audio::synth_melody(
                 &[(523.0, 120), (659.0, 120), (784.0, 120), (1047.0, 320)],
@@ -192,6 +196,20 @@ impl App {
 
     fn audio_play_collect(&self, at: Vec3) {
         let (Some(clip), Ok(mut mixer)) = (self.audio_collect, self.audio.lock()) else {
+            return;
+        };
+        let _ = mixer.play(
+            clip,
+            nex_audio::PlayOptions {
+                volume: 0.8,
+                position: Some(at),
+                ..Default::default()
+            },
+        );
+    }
+
+    fn audio_play_trigger(&self, at: Vec3) {
+        let (Some(clip), Ok(mut mixer)) = (self.audio_trigger, self.audio.lock()) else {
             return;
         };
         let _ = mixer.play(
@@ -290,7 +308,7 @@ impl App {
         if restart && let Some(session) = self.game_session.as_mut() {
             session.reset(&mut self.scene);
             self.set_game_cursor(true);
-            self.log(Level::Info, "Arena restarted");
+            self.log(Level::Info, "Run restarted");
         }
         if pause && let Some(session) = self.game_session.as_mut() {
             session.toggle_pause();
@@ -337,12 +355,18 @@ impl App {
             self.spawn_collect_burst(*pos);
             self.audio_play_collect(*pos);
         }
+        for idx in &events.trigger_entered {
+            if let Some(e) = self.scene.entities.get(*idx) {
+                let pos = e.transform.position;
+                self.audio_play_trigger(pos);
+            }
+        }
         if let Some(time) = won_time {
             self.audio_play_win();
             self.set_game_cursor(false);
             self.log(
                 Level::Info,
-                format!("Arena clear in {time:.2}s — R to run again"),
+                format!("Level complete in {time:.2}s — R to run again"),
             );
         }
 

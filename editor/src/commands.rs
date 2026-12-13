@@ -555,6 +555,7 @@ cargo build -p nex-player --release"
             "panel_profiler" => self.show_profiler = !self.show_profiler,
             "add_player_start" => self.add_player_start(),
             "add_pickup" => self.add_pickup(),
+            "add_trigger" => self.add_trigger(),
             "play_scene" => {
                 if self.game_mode {
                     self.exit_game_mode();
@@ -1018,6 +1019,14 @@ cargo build -p nex-player --release"
                 [0.0, 0.55, 1.2],
                 false,
             ),
+            GameplayRole::Trigger => (
+                "Trigger",
+                Primitive::Cube,
+                self.pivot_cursor + Vec3::new(0.0, 1.0, 0.0),
+                [0.90, 0.60, 0.20],
+                [0.8, 0.4, 0.05],
+                false,
+            ),
             GameplayRole::None => (
                 "Entity",
                 Primitive::Cube,
@@ -1037,7 +1046,11 @@ cargo build -p nex-player --release"
         entity.collides = collides;
         entity.color = color;
         entity.emission = emission;
-        entity.transform.scale = Vec3::splat(0.5);
+        entity.transform.scale = if role == GameplayRole::Trigger {
+            Vec3::splat(2.0)
+        } else {
+            Vec3::splat(0.5)
+        };
         let index = self.scene.add(entity);
         self.scene.selected = Some(index);
         self.log(Level::Info, format!("Added {}", role.label()));
@@ -1049,6 +1062,10 @@ cargo build -p nex-player --release"
 
     pub(crate) fn add_pickup(&mut self) {
         self.add_gameplay_entity(GameplayRole::Pickup);
+    }
+
+    pub(crate) fn add_trigger(&mut self) {
+        self.add_gameplay_entity(GameplayRole::Trigger);
     }
 }
 

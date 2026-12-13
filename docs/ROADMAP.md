@@ -44,7 +44,7 @@ video editing, full CAD accuracy.
   sculpt brushes, shape keys, auto-weight rigging.
 - Animation: clips, timeline, Hermite interpolation, state machine, NLA stack.
 - NEX integration: lint/run, scene import, optional FFI.
-- Quality: ~214 unit tests, headless smoke + screenshot, CI.
+- Quality: ~218 unit tests, headless smoke + screenshot, CI.
 
 **Honest gaps:** triangle-only mesh editing, normal-map/tangent robustness,
 shadows are a single 2048 map with 3×3 PCF (no cascades), post FX stop at
@@ -181,12 +181,16 @@ Demo: build and run a small playable level with physics, AI and audio.
   region remain.
 - 🟡 Rigid-body physics + kinematic character controller done (gravity,
   ground/collider landing, step-up ledges, wall blocking; engine-tested).
-  Character-controller editor integration, triggers remain.
+  Character-controller editor integration done (below); triggers shipped.
 - ✅ Authored-scene play mode done: gameplay tags on entities (`Player Start`,
   `Pickup`, `Collides`) are compiled by `GameLevel::from_scene` into spawn,
   collectibles and AABB colliders; `File > Play Scene` / `F5` / `--play` run
   the current scene first-person, and the Game menu drops markers at the 3D
-  cursor. Triggers remain.
+  cursor.
+- ✅ Trigger volumes shipped: `GameplayRole::Trigger` with actions
+  (show/hide/toggle target + its collision, teleport to a pad, win level),
+  once-per-run option, enter/exit events, reset re-arming — in editor play
+  and `nex-player` alike.
 - ✅ Audio mixer + spatial sources done (`nex-audio`: WAV clips, looping
   voices, distance attenuation/panning, master volume/mute, cpal output with
   silent fallback; entity `sound` fields loop in play mode and `nex-player`).

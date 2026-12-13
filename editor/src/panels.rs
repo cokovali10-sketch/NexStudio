@@ -8,7 +8,7 @@ use crate::{
 };
 use egui::{Color32, Context, FontId, Rect, RichText, Sense, Stroke};
 use nex_engine::math::Vec3;
-use nex_engine::{GameplayRole, MeshSource};
+use nex_engine::{GameplayRole, MeshSource, TriggerAction};
 
 impl App {
     pub(crate) fn ui_menu(&mut self, ctx: &Context, ui: &mut egui::Ui) {
@@ -87,6 +87,10 @@ impl App {
                 }
                 if ui.button("Add Pickup").clicked() {
                     self.add_pickup();
+                    ui.close_menu();
+                }
+                if ui.button("Add Trigger").clicked() {
+                    self.add_trigger();
                     ui.close_menu();
                 }
             });
@@ -383,6 +387,58 @@ impl App {
                         .on_hover_text("Blocks the player in play mode")
                         .changed();
                 });
+                if entity.gameplay == GameplayRole::Trigger {
+                    ui.horizontal(|ui| {
+                        ui.label("On enter");
+                        egui::ComboBox::from_id_salt("trigger_action")
+                            .selected_text(entity.trigger_action.label())
+                            .show_ui(ui, |ui| {
+                                for action in TriggerAction::ALL {
+                                    changed |= ui
+                                        .selectable_value(
+                                            &mut entity.trigger_action,
+                                            action,
+                                            action.label(),
+                                        )
+                                        .changed();
+                                }
+                            });
+                        changed |= ui.checkbox(&mut entity.trigger_once, "Once").changed();
+                    });
+                    ui.horizontal(|ui| {
+                        ui.label("Target");
+                        let mut target =
+                            entity.trigger_target.map(|t| t as i32).unwrap_or(-1);
+                        let before = target;
+                        egui::ComboBox::from_id_salt("trigger_target")
+                            .selected_text(if target < 0 {
+                                "None (self)".to_string()
+                            } else {
+                                self.scene
+                                    .entities
+                                    .get(target as usize)
+                                    .map(|e| e.name.clone())
+                                    .unwrap_or_else(|| "?".to_string())
+                            })
+                            .show_ui(ui, |ui| {
+                                ui.selectable_value(&mut target, -1, "None (self)");
+                                for (j, other) in self.scene.entities.iter().enumerate() {
+                                    if j == index {
+                                        continue;
+                                    }
+                                    ui.selectable_value(&mut target, j as i32, &other.name);
+                                }
+                            });
+                        if target != before {
+                            entity.trigger_target = if target < 0 {
+                                None
+                            } else {
+                                Some(target as usize)
+                            };
+                            changed = true;
+                        }
+                    });
+                }
                 ui.horizontal(|ui| {
                     ui.label("Sound");
                     let mut sound = entity.sound.clone().unwrap_or_default();

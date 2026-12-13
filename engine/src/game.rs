@@ -8,7 +8,7 @@
 
 use crate::math::Vec3;
 use crate::physics::{CharacterController, Collider};
-use crate::scene::{Entity, GameplayRole, Primitive, Scene, World};
+use crate::scene::{Entity, GameplayRole, Primitive, Scene, TriggerAction, World};
 
 /// Player AABB half-extents (0.7 m wide, 1.8 m tall).
 pub const PLAYER_HALF: Vec3 = Vec3::new(0.35, 0.9, 0.35);
@@ -207,6 +207,18 @@ pub struct GameUpdate {
     /// World positions of orbs collected this frame (for VFX).
     pub collected_positions: Vec<Vec3>,
     pub just_won: bool,
+    /// Trigger entity indices entered this frame (effects already applied).
+    pub trigger_entered: Vec<usize>,
+    /// Trigger entity indices exited this frame.
+    pub trigger_exited: Vec<usize>,
+}
+
+/// A trigger volume: entity index plus its world AABB.
+#[derive(Clone, Copy, Debug)]
+pub struct TriggerVolume {
+    pub entity: usize,
+    pub center: Vec3,
+    pub half: Vec3,
 }
 
 /// A playable level: the scene to render plus its collision/pickup data.
@@ -216,6 +228,13 @@ pub struct GameLevel {
     pub collectibles: Vec<Collectible>,
     pub spawn_feet: Vec3,
     pub spawn_yaw_deg: f32,
+    /// Source entity per collider (parallel to `colliders`), so trigger
+    /// show/hide effects can enable/disable collision per entity.
+    pub collider_entities: Vec<Option<usize>>,
+    /// Trigger volumes from [`GameplayRole::Trigger`] entities.
+    pub triggers: Vec<TriggerVolume>,
+    /// `(entity, visible)` snapshot for trigger targets, restored on reset.
+    pub trigger_initial_visibility: Vec<(usize, bool)>,
 }
 
 impl GameLevel {
@@ -225,13 +244,19 @@ impl GameLevel {
     ///   position (feet) and initial yaw (its Y rotation);
     /// * entities tagged [`GameplayRole::Pickup`] become collectibles;
     /// * every other visible, collidable entity becomes an AABB collider
-    ///   derived from its world transform and mesh scale.
+    ///   derived from its world transform and mesh scale;
+    /// * entities tagged [`GameplayRole::Trigger`] become trigger volumes
+    ///   (they do not collide; their action/target/once config is read from
+    ///   the entity at fire time).
     ///
     /// Without a spawn marker the player starts at a safe default in front of
     /// the origin, so pressing Play on any scene is never a hard error.
     pub fn from_scene(scene: &Scene) -> Self {
         let mut colliders = Vec::new();
+        let mut collider_entities: Vec<Option<usize>> = Vec::new();
         let mut collectibles = Vec::new();
+        let mut triggers: Vec<TriggerVolume> = Vec::new();
+        let mut trigger_initial_visibility: Vec<(usize, bool)> = Vec::new();
         let mut spawn = None;
         let mut spawn_entity = None;
 
@@ -257,6 +282,31 @@ impl GameLevel {
                     });
                     continue;
                 }
+                GameplayRole::Trigger => {
+                    let mut half = Vec3::new(
+                        world.scale.x.abs() * 0.5,
+                        world.scale.y.abs() * 0.5,
+                        world.scale.z.abs() * 0.5,
+                    );
+                    if matches!(
+                        entity.mesh,
+                        crate::scene::MeshSource::Primitive(Primitive::Plane)
+                    ) {
+                        half.y = half.y.max(0.05);
+                    }
+                    triggers.push(TriggerVolume {
+                        entity: i,
+                        center: world.position,
+                        half,
+                    });
+                    if let Some(target) = entity.trigger_target
+                        && !trigger_initial_visibility.iter().any(|(e, _)| *e == target)
+                        && let Some(t) = scene.entities.get(target)
+                    {
+                        trigger_initial_visibility.push((target, t.visible));
+                    }
+                    continue;
+                }
                 GameplayRole::None => {}
             }
             if !entity.collides {
@@ -279,6 +329,7 @@ impl GameLevel {
                 center: world.position,
                 half,
             });
+            collider_entities.push(Some(i));
         }
 
         let (spawn_feet, spawn_yaw_deg) = spawn.unwrap_or((Vec3::new(0.0, 2.0, 6.0), 0.0));
@@ -295,8 +346,19 @@ impl GameLevel {
             collectibles,
             spawn_feet,
             spawn_yaw_deg,
+            collider_entities,
+            triggers,
+            trigger_initial_visibility,
         }
     }
+}
+
+/// Per-trigger runtime state.
+#[derive(Clone, Copy, Debug)]
+struct TriggerState {
+    volume: TriggerVolume,
+    inside: bool,
+    fired: bool,
 }
 
 /// Owns one run of a [`GameLevel`]: player, orbs, timer and phase.
@@ -310,12 +372,20 @@ pub struct GameSession {
     pub phase: GamePhase,
     spawn_feet: Vec3,
     spawn_yaw_deg: f32,
+    /// Colliders as authored, restored when a trigger shows its target.
+    base_colliders: Vec<Collider>,
+    collider_entities: Vec<Option<usize>>,
+    triggers: Vec<TriggerState>,
+    trigger_initial_visibility: Vec<(usize, bool)>,
 }
 
 impl GameSession {
     pub fn from_level(level: GameLevel) -> Self {
+        let mut collider_entities = level.collider_entities;
+        collider_entities.resize(level.colliders.len(), None);
         Self {
             player: PlayerController::new(level.spawn_feet, level.spawn_yaw_deg),
+            base_colliders: level.colliders.clone(),
             colliders: level.colliders,
             collectibles: level.collectibles,
             elapsed: 0.0,
@@ -323,6 +393,76 @@ impl GameSession {
             phase: GamePhase::Playing,
             spawn_feet: level.spawn_feet,
             spawn_yaw_deg: level.spawn_yaw_deg,
+            collider_entities,
+            triggers: level
+                .triggers
+                .into_iter()
+                .map(|volume| TriggerState {
+                    volume,
+                    inside: false,
+                    fired: false,
+                })
+                .collect(),
+            trigger_initial_visibility: level.trigger_initial_visibility,
+        }
+    }
+
+    /// Enable/disable collision for every collider sourced from `entity`.
+    fn set_entity_solid(&mut self, entity: usize, solid: bool) {
+        for (ci, src) in self.collider_entities.iter().enumerate() {
+            if *src == Some(entity) {
+                self.colliders[ci] = if solid {
+                    // Restore, but respect an authored-invisible target whose
+                    // base collider exists only when it was visible at build.
+                    self.base_colliders[ci]
+                } else {
+                    // Park far underground: a zero-size box at the old spot
+                    // could still snag the character controller.
+                    Collider {
+                        center: Vec3::new(0.0, -10_000.0, 0.0),
+                        half: Vec3::ZERO,
+                    }
+                };
+            }
+        }
+    }
+
+    /// Apply one trigger firing. `scene` is the played scene copy; the
+    /// trigger entity carries the action/target configuration.
+    fn fire_trigger(&mut self, trigger_entity: usize, scene: &mut Scene, events: &mut GameUpdate) {
+        let Some(trigger) = scene.entities.get(trigger_entity).cloned() else {
+            return;
+        };
+        match trigger.trigger_action {
+            TriggerAction::None => {}
+            TriggerAction::WinLevel => {
+                self.phase = GamePhase::Won;
+                self.final_time = Some(self.elapsed);
+                events.just_won = true;
+            }
+            TriggerAction::TeleportToTarget => {
+                let dest = trigger
+                    .trigger_target
+                    .and_then(|t| scene.entities.get(t))
+                    .unwrap_or(&trigger);
+                self.player
+                    .reset(dest.transform.position, dest.transform.rotation.y);
+            }
+            TriggerAction::ShowTarget | TriggerAction::HideTarget | TriggerAction::ToggleTarget => {
+                let Some(target) = trigger.trigger_target else {
+                    return;
+                };
+                let Some(entity) = scene.entities.get_mut(target) else {
+                    return;
+                };
+                entity.visible = match trigger.trigger_action {
+                    TriggerAction::ShowTarget => true,
+                    TriggerAction::HideTarget => false,
+                    _ => !entity.visible,
+                };
+                let visible = entity.visible;
+                self.set_entity_solid(target, visible);
+            }
         }
     }
 
@@ -339,6 +479,16 @@ impl GameSession {
         self.elapsed = 0.0;
         self.final_time = None;
         self.phase = GamePhase::Playing;
+        for t in &mut self.triggers {
+            t.inside = false;
+            t.fired = false;
+        }
+        for (entity, visible) in self.trigger_initial_visibility.clone() {
+            if let Some(e) = scene.entities.get_mut(entity) {
+                e.visible = visible;
+            }
+            self.set_entity_solid(entity, visible);
+        }
         for c in &mut self.collectibles {
             c.collected = false;
             if let Some(e) = scene.entities.get_mut(c.entity) {
@@ -391,6 +541,39 @@ impl GameSession {
                 c.collected = true;
                 e.visible = false;
                 events.collected_positions.push(c.base_position);
+            }
+        }
+
+        // Trigger volumes: edge-detect enter/exit against the body AABB and
+        // fire effects on entry (teleports apply immediately).
+        for ti in 0..self.triggers.len() {
+            let volume = self.triggers[ti].volume;
+            let p = self.player.body.position;
+            let inside = (p.x - volume.center.x).abs() <= volume.half.x + PLAYER_HALF.x
+                && (p.y - volume.center.y).abs() <= volume.half.y + PLAYER_HALF.y
+                && (p.z - volume.center.z).abs() <= volume.half.z + PLAYER_HALF.z;
+            let (was, fired, once) = {
+                let t = &self.triggers[ti];
+                let once = scene
+                    .entities
+                    .get(volume.entity)
+                    .map(|e| e.trigger_once)
+                    .unwrap_or(false);
+                (t.inside, t.fired, once)
+            };
+            if inside && !was {
+                self.triggers[ti].inside = true;
+                events.trigger_entered.push(volume.entity);
+                if !(once && fired) {
+                    self.triggers[ti].fired = true;
+                    self.fire_trigger(volume.entity, scene, &mut events);
+                }
+            } else if !inside && was {
+                self.triggers[ti].inside = false;
+                events.trigger_exited.push(volume.entity);
+            }
+            if self.phase != GamePhase::Playing {
+                break;
             }
         }
 
@@ -779,12 +962,16 @@ pub fn neon_arena() -> GameLevel {
         b.orb(pos, glow);
     }
 
+    let collider_count = b.colliders.len();
     GameLevel {
         scene: b.scene,
         colliders: b.colliders,
         collectibles: b.collectibles,
         spawn_feet: Vec3::new(0.0, 0.12, 12.0),
         spawn_yaw_deg: 0.0,
+        collider_entities: vec![None; collider_count],
+        triggers: Vec::new(),
+        trigger_initial_visibility: Vec::new(),
     }
 }
 
@@ -934,6 +1121,137 @@ mod tests {
         let level = GameLevel::from_scene(&plain);
         assert_eq!(level.spawn_feet, Vec3::new(0.0, 2.0, 6.0));
         assert_eq!(level.collectibles.len(), 0);
+    }
+
+    #[test]
+    fn triggers_become_volumes_not_colliders() {
+        let mut scene = Scene::demo();
+        scene.entities[1].transform.position = Vec3::new(5.0, 0.5, 0.0);
+        let trigger = Entity {
+            gameplay: GameplayRole::Trigger,
+            trigger_action: TriggerAction::ToggleTarget,
+            trigger_target: Some(1),
+            trigger_once: true,
+            ..Entity::new("DoorTrigger", Primitive::Cube, Vec3::new(0.0, 1.0, 0.0))
+        };
+        let mut trigger = trigger;
+        trigger.transform.scale = Vec3::splat(2.0);
+        scene.add(trigger);
+
+        let level = GameLevel::from_scene(&scene);
+        assert_eq!(level.triggers.len(), 1);
+        assert_eq!(level.triggers[0].entity, 3);
+        assert_eq!(level.triggers[0].center, Vec3::new(0.0, 1.0, 0.0));
+        assert_eq!(level.triggers[0].half, Vec3::splat(1.0));
+        // Ground + Cube + Sphere collide; the trigger does not.
+        assert_eq!(level.colliders.len(), 3);
+        assert!(level.collider_entities.contains(&Some(1)));
+        assert_eq!(level.trigger_initial_visibility, vec![(1, true)]);
+    }
+
+    #[test]
+    fn trigger_toggles_target_once_and_reset_restores() {
+        let mut scene = Scene::demo();
+        scene.entities[1].transform.position = Vec3::new(5.0, 0.5, 0.0);
+        scene.add(Entity {
+            gameplay: GameplayRole::PlayerStart,
+            ..Entity::new("Spawn", Primitive::Cube, Vec3::new(0.0, 0.6, 0.0))
+        });
+        let mut trigger = Entity {
+            gameplay: GameplayRole::Trigger,
+            trigger_action: TriggerAction::ToggleTarget,
+            trigger_target: Some(1),
+            trigger_once: true,
+            ..Entity::new("DoorTrigger", Primitive::Cube, Vec3::new(0.0, 1.0, 0.0))
+        };
+        trigger.transform.scale = Vec3::splat(3.0);
+        scene.add(trigger);
+
+        let level = GameLevel::from_scene(&scene);
+        let mut play = level.scene.clone();
+        let mut session = GameSession::from_level(level);
+        let cube_collider = session
+            .collider_entities
+            .iter()
+            .position(|e| *e == Some(1))
+            .unwrap();
+
+        // Spawn sits inside the trigger: first frame enters and toggles.
+        let ev = session.update(1.0 / 60.0, PlayerInput::default(), &mut play);
+        assert_eq!(ev.trigger_entered, vec![4]);
+        assert!(!play.entities[1].visible);
+        assert_eq!(session.colliders[cube_collider].center.y, -10_000.0);
+
+        // Leaving reports exit; re-entering does not refire (once=true).
+        session.player.body.position += Vec3::new(50.0, 0.0, 0.0);
+        let ev = session.update(1.0 / 60.0, PlayerInput::default(), &mut play);
+        assert_eq!(ev.trigger_exited, vec![4]);
+        session.player.body.position = Vec3::new(0.0, 0.6 + PLAYER_HALF.y, 0.0);
+        let ev = session.update(1.0 / 60.0, PlayerInput::default(), &mut play);
+        assert_eq!(ev.trigger_entered, vec![4]);
+        assert!(!play.entities[1].visible, "once-trigger must not refire");
+
+        // Reset restores visibility + collider and re-arms the trigger.
+        session.reset(&mut play);
+        assert!(play.entities[1].visible);
+        assert_eq!(
+            session.colliders[cube_collider].center,
+            Vec3::new(5.0, 0.5, 0.0)
+        );
+        let ev = session.update(1.0 / 60.0, PlayerInput::default(), &mut play);
+        assert_eq!(ev.trigger_entered, vec![4]);
+        assert!(!play.entities[1].visible);
+    }
+
+    #[test]
+    fn trigger_teleports_and_wins() {
+        // Teleport: spawn inside the trigger, destination elsewhere.
+        let mut scene = Scene::demo();
+        scene.add(Entity {
+            gameplay: GameplayRole::PlayerStart,
+            ..Entity::new("Spawn", Primitive::Cube, Vec3::new(0.0, 0.6, 0.0))
+        });
+        let mut dest = Entity::new("Pad", Primitive::Cube, Vec3::new(5.0, 0.0, 5.0));
+        dest.transform.rotation.y = 90.0;
+        scene.add(dest);
+        let mut trigger = Entity {
+            gameplay: GameplayRole::Trigger,
+            trigger_action: TriggerAction::TeleportToTarget,
+            trigger_target: Some(4),
+            ..Entity::new("Teleporter", Primitive::Cube, Vec3::new(0.0, 1.0, 0.0))
+        };
+        trigger.transform.scale = Vec3::splat(3.0);
+        scene.add(trigger);
+
+        let level = GameLevel::from_scene(&scene);
+        let mut play = level.scene.clone();
+        let mut session = GameSession::from_level(level);
+        let ev = session.update(1.0 / 60.0, PlayerInput::default(), &mut play);
+        assert_eq!(ev.trigger_entered, vec![5]);
+        assert_eq!(session.player.feet_position(), Vec3::new(5.0, 0.0, 5.0));
+        assert_eq!(session.player.yaw_deg, 90.0);
+
+        // Win: entering a WinLevel trigger finishes the run.
+        let mut scene = Scene::demo();
+        scene.add(Entity {
+            gameplay: GameplayRole::PlayerStart,
+            ..Entity::new("Spawn", Primitive::Cube, Vec3::new(0.0, 0.6, 0.0))
+        });
+        let mut goal = Entity {
+            gameplay: GameplayRole::Trigger,
+            trigger_action: TriggerAction::WinLevel,
+            ..Entity::new("Goal", Primitive::Cube, Vec3::new(0.0, 1.0, 0.0))
+        };
+        goal.transform.scale = Vec3::splat(3.0);
+        scene.add(goal);
+
+        let level = GameLevel::from_scene(&scene);
+        let mut play = level.scene.clone();
+        let mut session = GameSession::from_level(level);
+        let ev = session.update(1.0 / 60.0, PlayerInput::default(), &mut play);
+        assert!(ev.just_won);
+        assert_eq!(session.phase, GamePhase::Won);
+        assert!(session.final_time.is_some());
     }
 
     #[test]
