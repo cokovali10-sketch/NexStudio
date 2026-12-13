@@ -244,14 +244,36 @@ fn on_update(dt: f64) {\n    // Called every frame by the runtime while the scri
         }
     }
 
-    /// Register an imported mesh in the scene and frame it. Runs on the main
-    /// thread for both background jobs and the blocking smoke path.
+    /// Register an imported mesh in the scene and frame it, building the LOD
+    /// chain on the calling thread (used by the deterministic smoke path).
     pub(crate) fn apply_imported_mesh(
         &mut self,
         path: PathBuf,
         data: nex_engine::mesh::MeshData,
         elapsed_secs: f64,
     ) {
+        let levels = nex_engine::lod::lod_chain(&data);
+        self.apply_imported_levels(path, data, levels, elapsed_secs);
+    }
+
+    /// Register an imported mesh with a precomputed LOD chain. Background
+    /// workers decimate off-thread; this part only registers, uploads and
+    /// frames the result on the main thread.
+    pub(crate) fn apply_imported_levels(
+        &mut self,
+        path: PathBuf,
+        data: nex_engine::mesh::MeshData,
+        levels: Vec<nex_engine::mesh::MeshData>,
+        elapsed_secs: f64,
+    ) {
+        // Background imports land between UI frames, so they bypass the normal
+        // interactive snapshot path: capture an undo point and mark the
+        // project dirty here.
+        if self.pending_snapshot.is_none() {
+            self.pending_snapshot = Some(self.scene.clone());
+        }
+        self.dirty = true;
+
         let display = path.display().to_string();
         let name = path
             .file_stem()
@@ -266,7 +288,7 @@ fn on_update(dt: f64) {\n    // Called every frame by the runtime while the scri
         let asset = self.scene.add_asset(name.clone(), display.clone());
         let mut lod_levels = 1;
         if let Some(renderer) = self.renderer.as_mut() {
-            lod_levels = renderer.preload_asset(asset, &data);
+            lod_levels = renderer.preload_asset_levels(asset, &levels);
         }
         let entity = Entity::from_asset(name.clone(), asset, Vec3::new(0.0, -min[1], 0.0));
         let idx = self.scene.add(entity);
@@ -904,5 +926,31 @@ fn on_update(dt: f64) {\n    // Called every frame by the runtime while the scri
             Level::Info,
             format!("Paint {}: {affected} vertices", self.paint_mode.label()),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn imported_mesh_marks_dirty_and_captures_undo() {
+        let mut app = App::new();
+        app.dirty = false;
+        app.undo.clear();
+        app.pending_snapshot = None;
+
+        let before = app.scene.entities.len();
+        let data = nex_engine::mesh::cube(0.5, [1.0; 3]);
+        app.apply_imported_mesh(PathBuf::from("cube.glb"), data, 0.0);
+
+        assert!(app.dirty, "an import is a scene change");
+        assert!(app.pending_snapshot.is_some(), "pre-import state captured");
+        assert_eq!(app.scene.entities.len(), before + 1);
+
+        // The render loop commits the pending snapshot on the next frame.
+        app.commit_pending_snapshot();
+        assert_eq!(app.undo.len(), 1);
+        assert!(app.pending_snapshot.is_none());
     }
 }

@@ -8,10 +8,11 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
-- Material AO factor: the scene shader now multiplies the per-entity AO
-  (from the ORM map and instance params) by a global SSAO factor. The
-  factor defaults to 0.5 and can be disabled with `--nossao`; the value is
-  passed through the `Globals` uniform block.
+- Material AO strength: the scene shader multiplies the per-entity AO (ORM
+  map and instance params) by a global factor, exposed as `--ssao X`
+  (default 1.0 = neutral; `--nossao` = 0). This is an ambient-occlusion
+  scale, not a screen-space SSAO pass, which is still on the roadmap. The
+  value travels through the `Globals` uniform block.
 - Screen-size LOD selection: each uploaded mesh reports its bounding
   radius, and the LOD thresholds scale with radius × world scale using the
   world-space distance to the camera. Huge imported models keep full detail
@@ -26,9 +27,10 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 - Background asset importing: glTF/GLB imports now run on worker threads
   with per-primitive progress, cancellation and elapsed timing in the Asset
   Browser; dropping a model file onto the editor window queues the same
-  pipeline. Results are applied on the main thread (asset registration, GPU
-  preload, camera focus) so the UI never stalls on large models. The
-  deterministic `--asset` smoke path stays synchronous.
+  pipeline. LOD decimation also runs on the worker, so results are applied
+  on the main thread as just asset registration, GPU upload and camera
+  focus; the UI does not stall on large models. The deterministic `--asset`
+  smoke path stays synchronous.
 - GPU pass timings in the studio profiler: when the adapter supports
   timestamp queries, shadow/scene/bloom/tonemap/FXAA durations are resolved
   asynchronously (ring of staging buffers, no frame stall) into
@@ -62,6 +64,19 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Background glTF imports now mark the project dirty and capture an undo
+  snapshot when they land, so a finished import is undoable and prompts on
+  close/autosave like any other scene change.
+- Large scenes: the per-instance vertex buffer grows on demand instead of
+  silently dropping entities past 1024, so `--instances 5000` really renders
+  all spawned cubes instead of a truncated subset.
+- A continuous gizmo/slider drag now produces one undo entry: a new snapshot
+  is only taken when an interaction starts, not once per frame.
+- Import progress counts only primitives reachable from the selected scene,
+  so the Asset Browser bar reaches 100% even with unreferenced meshes.
+- Frustum culling uses each mesh's real bounding radius (and uploads imported
+  assets before culling), so large imported models are no longer culled as if
+  they were unit cubes.
 - UV sphere was wound inward and emitted degenerate triangles at both
   poles: it is now outward-wound with no zero-area faces (fixes backface
   culling and boolean CSG leaks on spheres/imported meshes).

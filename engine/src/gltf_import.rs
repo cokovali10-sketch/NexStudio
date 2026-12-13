@@ -69,7 +69,15 @@ pub fn load_with_progress(
         return Err(anyhow!("import cancelled"));
     }
 
-    let total: usize = document.meshes().map(|m| m.primitives().count()).sum();
+    let scene = document
+        .default_scene()
+        .or_else(|| document.scenes().next());
+    // Count only the primitives that will actually be visited, so the progress
+    // bar reaches 100% even when the file contains meshes outside the scene.
+    let total = match &scene {
+        Some(scene) => scene_primitive_count(scene),
+        None => document.meshes().map(|m| m.primitives().count()).sum(),
+    };
     let mut state = ImportState {
         done: 0,
         total,
@@ -80,10 +88,7 @@ pub fn load_with_progress(
 
     let mut out = MeshData::default();
     let identity = crate::math::mat_identity();
-    let completed = match document
-        .default_scene()
-        .or_else(|| document.scenes().next())
-    {
+    let completed = match scene {
         Some(scene) => {
             let mut ok = true;
             for node in scene.nodes() {
@@ -116,6 +121,42 @@ pub fn load_with_progress(
     Ok(out)
 }
 
+/// Result of a background import: the flattened mesh plus its precomputed LOD
+/// chain (full detail first). Decimating on the worker thread keeps a large
+/// model from stalling the editor when the result is applied.
+pub struct ImportedMesh {
+    pub data: MeshData,
+    pub levels: Vec<MeshData>,
+}
+
+/// Like [`load_with_progress`], but also builds the distance-LOD chain off the
+/// calling thread.
+pub fn load_chain_with_progress(
+    path: &Path,
+    cancel: &AtomicBool,
+    progress: &(dyn Fn(ImportProgress) + Send + Sync),
+) -> Result<ImportedMesh> {
+    let data = load_with_progress(path, cancel, progress)?;
+    if cancel.load(Ordering::Relaxed) {
+        return Err(anyhow!("import cancelled"));
+    }
+    progress(ImportProgress {
+        phase: "decimating",
+        done: 0,
+        total: 2,
+    });
+    let levels = crate::lod::lod_chain(&data);
+    progress(ImportProgress {
+        phase: "decimating",
+        done: 2,
+        total: 2,
+    });
+    if cancel.load(Ordering::Relaxed) {
+        return Err(anyhow!("import cancelled"));
+    }
+    Ok(ImportedMesh { data, levels })
+}
+
 /// Cheap metadata probe without building mesh buffers twice.
 pub fn summary(path: &Path) -> Result<String> {
     let (document, _, _) =
@@ -130,6 +171,21 @@ pub fn summary(path: &Path) -> Result<String> {
     Ok(format!(
         "{name}: {nodes} nodes, {meshes} meshes, {materials} materials"
     ))
+}
+
+fn scene_primitive_count(scene: &gltf::Scene<'_>) -> usize {
+    scene.nodes().map(|node| node_primitive_count(&node)).sum()
+}
+
+fn node_primitive_count(node: &gltf::Node<'_>) -> usize {
+    let own = node
+        .mesh()
+        .map(|mesh| mesh.primitives().count())
+        .unwrap_or(0);
+    own + node
+        .children()
+        .map(|child| node_primitive_count(&child))
+        .sum::<usize>()
 }
 
 fn visit_node(
@@ -269,6 +325,16 @@ mod tests {
         let (min, max) = bounds(&data);
         assert_eq!(min, [0.0, 0.0, 0.0]);
         assert_eq!(max, [1.0, 2.0, 3.0]);
+    }
+
+    #[test]
+    fn load_chain_includes_the_full_mesh() {
+        use std::sync::atomic::AtomicBool;
+        let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../assets/test_cube.gltf");
+        let imported = load_chain_with_progress(&path, &AtomicBool::new(false), &|_| {})
+            .expect("chain load imports");
+        assert_eq!(imported.data.vertex_count(), 24);
+        assert_eq!(imported.levels[0].vertex_count(), 24);
     }
 
     #[test]

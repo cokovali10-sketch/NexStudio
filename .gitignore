@@ -19,3 +19,6 @@ Thumbs.db
 # Headless smoke screenshots (regenerate with --screenshot)
 smoke*.png
 *.tmp.png
+
+# One-off comparison screenshots
+shot_*.png

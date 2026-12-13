@@ -199,6 +199,9 @@ pub(crate) struct App {
     pub(crate) undo: Vec<Scene>,
     pub(crate) redo: Vec<Scene>,
     pub(crate) pending_snapshot: Option<Scene>,
+    /// True while a pointer drag or focused-widget edit is still ongoing, so
+    /// a continuous edit produces one undo entry instead of one per frame.
+    pub(crate) edit_in_progress: bool,
     pub(crate) hierarchy_filter: String,
     pub(crate) ai_context: String,
     pub(crate) smoke_frames: Option<u32>,
@@ -330,6 +333,7 @@ impl App {
             undo: Vec::new(),
             redo: Vec::new(),
             pending_snapshot: None,
+            edit_in_progress: false,
             hierarchy_filter: String::new(),
             ai_context: String::new(),
             smoke_frames: arg_value("--smoke").and_then(|v| v.parse().ok()),
@@ -595,6 +599,9 @@ impl ApplicationHandler for App {
         }
         if std::env::args().any(|a| a == "--nossao") {
             renderer.ssao = 0.0;
+        }
+        if let Some(v) = arg_value("--ssao").and_then(|v| v.parse::<f32>().ok()) {
+            renderer.ssao = v.clamp(0.0, 1.0);
         }
         if let Some(v) = arg_value("--exposure").and_then(|v| v.parse::<f32>().ok()) {
             renderer.exposure = v.clamp(0.1, 8.0);

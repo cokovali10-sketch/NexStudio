@@ -1,9 +1,10 @@
 //! Background glTF import jobs.
 //!
 //! Parsing/flattening a large model used to freeze the editor. Imports now
-//! run on a worker thread with progress and cancellation; the finished
-//! `MeshData` is applied on the main thread (asset registration, GPU
-//! preload, camera focus) by [`App::poll_import_jobs`].
+//! run on a worker thread with progress and cancellation, including the
+//! distance-LOD decimation; the finished mesh is applied on the main thread
+//! (asset registration, GPU upload, camera focus) by
+//! [`App::poll_import_jobs`].
 
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -22,7 +23,7 @@ type FinishedImport = (
     u64,
     PathBuf,
     Instant,
-    Result<nex_engine::mesh::MeshData, String>,
+    Result<nex_engine::gltf_import::ImportedMesh, String>,
     bool,
 );
 
@@ -32,7 +33,7 @@ pub(crate) struct ImportJob {
     pub(crate) started: Instant,
     pub(crate) cancel: Arc<AtomicBool>,
     pub(crate) progress: Arc<Mutex<ImportProgressState>>,
-    receiver: std::sync::mpsc::Receiver<Result<nex_engine::mesh::MeshData, String>>,
+    receiver: std::sync::mpsc::Receiver<Result<nex_engine::gltf_import::ImportedMesh, String>>,
 }
 
 impl ImportJob {
@@ -63,7 +64,7 @@ impl App {
         let spawned = std::thread::Builder::new()
             .name(format!("gltf-import-{id}"))
             .spawn(move || {
-                let result = nex_engine::gltf_import::load_with_progress(
+                let result = nex_engine::gltf_import::load_chain_with_progress(
                     &worker_path,
                     &worker_cancel,
                     &|p| {
@@ -142,9 +143,12 @@ impl App {
             .retain(|job| !finished.iter().any(|(id, ..)| *id == job.id));
         for (_, path, started, result, cancelled) in finished {
             match result {
-                Ok(data) if !cancelled => {
-                    self.apply_imported_mesh(path, data, started.elapsed().as_secs_f64())
-                }
+                Ok(imported) if !cancelled => self.apply_imported_levels(
+                    path,
+                    imported.data,
+                    imported.levels,
+                    started.elapsed().as_secs_f64(),
+                ),
                 Ok(_) => self.log(Level::Warn, format!("Import cancelled: {}", path.display())),
                 Err(error) => {
                     if cancelled || error.contains("cancelled") {

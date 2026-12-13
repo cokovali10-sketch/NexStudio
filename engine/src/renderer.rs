@@ -49,7 +49,7 @@ struct Globals {
     fog: [f32; 4],
     /// x = exposure (radiance multiplier before tonemapping), yzw reserved.
     post: [f32; 4],
-    /// Global SSAO multiplier (0 disables, otherwise scales material AO).
+    /// Global material-AO strength (1 = neutral, 0 = no AO).
     ssao: f32,
     pad: [f32; 3],
 }
@@ -198,7 +198,8 @@ pub struct Renderer {
     pub bloom: f32,
     /// Radiance multiplier applied before tonemapping (1.0 = neutral).
     pub exposure: f32,
-    /// Global SSAO multiplier: 0 disables, otherwise scales the material AO.
+    /// Global material-AO strength (1 = neutral, 0 = no AO). This is an
+    /// ambient-occlusion scale, not a screen-space SSAO pass.
     pub ssao: f32,
     pub stats: RenderStats,
 }
@@ -348,7 +349,7 @@ impl Renderer {
                 world.fog_density,
             ],
             post: [1.0, 0.0, 0.0, 0.0],
-            ssao: 0.5,
+            ssao: 1.0,
             pad: [0.0; 3],
         };
         let globals_buffer = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1301,7 +1302,7 @@ impl Renderer {
             fxaa: true,
             bloom: 0.35,
             exposure: 1.0,
-            ssao: 0.5,
+            ssao: 1.0,
             stats: RenderStats::default(),
         })
     }
@@ -1436,6 +1437,23 @@ impl Renderer {
         self.depth_size = size;
     }
 
+    /// Grow the per-instance vertex buffer when the scene has more entities
+    /// than the initial capacity. Previously entities past the cap were
+    /// silently dropped, which made large-scene benchmarks misleading.
+    fn ensure_object_capacity(&mut self, needed: u32) {
+        if needed <= self.max_objects {
+            return;
+        }
+        let capacity = needed.next_power_of_two();
+        self.object_buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
+            label: Some("instance buffer"),
+            size: self.object_stride * capacity as u64,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        self.max_objects = capacity;
+    }
+
     /// Draw the scene into `target`, restricted to `rect` (physical pixels).
     pub fn draw_scene(
         &mut self,
@@ -1563,6 +1581,8 @@ impl Renderer {
         // extent, then cull against the 6 frustum planes (C++ hot path when
         // available, pure-Rust fallback otherwise).
         let planes = frustum_planes(camera.view_projection(aspect));
+        let needed = scene.entities.len().min(u32::MAX as usize) as u32;
+        self.ensure_object_capacity(needed);
         let limit = scene.entities.len().min(self.max_objects as usize);
         let mut candidates = std::mem::take(&mut self.scratch_candidates);
         candidates.clear();
@@ -1574,11 +1594,34 @@ impl Renderer {
             // (including parent composition) for the instance uniform.
             let wt = scene.world_transform(i);
             let c = wt.position;
-            // Circumsphere radius from the largest scale axis, so the AABB is
-            // conservative under rotation and edited meshes. Use the full 3D
-            // length (cube half-extent * sqrt(3)) to avoid edge popping for
-            // rotated non-cubic meshes.
-            let radius = wt.scale.length() * 0.5;
+            // Circumsphere radius from the mesh's real bounding radius and the
+            // largest world scale axis, so imported models of any size cull
+            // correctly instead of assuming a unit cube.
+            let key = if scene.edit_meshes.contains_key(&i) {
+                MeshKey::Asset(u32::MAX - i as u32)
+            } else {
+                match e.mesh {
+                    MeshSource::Primitive(p) => MeshKey::Primitive(p),
+                    MeshSource::Asset(a) => MeshKey::Asset(a),
+                }
+            };
+            // Make sure imported assets are uploaded before culling so their
+            // real bounds are known on the first frame.
+            if !self.meshes.contains_key(&key) && matches!(key, MeshKey::Asset(_)) {
+                let _ = self.ensure_mesh(scene, key);
+            }
+            let mesh_radius = self
+                .meshes
+                .get(&key)
+                .and_then(|chain| chain.first())
+                .map(|gpu| gpu.radius)
+                .unwrap_or(0.5);
+            let max_scale = wt
+                .scale
+                .to_array()
+                .iter()
+                .fold(0.0f32, |acc, s| acc.max(s.abs()));
+            let radius = (mesh_radius * max_scale).max(1e-4);
             let aabb = nex_native::Aabb::new(
                 [c.x - radius, c.y - radius, c.z - radius],
                 [c.x + radius, c.y + radius, c.z + radius],
@@ -2556,13 +2599,20 @@ impl Renderer {
     /// automatically generated LOD levels for distance rendering. Returns the
     /// number of uploaded levels.
     pub fn preload_asset(&mut self, index: u32, data: &MeshData) -> usize {
-        let chain: Vec<GpuMesh> = crate::lod::lod_chain(data)
+        let levels = crate::lod::lod_chain(data);
+        self.preload_asset_levels(index, &levels)
+    }
+
+    /// Upload a precomputed LOD chain (for imports that decimated on a
+    /// worker thread). Returns the number of uploaded levels.
+    pub fn preload_asset_levels(&mut self, index: u32, levels: &[MeshData]) -> usize {
+        let chain: Vec<GpuMesh> = levels
             .iter()
             .map(|d| upload_mesh(&self.device, d))
             .collect();
-        let levels = chain.len();
+        let count = chain.len();
         self.meshes.insert(MeshKey::Asset(index), chain);
-        levels
+        count
     }
 
     /// Drop cached asset meshes (after re-importing a file).

@@ -14,6 +14,17 @@ impl App {
         sum / self.fps_samples.len() as f32
     }
 
+    /// Take the pre-edit snapshot once per continuous interaction. While a
+    /// pointer drag or a focused widget keeps `interactive` true across
+    /// frames, no fresh snapshot is taken after the first one was consumed,
+    /// so the whole drag is a single undo step.
+    pub(crate) fn begin_edit_frame(&mut self, interactive: bool) {
+        if interactive && !self.edit_in_progress && self.pending_snapshot.is_none() {
+            self.pending_snapshot = Some(self.scene.clone());
+        }
+        self.edit_in_progress = interactive;
+    }
+
     /// Push the pending pre-edit snapshot if the scene changed since it was
     /// taken, otherwise keep it for the next frame (so a continuous edit or a
     /// long camera orbit costs one scene clone, not one per frame).
@@ -118,9 +129,7 @@ impl App {
                             | egui::Event::MouseWheel { .. }
                     )
                 }));
-        if interactive && self.pending_snapshot.is_none() {
-            self.pending_snapshot = Some(self.scene.clone());
-        }
+        self.begin_edit_frame(interactive);
         let full_output = ctx.run(raw_input, |ctx| {
             if !self.game_mode {
                 egui::TopBottomPanel::top("menu_bar").show(ctx, |ui| {
@@ -334,5 +343,32 @@ mod tests {
         // A later frame without a pending snapshot adds nothing.
         app.commit_pending_snapshot();
         assert_eq!(app.undo.len(), 1);
+    }
+
+    #[test]
+    fn continuous_edit_is_one_undo_step() {
+        let mut app = App::new();
+
+        // Frame 1 of a drag: the pre-drag state is captured and pushed.
+        app.begin_edit_frame(true);
+        app.scene.entities[0].transform.position.x = 1.0;
+        app.commit_pending_snapshot();
+        assert_eq!(app.undo.len(), 1);
+        assert_eq!(app.undo[0].entities[0].transform.position.x, 0.0);
+
+        // Frames 2..N of the same drag: no extra snapshots or undo entries.
+        app.begin_edit_frame(true);
+        app.scene.entities[0].transform.position.x = 2.0;
+        app.commit_pending_snapshot();
+        assert_eq!(app.undo.len(), 1);
+
+        // Release, then start a new edit: a fresh snapshot is taken.
+        app.begin_edit_frame(false);
+        assert!(!app.edit_in_progress);
+        app.begin_edit_frame(true);
+        app.scene.entities[0].transform.position.x = 3.0;
+        app.commit_pending_snapshot();
+        assert_eq!(app.undo.len(), 2);
+        assert_eq!(app.undo[1].entities[0].transform.position.x, 2.0);
     }
 }
