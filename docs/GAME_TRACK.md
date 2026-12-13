@@ -37,6 +37,9 @@ roadmap (M0–M7) so the two can progress independently.
 - Movers & hazards: sinusoidal moving platforms (collider follows, rider
   carried) and hazard volumes with death counter — both in editor play and
   `nex-player`.
+- Gameplay scripts: in-process per-entity DSL (`on_start`…`on_hazard`;
+  show/hide/move/spin/teleport/prefab/win/print/sound) executed by the
+  session in both runtimes, with parse errors surfaced in the Inspector.
 
 ## Gaps for a 60/144 Hz game
 

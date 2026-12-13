@@ -486,6 +486,48 @@ impl App {
                         .add(egui::Slider::new(&mut entity.mover_period, 0.0..=20.0).text("s"))
                         .changed();
                 });
+                // Gameplay script (in-process DSL run by the play session).
+                if entity.script.is_some() {
+                    let mut remove = false;
+                    ui.horizontal(|ui| {
+                        ui.label("Script");
+                        if ui.button("Remove").clicked() {
+                            remove = true;
+                        }
+                    });
+                    let mut text = entity.script.clone().unwrap_or_default();
+                    if ui
+                        .add(
+                            egui::TextEdit::multiline(&mut text)
+                                .desired_width(240.0)
+                                .desired_rows(5),
+                        )
+                        .changed()
+                    {
+                        entity.script = Some(text);
+                        changed = true;
+                    }
+                    if remove {
+                        entity.script = None;
+                        changed = true;
+                    } else if let Some(script) = &entity.script
+                        && let Some(first) = nex_engine::script_errors(script).first()
+                    {
+                        ui.label(
+                            RichText::new(first.clone()).color(Color32::from_rgb(255, 110, 110)),
+                        );
+                    }
+                } else if ui
+                    .button("Add gameplay script")
+                    .on_hover_text("Runs in Play mode: on_start/on_update/on_enter/on_pickup…")
+                    .clicked()
+                {
+                    entity.script = Some(
+                        "# Gameplay script — runs in Play mode\non_start:\n  print \"hello\"\n"
+                            .to_string(),
+                    );
+                    changed = true;
+                }
                 ui.horizontal(|ui| {
                     ui.label("Color");
                     changed |= ui.color_edit_button_rgb(&mut entity.color).changed();

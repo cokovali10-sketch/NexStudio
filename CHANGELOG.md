@@ -8,6 +8,16 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Gameplay scripts: per-entity `script` text executed in-process by
+  `GameSession` in editor play and `nex-player`. Sections
+  `on_start`/`on_update`/`on_enter`/`on_exit`/`on_pickup`/`on_hazard`;
+  commands `show|hide|toggle`, `teleport`, `win`, `print`, `move`,
+  `move_dt`, `set_pos`, `spin`, `sound`, `prefab` (by entity/prefab name).
+  `parse_script`/`script_errors` in the engine; the Inspector edits the
+  script inline with live parse errors, prints go to the editor console /
+  player stdout, `sound` plays the named entity's sound. Prefabs stamped
+  from scripts gain colliders immediately. (External `.nex` toolchain
+  scripts remain editor lint/run only — in-process FFI is roadmap work.)
 - Moving platforms and hazards: entities gain `mover_offset`/`mover_period`
   (Inspector Motion row; Game → Add Moving Platform presets a platform).
   `GameSession` oscillates them on the run clock, moves their colliders and

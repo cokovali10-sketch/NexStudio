@@ -215,6 +215,10 @@ pub struct GameUpdate {
     pub trigger_entered: Vec<usize>,
     /// Trigger entity indices exited this frame.
     pub trigger_exited: Vec<usize>,
+    /// `print` output from gameplay scripts this frame.
+    pub script_prints: Vec<String>,
+    /// Entity names whose `sound` should play once (script `sound` command).
+    pub script_sounds: Vec<String>,
 }
 
 /// A sinusoidal mover: the entity oscillates
@@ -234,6 +238,179 @@ pub struct TriggerVolume {
     pub entity: usize,
     pub center: Vec3,
     pub half: Vec3,
+}
+
+/// Script lifecycle sections for entity gameplay scripts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ScriptSection {
+    OnStart,
+    OnUpdate,
+    OnEnter,
+    OnExit,
+    OnPickup,
+    OnHazard,
+}
+
+impl ScriptSection {
+    fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "on_start" => Self::OnStart,
+            "on_update" => Self::OnUpdate,
+            "on_enter" => Self::OnEnter,
+            "on_exit" => Self::OnExit,
+            "on_pickup" => Self::OnPickup,
+            "on_hazard" => Self::OnHazard,
+            _ => return None,
+        })
+    }
+
+    fn idx(self) -> usize {
+        self as usize
+    }
+
+    const COUNT: usize = 6;
+}
+
+/// One parsed gameplay-script command. Entity references are by name
+/// (single token, first match wins).
+#[derive(Clone, Debug)]
+pub enum ScriptCmd {
+    Show(String),
+    Hide(String),
+    Toggle(String),
+    Teleport(String),
+    Win,
+    Print(String),
+    Move(String, Vec3),
+    MoveDt(String, Vec3),
+    SetPos(String, Vec3),
+    Spin(String, f32),
+    Sound(String),
+    Prefab { prefab: String, at: String },
+}
+
+/// Parse a gameplay script into per-section commands plus human-readable
+/// errors (bad lines are skipped, the rest still runs). Grammar:
+///
+/// ```text
+/// on_start:
+///   print "hello"
+///   show Door
+/// on_update:
+///   spin Lamp 90
+///   move_dt Platform 1 0 0
+/// on_enter:
+///   hide Door
+///   teleport Pad
+/// ```
+///
+/// Commands: `show|hide|toggle <name>`, `teleport <name>`, `win`,
+/// `print <text>`, `move <name> dx dy dz` (per firing),
+/// `move_dt <name> dx dy dz` (units/sec, on_update),
+/// `set_pos <name> x y z`, `spin <name> deg_per_sec` (on_update),
+/// `sound <name>`, `prefab <PrefabName> <AnchorName>`.
+pub fn parse_script(text: &str) -> (Vec<Vec<ScriptCmd>>, Vec<String>) {
+    let mut sections: Vec<Vec<ScriptCmd>> = vec![Vec::new(); ScriptSection::COUNT];
+    let mut errors = Vec::new();
+    let mut current: Option<ScriptSection> = None;
+    for (lineno, raw) in text.lines().enumerate() {
+        let line = raw.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        if let Some(name) = line.strip_suffix(':') {
+            match ScriptSection::from_name(name.trim()) {
+                Some(s) => current = Some(s),
+                None => errors.push(format!("line {}: unknown section '{name}:'", lineno + 1)),
+            }
+            continue;
+        }
+        let Some(section) = current else {
+            errors.push(format!(
+                "line {}: command outside a section (add on_start:/on_update:/…)",
+                lineno + 1
+            ));
+            continue;
+        };
+        let tokens: Vec<&str> = line.split_whitespace().collect();
+        let num = |i: usize, errors: &mut Vec<String>| -> Option<f32> {
+            tokens.get(i).and_then(|t| t.parse().ok()).or_else(|| {
+                errors.push(format!("line {}: expected a number", lineno + 1));
+                None
+            })
+        };
+        let name_arg = |errors: &mut Vec<String>| -> Option<String> {
+            tokens.get(1).map(|s| s.to_string()).or_else(|| {
+                errors.push(format!("line {}: missing entity name", lineno + 1));
+                None
+            })
+        };
+        let cmd = match tokens[0] {
+            "show" => name_arg(&mut errors).map(ScriptCmd::Show),
+            "hide" => name_arg(&mut errors).map(ScriptCmd::Hide),
+            "toggle" => name_arg(&mut errors).map(ScriptCmd::Toggle),
+            "teleport" => name_arg(&mut errors).map(ScriptCmd::Teleport),
+            "sound" => name_arg(&mut errors).map(ScriptCmd::Sound),
+            "win" => Some(ScriptCmd::Win),
+            "print" => {
+                let rest = line[5..].trim().trim_matches('"');
+                Some(ScriptCmd::Print(rest.to_string()))
+            }
+            "spin" => match (name_arg(&mut errors), num(2, &mut errors)) {
+                (Some(n), Some(d)) => Some(ScriptCmd::Spin(n, d)),
+                _ => None,
+            },
+            "move" | "move_dt" | "set_pos" => {
+                let parsed = (
+                    name_arg(&mut errors),
+                    num(2, &mut errors),
+                    num(3, &mut errors),
+                    num(4, &mut errors),
+                );
+                match parsed {
+                    (Some(n), Some(x), Some(y), Some(z)) => Some(match tokens[0] {
+                        "move" => ScriptCmd::Move(n, Vec3::new(x, y, z)),
+                        "move_dt" => ScriptCmd::MoveDt(n, Vec3::new(x, y, z)),
+                        _ => ScriptCmd::SetPos(n, Vec3::new(x, y, z)),
+                    }),
+                    _ => None,
+                }
+            }
+            "prefab" => match (tokens.get(1), tokens.get(2)) {
+                (Some(p), Some(a)) => Some(ScriptCmd::Prefab {
+                    prefab: p.to_string(),
+                    at: a.to_string(),
+                }),
+                _ => {
+                    errors.push(format!(
+                        "line {}: prefab needs <PrefabName> <AnchorName>",
+                        lineno + 1
+                    ));
+                    None
+                }
+            },
+            other => {
+                errors.push(format!("line {}: unknown command '{other}'", lineno + 1));
+                None
+            }
+        };
+        if let Some(cmd) = cmd {
+            sections[section.idx()].push(cmd);
+        }
+    }
+    (sections, errors)
+}
+
+/// Just the parse errors for a gameplay script (empty = valid). Used by the
+/// editor Inspector to flag problems inline.
+pub fn script_errors(text: &str) -> Vec<String> {
+    parse_script(text).1
+}
+
+#[derive(Clone, Debug)]
+struct ScriptState {
+    entity: usize,
+    sections: Vec<Vec<ScriptCmd>>,
 }
 
 /// A playable level: the scene to render plus its collision/pickup data.
@@ -466,6 +643,9 @@ pub struct GameSession {
     trigger_initial_visibility: Vec<(usize, bool)>,
     movers: Vec<MoverState>,
     hazards: Vec<usize>,
+    scripts: Vec<ScriptState>,
+    script_started: bool,
+    pending_script_prints: Vec<String>,
 }
 
 impl GameSession {
@@ -483,6 +663,19 @@ impl GameSession {
                 prev: def.base_position,
             })
             .collect();
+        let mut scripts: Vec<ScriptState> = Vec::new();
+        let mut pending_script_prints: Vec<String> = Vec::new();
+        for (i, entity) in level.scene.entities.iter().enumerate() {
+            let Some(text) = &entity.script else { continue };
+            let (sections, errors) = parse_script(text);
+            for err in errors {
+                pending_script_prints.push(format!("script error ({}): {err}", entity.name));
+            }
+            scripts.push(ScriptState {
+                entity: i,
+                sections,
+            });
+        }
         Self {
             player: PlayerController::new(level.spawn_feet, level.spawn_yaw_deg),
             base_colliders: level.colliders.clone(),
@@ -507,6 +700,9 @@ impl GameSession {
             trigger_initial_visibility: level.trigger_initial_visibility,
             movers,
             hazards: level.hazards,
+            scripts,
+            script_started: false,
+            pending_script_prints,
         }
     }
 
@@ -583,6 +779,7 @@ impl GameSession {
         self.final_time = None;
         self.phase = GamePhase::Playing;
         self.deaths = 0;
+        self.script_started = false;
         for m in &mut self.movers {
             m.prev = m.def.base_position;
             if let Some(e) = scene.entities.get_mut(m.def.entity) {
@@ -684,6 +881,126 @@ impl GameSession {
         };
     }
 
+    fn find_by_name(scene: &Scene, name: &str) -> Option<usize> {
+        scene.entities.iter().position(|e| e.name == name)
+    }
+
+    /// Run one script section for `entity` (dt-scaled commands only move in
+    /// on_update, where the real frame dt is passed).
+    fn run_script_section(
+        &mut self,
+        entity: usize,
+        section: ScriptSection,
+        dt: f32,
+        scene: &mut Scene,
+        events: &mut GameUpdate,
+    ) {
+        let Some(state) = self.scripts.iter().find(|s| s.entity == entity) else {
+            return;
+        };
+        let cmds = state.sections[section.idx()].clone();
+        for cmd in cmds {
+            match cmd {
+                ScriptCmd::Print(text) => events.script_prints.push(text),
+                ScriptCmd::Win => {
+                    self.phase = GamePhase::Won;
+                    self.final_time = Some(self.elapsed);
+                    events.just_won = true;
+                    return;
+                }
+                ScriptCmd::Sound(name) => events.script_sounds.push(name),
+                ScriptCmd::Show(ref name)
+                | ScriptCmd::Hide(ref name)
+                | ScriptCmd::Toggle(ref name) => {
+                    let Some(idx) = Self::find_by_name(scene, name) else {
+                        continue;
+                    };
+                    let Some(ent) = scene.entities.get_mut(idx) else {
+                        continue;
+                    };
+                    ent.visible = if matches!(cmd, ScriptCmd::Show(_)) {
+                        true
+                    } else if matches!(cmd, ScriptCmd::Hide(_)) {
+                        false
+                    } else {
+                        !ent.visible
+                    };
+                    let visible = ent.visible;
+                    self.set_entity_solid(idx, visible);
+                }
+                ScriptCmd::Teleport(name) => {
+                    let Some(idx) = Self::find_by_name(scene, &name) else {
+                        continue;
+                    };
+                    let dest = &scene.entities[idx];
+                    self.player
+                        .reset(dest.transform.position, dest.transform.rotation.y);
+                }
+                ScriptCmd::Move(name, delta) => {
+                    if let Some(idx) = Self::find_by_name(scene, &name) {
+                        scene.entities[idx].transform.position += delta;
+                    }
+                }
+                ScriptCmd::MoveDt(name, delta) => {
+                    if dt > 0.0
+                        && let Some(idx) = Self::find_by_name(scene, &name)
+                    {
+                        scene.entities[idx].transform.position += delta * dt;
+                    }
+                }
+                ScriptCmd::SetPos(name, pos) => {
+                    if let Some(idx) = Self::find_by_name(scene, &name) {
+                        scene.entities[idx].transform.position = pos;
+                    }
+                }
+                ScriptCmd::Spin(name, deg_per_sec) => {
+                    if dt > 0.0
+                        && let Some(idx) = Self::find_by_name(scene, &name)
+                    {
+                        scene.entities[idx].transform.rotation.y += deg_per_sec * dt;
+                    }
+                }
+                ScriptCmd::Prefab { prefab, at } => {
+                    let (Some(pi), Some(ai)) = (
+                        scene.prefabs.iter().position(|p| p.name == prefab),
+                        Self::find_by_name(scene, &at),
+                    ) else {
+                        continue;
+                    };
+                    let pos = scene.entities[ai].transform.position;
+                    let created = scene.instantiate_prefab(pi, pos);
+                    for idx in created {
+                        let e = &scene.entities[idx];
+                        if e.visible && e.collides && matches!(e.gameplay, GameplayRole::None) {
+                            let w = scene.world_transform(idx);
+                            let mut half = Vec3::new(
+                                w.scale.x.abs() * 0.5,
+                                w.scale.y.abs() * 0.5,
+                                w.scale.z.abs() * 0.5,
+                            );
+                            if matches!(
+                                e.mesh,
+                                crate::scene::MeshSource::Primitive(Primitive::Plane)
+                            ) {
+                                half.y = half.y.max(0.05);
+                            }
+                            let collider = Collider {
+                                center: w.position,
+                                half,
+                            };
+                            self.colliders.push(collider);
+                            self.base_colliders.push(collider);
+                            self.collider_entities.push(Some(idx));
+                        }
+                    }
+                }
+            }
+            if self.phase != GamePhase::Playing {
+                return;
+            }
+        }
+    }
+
     /// Fixed-step player movement, orb animation and pickup checks.
     pub fn update(&mut self, dt: f32, input: PlayerInput, scene: &mut Scene) -> GameUpdate {
         let mut events = GameUpdate::default();
@@ -691,6 +1008,19 @@ impl GameSession {
             return events;
         }
         let dt = dt.clamp(0.0, 0.1);
+
+        // Gameplay scripts: on_start fires once per run (re-armed by reset).
+        if !self.script_started {
+            self.script_started = true;
+            events.script_prints.append(&mut self.pending_script_prints);
+            let owners: Vec<usize> = self.scripts.iter().map(|s| s.entity).collect();
+            for e in owners {
+                self.run_script_section(e, ScriptSection::OnStart, 0.0, scene, &mut events);
+                if self.phase != GamePhase::Playing {
+                    return events;
+                }
+            }
+        }
 
         // Movers first: oscillate positions/colliders on the run clock and
         // carry a player standing on a moving platform.
@@ -743,6 +1073,7 @@ impl GameSession {
         }
 
         let center = self.player.body.position;
+        let mut picked: Vec<usize> = Vec::new();
         for c in &mut self.collectibles {
             if c.collected {
                 continue;
@@ -754,7 +1085,11 @@ impl GameSession {
                 c.collected = true;
                 e.visible = false;
                 events.collected_positions.push(c.base_position);
+                picked.push(c.entity);
             }
+        }
+        for idx in picked {
+            self.run_script_section(idx, ScriptSection::OnPickup, 0.0, scene, &mut events);
         }
 
         // Trigger volumes: edge-detect enter/exit against the body AABB and
@@ -780,10 +1115,24 @@ impl GameSession {
                 if !(once && fired) {
                     self.triggers[ti].fired = true;
                     self.fire_trigger(volume.entity, scene, &mut events);
+                    self.run_script_section(
+                        volume.entity,
+                        ScriptSection::OnEnter,
+                        0.0,
+                        scene,
+                        &mut events,
+                    );
                 }
             } else if !inside && was {
                 self.triggers[ti].inside = false;
                 events.trigger_exited.push(volume.entity);
+                self.run_script_section(
+                    volume.entity,
+                    ScriptSection::OnExit,
+                    0.0,
+                    scene,
+                    &mut events,
+                );
             }
             if self.phase != GamePhase::Playing {
                 break;
@@ -806,6 +1155,16 @@ impl GameSession {
                 self.deaths += 1;
                 events.hazard_hit = true;
                 self.player.reset(self.spawn_feet, self.spawn_yaw_deg);
+                self.run_script_section(hz, ScriptSection::OnHazard, 0.0, scene, &mut events);
+                break;
+            }
+        }
+
+        // Per-frame script logic (dt-scaled commands move here).
+        let owners: Vec<usize> = self.scripts.iter().map(|s| s.entity).collect();
+        for e in owners {
+            self.run_script_section(e, ScriptSection::OnUpdate, dt, scene, &mut events);
+            if self.phase != GamePhase::Playing {
                 break;
             }
         }
@@ -1591,6 +1950,116 @@ mod tests {
         assert!(ev.hazard_hit);
         assert_eq!(session.deaths, 1);
         assert_eq!(session.player.feet_position(), Vec3::new(0.0, 0.6, 0.0));
+    }
+
+    #[test]
+    fn script_on_start_hides_and_on_update_spins() {
+        let mut scene = Scene::demo();
+        scene.entities[0].transform.position.y = -2.0;
+        let mut spawn = Entity {
+            gameplay: GameplayRole::PlayerStart,
+            script: Some("on_start:\n  hide Cube\non_update:\n  spin Sphere 90".to_string()),
+            ..Entity::new("Spawn", Primitive::Cube, Vec3::new(0.0, 0.6, 0.0))
+        };
+        spawn.collides = false;
+        scene.add(spawn);
+
+        let level = GameLevel::from_scene(&scene);
+        let mut play = level.scene.clone();
+        let mut session = GameSession::from_level(level);
+        for _ in 0..30 {
+            session.update(1.0 / 60.0, PlayerInput::default(), &mut play);
+        }
+        assert!(!play.entities[1].visible, "on_start hid the Cube");
+        let cube_collider = session
+            .collider_entities
+            .iter()
+            .position(|e| *e == Some(1))
+            .unwrap();
+        assert_eq!(session.colliders[cube_collider].center.y, -10_000.0);
+        let rot = play.entities[2].transform.rotation.y;
+        assert!(
+            (rot - 45.0).abs() < 1.0,
+            "Sphere spun ~45° in 0.5s, got {rot}"
+        );
+    }
+
+    #[test]
+    fn script_on_enter_and_pickup_fire() {
+        let mut scene = Scene::demo();
+        scene.entities[0].transform.position.y = -2.0;
+        scene.add(Entity {
+            gameplay: GameplayRole::PlayerStart,
+            ..Entity::new("Spawn", Primitive::Cube, Vec3::new(0.0, 0.6, 0.0))
+        });
+        let mut trigger = Entity {
+            gameplay: GameplayRole::Trigger,
+            script: Some("on_enter:\n  print \"entered\"\n  hide Sphere".to_string()),
+            ..Entity::new("Zone", Primitive::Cube, Vec3::new(0.0, 1.0, 0.0))
+        };
+        trigger.transform.scale = Vec3::splat(3.0);
+        scene.add(trigger);
+        let mut pickup = Entity {
+            gameplay: GameplayRole::Pickup,
+            script: Some("on_pickup:\n  print \"got it\"".to_string()),
+            ..Entity::new("Coin", Primitive::Sphere, Vec3::new(0.0, 1.4, 0.0))
+        };
+        pickup.collides = false;
+        scene.add(pickup);
+
+        let level = GameLevel::from_scene(&scene);
+        let mut play = level.scene.clone();
+        let mut session = GameSession::from_level(level);
+        let ev = session.update(1.0 / 60.0, PlayerInput::default(), &mut play);
+        assert_eq!(ev.trigger_entered, vec![4]);
+        assert!(!play.entities[2].visible, "on_enter hid the Sphere");
+        assert!(ev.script_prints.iter().any(|p| p.contains("entered")));
+        assert!(ev.script_prints.iter().any(|p| p.contains("got it")));
+    }
+
+    #[test]
+    fn script_prefab_spawns_with_collider_and_errors_surface() {
+        let mut scene = Scene::demo();
+        scene.entities[0].transform.position.y = -2.0;
+        let cube_idx = scene.entities.len();
+        scene.add(Entity::new(
+            "Block",
+            Primitive::Cube,
+            Vec3::new(0.0, 0.5, 0.0),
+        ));
+        let prefab = scene.create_prefab_from_subtree(cube_idx).unwrap();
+        scene.prefabs[prefab].name = "BlockPrefab".to_string();
+        let mut spawn = Entity {
+            gameplay: GameplayRole::PlayerStart,
+            script: Some("on_start:\n  prefab BlockPrefab Spawn\n  bogus_command X".to_string()),
+            ..Entity::new("Spawn", Primitive::Cube, Vec3::new(0.0, 0.6, 0.0))
+        };
+        spawn.collides = false;
+        scene.add(spawn);
+
+        let colliders_before = GameLevel::from_scene(&scene).colliders.len();
+        let level = GameLevel::from_scene(&scene);
+        let mut play = level.scene.clone();
+        let mut session = GameSession::from_level(level);
+        let before = play.entities.len();
+        let ev = session.update(1.0 / 60.0, PlayerInput::default(), &mut play);
+        assert_eq!(play.entities.len(), before + 1, "prefab stamped one entity");
+        let stamped = &play.entities[before];
+        assert_eq!(stamped.name, "Block");
+        assert_eq!(stamped.transform.position, Vec3::new(0.0, 0.6, 0.0));
+        assert_eq!(
+            session.colliders.len(),
+            colliders_before + 1,
+            "stamped prefab gained a collider"
+        );
+        assert!(
+            ev.script_prints
+                .iter()
+                .any(|p| p.contains("script error") && p.contains("bogus_command")),
+            "parse errors surface as prints: {:?}",
+            ev.script_prints
+        );
+        assert!(crate::script_errors("on_start:\n  spin Lamp 90").is_empty());
     }
 
     #[test]

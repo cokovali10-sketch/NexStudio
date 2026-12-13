@@ -374,6 +374,28 @@ impl PlayerApp {
                 );
             }
         }
+        for text in &events.script_prints {
+            println!("script: {text}");
+        }
+        for name in &events.script_sounds {
+            if let Some(pos) = self
+                .scene
+                .entities
+                .iter()
+                .find(|e| &e.name == name)
+                .map(|e| e.transform.position)
+                && let (Some(clip), Ok(mut mixer)) = (self.audio_collect, self.audio.lock())
+            {
+                let _ = mixer.play(
+                    clip,
+                    nex_audio::PlayOptions {
+                        volume: 0.8,
+                        position: Some(pos),
+                        ..Default::default()
+                    },
+                );
+            }
+        }
         if events.hazard_hit {
             let pos = self.session.player.eye_position();
             spawn_collect_burst(&mut self.particles, pos);

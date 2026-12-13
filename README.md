@@ -4,7 +4,7 @@
 [![Latest release](https://img.shields.io/github/v/release/cokovali10-sketch/NexStudio)](https://github.com/cokovali10-sketch/NexStudio/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-2024-orange.svg)](Cargo.toml)
-[![Tests](https://img.shields.io/badge/tests-224-brightgreen.svg)](#features)
+[![Tests](https://img.shields.io/badge/tests-227-brightgreen.svg)](#features)
 
 A game development studio in Rust: a `wgpu` PBR engine, **NEX** scripting with
 hot reload, C++ hot paths with a pure-Rust fallback — and a built-in modeling
@@ -43,7 +43,7 @@ Vulkan/Metal/DX12 support is required. Prefer building from source? See
 - **Scriptable** — NEX lint/check/run with hot-reload diagnostics, Blueprint
   node graphs that generate NEX code, in-process DLL FFI, and an AI context
   panel that collects grounded diagnostics.
-- **CI-grade quality** — 224 unit tests, `clippy -D warnings` and `fmt` clean,
+- **CI-grade quality** — 227 unit tests, `clippy -D warnings` and `fmt` clean,
   headless smoke pipelines for every modeling feature, green on Windows and
   Ubuntu for every commit.
 
@@ -176,6 +176,13 @@ cargo run -p nex-editor -- --smoke 3   # headless render check, prints stats
   collider follows and carries a standing player. `GameplayRole::Hazard`
   volumes (Game → Add Hazard) reset the player to spawn and count deaths
   (shown in the HUD/title, persisted in saves) — hazards can move too.
+- **Gameplay scripts** (Inspector → Add gameplay script): a small in-process
+  DSL stored per entity — `on_start` / `on_update` / `on_enter` / `on_exit` /
+  `on_pickup` / `on_hazard` sections with commands like `show Door`,
+  `spin Lamp 90`, `move_dt Platform 1 0 0`, `teleport Pad`,
+  `prefab BlockPrefab Spawn`, `sound Coin`, `win`, `print "…"`. The session
+  parses once (errors surface in the Inspector and as `[script]` prints),
+  executes in editor play and `nex-player` identically.
 
 ### Mesh modeling (Edit Mode)
 

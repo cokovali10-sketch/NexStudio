@@ -397,6 +397,20 @@ impl App {
             self.spawn_collect_burst(*pos);
             self.audio_play_collect(*pos);
         }
+        for text in &events.script_prints {
+            self.log(Level::Info, format!("[script] {text}"));
+        }
+        for name in &events.script_sounds {
+            if let Some(pos) = self
+                .scene
+                .entities
+                .iter()
+                .find(|e| &e.name == name)
+                .map(|e| e.transform.position)
+            {
+                self.audio_play_collect(pos);
+            }
+        }
         if events.hazard_hit {
             self.spawn_collect_burst(eye);
             self.audio_play_trigger(eye);

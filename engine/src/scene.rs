@@ -358,6 +358,10 @@ pub struct Entity {
     /// Full oscillation cycle in seconds.
     #[serde(default)]
     pub mover_period: f32,
+    /// Optional gameplay script (text DSL, see `game::parse_script`) run by
+    /// the game session on lifecycle/play events for this entity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<String>,
 }
 
 impl Entity {
@@ -388,6 +392,7 @@ impl Entity {
             trigger_once: false,
             mover_offset: Vec3::ZERO,
             mover_period: 0.0,
+            script: None,
         }
     }
 
@@ -418,6 +423,7 @@ impl Entity {
             trigger_once: false,
             mover_offset: Vec3::ZERO,
             mover_period: 0.0,
+            script: None,
         }
     }
 
@@ -914,6 +920,13 @@ mod tests {
         assert_eq!(loaded.entities[1].mover_offset, Vec3::new(1.0, 2.0, 3.0));
         assert_eq!(loaded.entities[1].mover_period, 2.5);
         assert_eq!(loaded.entities[2].mover_period, 0.0);
+        scene.entities[1].script = Some("on_start:\n  print \"hi\"".to_string());
+        let loaded = Scene::load_json(&scene.save_json()).unwrap();
+        assert_eq!(
+            loaded.entities[1].script.as_deref(),
+            Some("on_start:\n  print \"hi\"")
+        );
+        assert_eq!(loaded.entities[0].script, None);
     }
 
     #[test]
