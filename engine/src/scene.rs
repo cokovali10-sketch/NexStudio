@@ -16,10 +16,11 @@ pub enum Primitive {
     Torus,
     Terrain,
     Cylinder,
+    Capsule,
 }
 
 impl Primitive {
-    pub const ALL: [Primitive; 7] = [
+    pub const ALL: [Primitive; 8] = [
         Primitive::Cube,
         Primitive::Sphere,
         Primitive::Plane,
@@ -27,6 +28,7 @@ impl Primitive {
         Primitive::Torus,
         Primitive::Terrain,
         Primitive::Cylinder,
+        Primitive::Capsule,
     ];
 
     pub fn label(self) -> &'static str {
@@ -38,6 +40,7 @@ impl Primitive {
             Primitive::Torus => "Torus",
             Primitive::Terrain => "Terrain",
             Primitive::Cylinder => "Cylinder",
+            Primitive::Capsule => "Capsule",
         }
     }
 
@@ -49,7 +52,8 @@ impl Primitive {
             Primitive::Cone => Primitive::Torus,
             Primitive::Torus => Primitive::Terrain,
             Primitive::Terrain => Primitive::Cylinder,
-            Primitive::Cylinder => Primitive::Cube,
+            Primitive::Cylinder => Primitive::Capsule,
+            Primitive::Capsule => Primitive::Cube,
         }
     }
 }

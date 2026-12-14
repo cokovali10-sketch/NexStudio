@@ -323,20 +323,78 @@ pub fn grid_lines(half_extent: i32, step: f32) -> Vec<[f32; 6]> {
     let extent = half_extent.max(1);
     let span = extent as f32 * step;
     let axis_color = [0.32, 0.34, 0.40];
+    let major_color = [0.48, 0.50, 0.58];
     let x_axis_color = [0.75, 0.28, 0.30];
     let z_axis_color = [0.28, 0.45, 0.80];
 
     for i in -extent..=extent {
         let p = i as f32 * step;
-        let color = if i == 0 { z_axis_color } else { axis_color };
+        let color = if i == 0 {
+            z_axis_color
+        } else if i % 10 == 0 {
+            major_color
+        } else {
+            axis_color
+        };
         out.push([-span, 0.0, p, color[0], color[1], color[2]]);
         out.push([span, 0.0, p, color[0], color[1], color[2]]);
 
-        let color = if i == 0 { x_axis_color } else { axis_color };
+        let color = if i == 0 {
+            x_axis_color
+        } else if i % 10 == 0 {
+            major_color
+        } else {
+            axis_color
+        };
         out.push([p, 0.0, -span, color[0], color[1], color[2]]);
         out.push([p, 0.0, span, color[0], color[1], color[2]]);
     }
     out
+}
+
+/// Capsule along Y (`height` is the total tip-to-tip length): a cylinder
+/// wall between two hemisphere caps, smooth normals and a wrapped UV seam.
+/// Useful for characters, limbs and rounded props.
+pub fn capsule(radius: f32, height: f32, segments: u32, rings: u32, color: [f32; 3]) -> MeshData {
+    let segments = segments.max(3);
+    let rings = rings.max(2);
+    let half = height.abs() * 0.5;
+    let cyl = (half - radius).max(0.0);
+    let mut vertices = Vec::with_capacity(((segments + 1) * (rings + 1)) as usize);
+    let mut indices = Vec::with_capacity((segments * rings * 6) as usize);
+
+    for ring in 0..=rings {
+        let v = ring as f32 / rings as f32;
+        let theta = v * std::f32::consts::PI;
+        let (sin_t, cos_t) = theta.sin_cos();
+        // Shift each hemisphere by half the cylindrical wall's length; the
+        // equator ring sits at +cyl and the next band spans the wall.
+        let y_shift = if cos_t >= 0.0 { cyl } else { -cyl };
+        for seg in 0..=segments {
+            let u = seg as f32 / segments as f32;
+            let phi = u * std::f32::consts::TAU;
+            let (sin_p, cos_p) = phi.sin_cos();
+            let n = Vec3::new(sin_t * cos_p, cos_t, sin_t * sin_p);
+            let pos = Vec3::new(n.x * radius, n.y * radius + y_shift, n.z * radius);
+            vertices.push(Vertex::with_uv(pos.to_array(), n.to_array(), color, [u, v]));
+        }
+    }
+
+    let stride = segments + 1;
+    for ring in 0..rings {
+        for seg in 0..segments {
+            let a = ring * stride + seg;
+            let b = a + stride;
+            if ring > 0 {
+                indices.extend_from_slice(&[a, a + 1, b]);
+            }
+            if ring + 1 < rings {
+                indices.extend_from_slice(&[a + 1, b + 1, b]);
+            }
+        }
+    }
+
+    MeshData { vertices, indices }
 }
 
 /// Build a unique edge list from triangle indices (for wireframe rendering).
@@ -404,6 +462,47 @@ mod tests {
         let lines = grid_lines(2, 1.0);
         assert_eq!(lines.len() % 2, 0);
         assert_eq!(lines.len(), 5 * 4);
+    }
+
+    #[test]
+    fn grid_emphasizes_major_unit_lines() {
+        let lines = grid_lines(20, 1.0);
+        let major = [0.48, 0.50, 0.58];
+        let majors = lines.iter().filter(|l| [l[3], l[4], l[5]] == major).count();
+        // Four major positions each way (-20, -10, 10, 20), two line ends each.
+        assert_eq!(majors, 4 * 2 * 2);
+        // The axes stay tinted, not major-colored.
+        let axes = lines
+            .iter()
+            .filter(|l| l[3] == 0.75 || l[3] == 0.28)
+            .count();
+        assert_eq!(axes, 4);
+    }
+
+    #[test]
+    fn capsule_spans_height_and_keeps_radius() {
+        let m = capsule(0.5, 2.0, 16, 8, [1.0; 3]);
+        assert_eq!(m.vertex_count(), 17 * 9);
+        let r = 0.5;
+        for v in &m.vertices {
+            let p = Vec3::from_array(v.position);
+            let radial = (p.x * p.x + p.z * p.z).sqrt();
+            assert!(radial <= r + 1e-4, "radial {radial}");
+            assert!(p.y.abs() <= 1.0 + 1e-4, "height y {}", p.y);
+            // Points on the caps sit on spheres centered at ±(half - r).
+            if radial < r - 1e-3 {
+                let center_y = if p.y > 0.0 { 0.5 } else { -0.5 };
+                let d = Vec3::new(p.x, p.y - center_y, p.z).length();
+                assert!((d - r).abs() < 1e-3, "cap sphere distance {d}");
+            }
+        }
+        // Zero-height capsule degenerates to a sphere's bounds.
+        let ball = capsule(1.0, 0.0, 12, 6, [1.0; 3]);
+        assert!(
+            ball.vertices
+                .iter()
+                .all(|v| v.position[1].abs() <= 1.0 + 1e-4)
+        );
     }
 
     #[test]

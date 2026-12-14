@@ -2283,6 +2283,9 @@ impl App {
                                 nex_engine::Primitive::Cylinder => {
                                     nex_engine::mesh::cylinder(0.5, 1.0, 32, [1.0; 3])
                                 }
+                                nex_engine::Primitive::Capsule => {
+                                    nex_engine::mesh::capsule(0.5, 1.5, 32, 16, [1.0; 3])
+                                }
                             },
                             MeshSource::Asset(ai) => match self.scene.assets.get(ai as usize) {
                                 Some(asset) => {

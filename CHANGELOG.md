@@ -8,6 +8,9 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Modeling polish: `Capsule` primitive (cylinder wall + hemisphere caps,
+  smooth normals, wrapped UVs) across renderer, glTF export and editor
+  base/UV meshes, plus emphasized major grid lines every 10 units.
 - Audio pitch/playback-rate: `PlayOptions::pitch` (0.25–4.0) and
   `Mixer::set_voice_pitch`/`voice_pitch` resample voices in real time;
   `synth_engine_loop` bakes a click-free additive engine hum and

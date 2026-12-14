@@ -44,7 +44,7 @@ video editing, full CAD accuracy.
   sculpt brushes, shape keys, auto-weight rigging.
 - Animation: clips, timeline, Hermite interpolation, state machine, NLA stack.
 - NEX integration: lint/run, scene import, optional FFI.
-- Quality: ~253 unit tests, headless smoke + screenshot, CI.
+- Quality: ~255 unit tests, headless smoke + screenshot, CI.
 
 **Honest gaps:** triangle-only mesh editing, normal-map/tangent robustness,
 shadows are a single 2048 map with 3×3 PCF (no cascades), post FX stop at
@@ -129,7 +129,9 @@ Demo: box-model a chair from a cube, add a mirror + bevel modifier, unwrap it.
   are now area-weighted in `recompute_normals`, with an explicit
   WeightedNormals stack entry.
 - ✅ Snap-to-vertex/edge/face translation.
-- ⏳ Unit grid emphasis lines in the viewport grid.
+- ✅ Unit grid emphasis lines in the viewport grid (every 10th line).
+- ✅ Capsule primitive (cylinder wall + hemisphere caps) in the renderer,
+  glTF export, editor base meshes and UV editor.
 - ✅ Distance measurement overlay for a two-element pick.
 
 ### M3 — Materials, textures and asset pipeline

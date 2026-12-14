@@ -737,6 +737,7 @@ cargo build -p nex-player --release"
                 Primitive::Torus => nex_engine::mesh::torus(0.7, 0.2, 32, 12, [1.0; 3]),
                 Primitive::Terrain => nex_engine::mesh::terrain(4.0, 16, 0.8, 7, [1.0; 3]),
                 Primitive::Cylinder => nex_engine::mesh::cylinder(0.5, 1.0, 32, [1.0; 3]),
+                Primitive::Capsule => nex_engine::mesh::capsule(0.5, 1.5, 32, 16, [1.0; 3]),
             }),
             MeshSource::Asset(ai) => {
                 let asset = self.scene.assets.get(ai as usize)?;
@@ -917,6 +918,7 @@ cargo build -p nex-player --release"
                 Primitive::Torus => nex_engine::mesh::torus(0.7, 0.2, 32, 12, [1.0; 3]),
                 Primitive::Terrain => nex_engine::mesh::terrain(4.0, 16, 0.8, 7, [1.0; 3]),
                 Primitive::Cylinder => nex_engine::mesh::cylinder(0.5, 1.0, 32, [1.0; 3]),
+                Primitive::Capsule => nex_engine::mesh::capsule(0.5, 1.5, 32, 16, [1.0; 3]),
             },
             MeshSource::Asset(ai) => match self.scene.assets.get(ai as usize) {
                 Some(asset) => {
