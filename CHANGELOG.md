@@ -8,6 +8,8 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Asset browser image thumbnails: PNG/JPEG/BMP assets load a 40px preview
+  (cached per path) beside their place button.
 - Material/export polish: layered vertex-colour texture paint (add/remove/
   reorder layers, alpha-over composite) now bakes into the editable mesh so
   it renders and undoes with the scene, and glTF export writes `COLOR_0`

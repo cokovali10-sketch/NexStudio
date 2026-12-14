@@ -1415,20 +1415,61 @@ impl App {
                                     continue;
                                 }
                                 let missing = self.asset_missing.get(i).copied().unwrap_or(false);
-                                if ui
-                                    .button(format!("▦ {}", asset.name))
-                                    .on_hover_text(&asset.path)
-                                    .clicked()
-                                {
-                                    let entity = nex_engine::Entity::from_asset(
-                                        asset.name.clone(),
-                                        i as u32,
-                                        Vec3::new(0.0, 0.5, 0.0),
-                                    );
-                                    let idx = self.scene.add(entity);
-                                    self.scene.selected = Some(idx);
-                                    self.log(Level::Info, format!("Placed asset '{}'", asset.name));
-                                }
+                                let path = asset.path.clone();
+                                let is_image = std::path::Path::new(&path)
+                                    .extension()
+                                    .and_then(|e| e.to_str())
+                                    .is_some_and(|e| {
+                                        matches!(
+                                            e.to_ascii_lowercase().as_str(),
+                                            "png" | "jpg" | "jpeg" | "bmp"
+                                        )
+                                    });
+                                let thumb = if is_image {
+                                    if !self.asset_thumbs.contains_key(&path) {
+                                        let tex = image::open(&path).ok().map(|img| {
+                                            let rgba = img.to_rgba8();
+                                            let small = image::imageops::thumbnail(&rgba, 40, 40);
+                                            let (w, h) = small.dimensions();
+                                            let color =
+                                                egui::ColorImage::from_rgba_unmultiplied(
+                                                    [w as usize, h as usize],
+                                                    small.as_raw(),
+                                                );
+                                            ctx.load_texture(
+                                                format!("asset-thumb-{path}"),
+                                                color,
+                                                egui::TextureOptions::LINEAR,
+                                            )
+                                        });
+                                        self.asset_thumbs.insert(path.clone(), tex);
+                                    }
+                                    self.asset_thumbs.get(&path).and_then(|t| t.clone())
+                                } else {
+                                    None
+                                };
+                                ui.horizontal(|ui| {
+                                    if let Some(tex) = &thumb {
+                                        ui.image((tex.id(), egui::vec2(26.0, 26.0)));
+                                    }
+                                    if ui
+                                        .button(format!("▦ {}", asset.name))
+                                        .on_hover_text(&asset.path)
+                                        .clicked()
+                                    {
+                                        let entity = nex_engine::Entity::from_asset(
+                                            asset.name.clone(),
+                                            i as u32,
+                                            Vec3::new(0.0, 0.5, 0.0),
+                                        );
+                                        let idx = self.scene.add(entity);
+                                        self.scene.selected = Some(idx);
+                                        self.log(
+                                            Level::Info,
+                                            format!("Placed asset '{}'", asset.name),
+                                        );
+                                    }
+                                });
                                 if missing {
                                     ui.label(
                                         RichText::new("⚠ missing file")

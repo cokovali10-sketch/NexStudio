@@ -161,6 +161,8 @@ pub(crate) struct App {
     pub(crate) paint_strength: f32,
     pub(crate) paint_color: [f32; 4],
     pub(crate) paint_meshes: std::collections::HashMap<usize, nex_engine::PaintableMesh>,
+    /// Lazily loaded image thumbnails for the asset browser (path -> texture).
+    pub(crate) asset_thumbs: std::collections::HashMap<String, Option<egui::TextureHandle>>,
     pub(crate) edit_mode: bool,
     pub(crate) select_mode: SelectMode,
     pub(crate) edit_all: bool,
@@ -315,6 +317,7 @@ impl App {
             paint_strength: 0.5,
             paint_color: [1.0, 0.0, 0.0, 1.0],
             paint_meshes: std::collections::HashMap::new(),
+            asset_thumbs: std::collections::HashMap::new(),
             edit_mode: false,
             select_mode: SelectMode::Vertex,
             edit_all: false,

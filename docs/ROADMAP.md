@@ -147,8 +147,8 @@ Demo: build a PBR material in the node graph, paint it, save and reuse it.
   alpha-over compositing, baked into the entity's editable mesh (rendered
   with vertex colours, undo/redo snapshots restore them) and exported via
   glTF `COLOR_0`/`TEXCOORD_0`.
-- 🟡 Asset browser: search filter + missing-file indicators done; folders,
-  previews and drag-and-drop remain.
+- 🟡 Asset browser: search filter + missing-file indicators + image
+  thumbnails done; folders and drag-and-drop remain.
 - Content-addressed asset cache and missing-asset recovery (indicators done).
 - HDRI environment import and skybox.
 
