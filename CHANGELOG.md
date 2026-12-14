@@ -8,6 +8,15 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Audio pitch/playback-rate: `PlayOptions::pitch` (0.25–4.0) and
+  `Mixer::set_voice_pitch`/`voice_pitch` resample voices in real time;
+  `synth_engine_loop` bakes a click-free additive engine hum and
+  `engine_pitch(normalized_speed)` maps 0→0.6× idle to 1→2.3× redline.
+  Scripts accept `sound <name> [pitch]`, and both editor play-mode and
+  `nex-player` pass the pitch into the mixer.
+- Tight rotated colliders: `GameLevel` computes the AABB of yawed boxes
+  (triggers, solids, hazards, pushers) instead of the oversized axis box,
+  so 45°/90° props collide where they look.
 - Vehicle/driving support (from DeadWheels' `games/deadwheels/GAPS.md`):
   engine `VehicleController` (throttle/steer/handbrake, bicycle-style yaw
   authority, reverse clamp, XZ circle collision with impact speed scrub,

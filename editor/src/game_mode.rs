@@ -195,6 +195,10 @@ impl App {
     }
 
     fn audio_play_collect(&self, at: Vec3) {
+        self.audio_play_sound(at, 1.0);
+    }
+
+    fn audio_play_sound(&self, at: Vec3, pitch: f32) {
         let (Some(clip), Ok(mut mixer)) = (self.audio_collect, self.audio.lock()) else {
             return;
         };
@@ -203,6 +207,7 @@ impl App {
             nex_audio::PlayOptions {
                 volume: 0.8,
                 position: Some(at),
+                pitch,
                 ..Default::default()
             },
         );
@@ -420,7 +425,7 @@ impl App {
         for text in &events.script_prints {
             self.log(Level::Info, format!("[script] {text}"));
         }
-        for name in &events.script_sounds {
+        for (name, pitch) in &events.script_sounds {
             if let Some(pos) = self
                 .scene
                 .entities
@@ -428,7 +433,7 @@ impl App {
                 .find(|e| &e.name == name)
                 .map(|e| e.transform.position)
             {
-                self.audio_play_collect(pos);
+                self.audio_play_sound(pos, *pitch);
             }
         }
         if events.hazard_hit {

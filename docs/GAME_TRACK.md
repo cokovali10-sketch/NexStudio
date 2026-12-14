@@ -50,6 +50,9 @@ roadmap (M0–M7) so the two can progress independently.
 - Vehicles: `VehicleController`, chase camera, cylinder primitive,
   `VehicleStart`, ground-probe/steer-around physics helpers, Vehicle and
   Garage Pad prefabs (from DeadWheels' GAPS list).
+- Audio: mixer playback-rate/pitch per voice, click-free engine-loop synth
+  and `engine_pitch(speed)` mapping (script `sound <name> [pitch]`).
+- Collision: yaw-aware tight AABBs for rotated solids/triggers/hazards.
 
 ## Gaps for a 60/144 Hz game
 

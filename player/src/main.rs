@@ -421,7 +421,7 @@ impl PlayerApp {
         for text in &events.script_prints {
             println!("script: {text}");
         }
-        for name in &events.script_sounds {
+        for (name, pitch) in &events.script_sounds {
             if let Some(pos) = self
                 .scene
                 .entities
@@ -435,6 +435,7 @@ impl PlayerApp {
                     nex_audio::PlayOptions {
                         volume: 0.8,
                         position: Some(pos),
+                        pitch: *pitch,
                         ..Default::default()
                     },
                 );

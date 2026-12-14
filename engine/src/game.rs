@@ -222,8 +222,21 @@ pub struct GameUpdate {
     pub trigger_exited: Vec<usize>,
     /// `print` output from gameplay scripts this frame.
     pub script_prints: Vec<String>,
-    /// Entity names whose `sound` should play once (script `sound` command).
-    pub script_sounds: Vec<String>,
+    /// `(entity name, pitch)` pairs whose `sound` should play once.
+    pub script_sounds: Vec<(String, f32)>,
+}
+
+/// Tight axis-aligned half-extents for a box of `scale` yawed by `yaw_deg`
+/// around Y: the AABB of the rotated box (vs. the oversized axis box).
+fn yaw_half(scale: Vec3, yaw_deg: f32) -> Vec3 {
+    let (s, c) = yaw_deg.to_radians().sin_cos();
+    let ax = scale.x.abs() * 0.5;
+    let az = scale.z.abs() * 0.5;
+    Vec3::new(
+        ax * c.abs() + az * s.abs(),
+        scale.y.abs() * 0.5,
+        ax * s.abs() + az * c.abs(),
+    )
 }
 
 /// A sinusoidal mover: the entity oscillates
@@ -302,7 +315,7 @@ pub enum ScriptCmd {
     MoveDt(String, Vec3),
     SetPos(String, Vec3),
     Spin(String, f32),
-    Sound(String),
+    Sound(String, f32),
     Prefab { prefab: String, at: String },
 }
 
@@ -325,7 +338,7 @@ pub enum ScriptCmd {
 /// `print <text>`, `move <name> dx dy dz` (per firing),
 /// `move_dt <name> dx dy dz` (units/sec, on_update),
 /// `set_pos <name> x y z`, `spin <name> deg_per_sec` (on_update),
-/// `sound <name>`, `prefab <PrefabName> <AnchorName>`.
+/// `sound <name> [pitch]`, `prefab <PrefabName> <AnchorName>`.
 pub fn parse_script(text: &str) -> (Vec<Vec<ScriptCmd>>, Vec<String>) {
     let mut sections: Vec<Vec<ScriptCmd>> = vec![Vec::new(); ScriptSection::COUNT];
     let mut errors = Vec::new();
@@ -367,7 +380,13 @@ pub fn parse_script(text: &str) -> (Vec<Vec<ScriptCmd>>, Vec<String>) {
             "hide" => name_arg(&mut errors).map(ScriptCmd::Hide),
             "toggle" => name_arg(&mut errors).map(ScriptCmd::Toggle),
             "teleport" => name_arg(&mut errors).map(ScriptCmd::Teleport),
-            "sound" => name_arg(&mut errors).map(ScriptCmd::Sound),
+            "sound" => match name_arg(&mut errors) {
+                Some(n) => match tokens.get(2) {
+                    Some(_) => num(2, &mut errors).map(|rate| ScriptCmd::Sound(n, rate)),
+                    None => Some(ScriptCmd::Sound(n, 1.0)),
+                },
+                None => None,
+            },
             "win" => Some(ScriptCmd::Win),
             "print" => {
                 let rest = line[5..].trim().trim_matches('"');
@@ -519,11 +538,7 @@ impl GameLevel {
                     continue;
                 }
                 GameplayRole::Trigger => {
-                    let mut half = Vec3::new(
-                        world.scale.x.abs() * 0.5,
-                        world.scale.y.abs() * 0.5,
-                        world.scale.z.abs() * 0.5,
-                    );
+                    let mut half = yaw_half(world.scale, world.rotation.y);
                     if matches!(
                         entity.mesh,
                         crate::scene::MeshSource::Primitive(Primitive::Plane)
@@ -578,11 +593,7 @@ impl GameLevel {
             if !entity.collides {
                 continue;
             }
-            let mut half = Vec3::new(
-                world.scale.x.abs() * 0.5,
-                world.scale.y.abs() * 0.5,
-                world.scale.z.abs() * 0.5,
-            );
+            let mut half = yaw_half(world.scale, world.rotation.y);
             // Flat primitives still need thickness so the player can stand on
             // a ground plane instead of falling through it.
             if matches!(
@@ -976,7 +987,7 @@ impl GameSession {
                     events.just_won = true;
                     return;
                 }
-                ScriptCmd::Sound(name) => events.script_sounds.push(name),
+                ScriptCmd::Sound(name, pitch) => events.script_sounds.push((name, pitch)),
                 ScriptCmd::Show(ref name)
                 | ScriptCmd::Hide(ref name)
                 | ScriptCmd::Toggle(ref name) => {
@@ -1041,11 +1052,7 @@ impl GameSession {
                         let e = &scene.entities[idx];
                         if e.visible && e.collides && matches!(e.gameplay, GameplayRole::None) {
                             let w = scene.world_transform(idx);
-                            let mut half = Vec3::new(
-                                w.scale.x.abs() * 0.5,
-                                w.scale.y.abs() * 0.5,
-                                w.scale.z.abs() * 0.5,
-                            );
+                            let mut half = yaw_half(w.scale, w.rotation.y);
                             if matches!(
                                 e.mesh,
                                 crate::scene::MeshSource::Primitive(Primitive::Plane)
@@ -1235,11 +1242,8 @@ impl GameSession {
         // Hazards: touch = back to spawn, one death counted.
         for &hz in &self.hazards {
             let w = scene.world_transform(hz);
-            let half = Vec3::new(
-                w.scale.x.abs() * 0.5,
-                (w.scale.y.abs() * 0.5).max(0.05),
-                w.scale.z.abs() * 0.5,
-            );
+            let mut half = yaw_half(w.scale, w.rotation.y);
+            half.y = half.y.max(0.05);
             let p = self.player.body.position;
             if (p.x - w.position.x).abs() <= half.x + PLAYER_HALF.x
                 && (p.y - w.position.y).abs() <= half.y + PLAYER_HALF.y
@@ -1258,11 +1262,8 @@ impl GameSession {
             for ei in 0..self.enemies.len() {
                 let def = self.enemies[ei];
                 let w = scene.world_transform(def.entity);
-                let half = Vec3::new(
-                    w.scale.x.abs() * 0.5,
-                    (w.scale.y.abs() * 0.5).max(0.05),
-                    w.scale.z.abs() * 0.5,
-                );
+                let mut half = yaw_half(w.scale, w.rotation.y);
+                half.y = half.y.max(0.05);
                 let p = self.player.body.position;
                 if (p.x - w.position.x).abs() <= half.x + PLAYER_HALF.x
                     && (p.y - w.position.y).abs() <= half.y + PLAYER_HALF.y
@@ -2299,6 +2300,40 @@ mod tests {
         // Marker hidden in the played copy, and not a collider.
         assert!(!level.scene.entities[3].visible);
         assert!(!level.collider_entities.contains(&Some(3)));
+    }
+
+    #[test]
+    fn yawed_colliders_use_tight_rotated_aabb() {
+        let mut scene = Scene::demo();
+        let mut barrier = Entity::new("Barrier", Primitive::Cube, Vec3::new(0.0, 0.5, 0.0));
+        barrier.transform.scale = Vec3::new(4.0, 1.0, 1.0);
+        barrier.transform.rotation.y = 90.0; // long axis now along Z
+        let barrier_idx = scene.add(barrier);
+        let mut crate45 = Entity::new("Crate45", Primitive::Cube, Vec3::new(5.0, 0.5, 0.0));
+        crate45.transform.scale = Vec3::new(2.0, 1.0, 1.0);
+        crate45.transform.rotation.y = 45.0;
+        let crate_idx = scene.add(crate45);
+
+        let level = GameLevel::from_scene(&scene);
+        let half_of = |entity: usize| {
+            let ci = level
+                .collider_entities
+                .iter()
+                .position(|e| *e == Some(entity))
+                .unwrap();
+            level.colliders[ci].half
+        };
+        let hb = half_of(barrier_idx);
+        assert!(
+            (hb.x - 0.5).abs() < 1e-4 && (hb.z - 2.0).abs() < 1e-4,
+            "barrier half {hb:?}"
+        );
+        let hc = half_of(crate_idx);
+        let expect = 1.5 * std::f32::consts::FRAC_1_SQRT_2;
+        assert!(
+            (hc.x - expect).abs() < 1e-3 && (hc.z - expect).abs() < 1e-3,
+            "crate half {hc:?}"
+        );
     }
 
     #[test]
