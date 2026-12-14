@@ -47,6 +47,8 @@ pub enum Modifier {
     Bevel { width: f32, segments: u32 },
     /// Recompute vertex normals area-weighted (larger faces pull harder).
     WeightedNormals,
+    /// Collapse vertices onto a `grid`-cell cubic lattice (game LOD/export).
+    Decimate { grid: u32 },
 }
 
 impl Modifier {
@@ -58,6 +60,7 @@ impl Modifier {
             Modifier::Solidify { .. } => "Solidify",
             Modifier::Bevel { .. } => "Bevel",
             Modifier::WeightedNormals => "Weighted Normals",
+            Modifier::Decimate { .. } => "Decimate",
         }
     }
 }
@@ -79,6 +82,10 @@ fn apply(mesh: &EditableMesh, m: &Modifier) -> EditableMesh {
         Modifier::Solidify { thickness } => solidify(mesh, *thickness),
         Modifier::Bevel { width, segments } => bevel(mesh, *width, *segments),
         Modifier::WeightedNormals => weighted_normals(mesh),
+        Modifier::Decimate { grid } => {
+            let data = crate::lod::decimate(&mesh.to_mesh_data(), *grid);
+            EditableMesh::from_mesh_data(&data)
+        }
     }
 }
 
@@ -578,6 +585,23 @@ mod tests {
             assert!(f.v[0] != f.v[1] && f.v[1] != f.v[2] && f.v[0] != f.v[2]);
             assert!(out.face_normal(f).length() > 0.5, "degenerate bevel face");
         }
+    }
+
+    #[test]
+    fn decimate_modifier_reduces_vertices() {
+        let cube = EditableMesh::from_mesh_data(&crate::mesh::cube(0.5, [1.0; 3]));
+        let out = apply_stack(&cube, &[Modifier::Decimate { grid: 4 }]);
+        assert!(out.vertices.len() < cube.vertices.len());
+        assert!(!out.faces.is_empty(), "decimation keeps real triangles");
+        assert!(
+            out.faces
+                .iter()
+                .all(|f| f.v.iter().all(|i| (*i as usize) < out.vertices.len()))
+        );
+        // A very coarse grid collapses toward a single cell and drops faces.
+        let coarse = apply_stack(&cube, &[Modifier::Decimate { grid: 1 }]);
+        assert!(coarse.vertices.len() <= 1);
+        assert!(coarse.faces.is_empty());
     }
 
     #[test]

@@ -1020,7 +1020,13 @@ cargo build -p nex-player --release"
             self.log(Level::Warn, "Paint: no selection");
             return;
         };
-        let base = match self.entity_base_mesh(index) {
+        let base = match self
+            .scene
+            .edit_meshes
+            .get(&index)
+            .map(|em| em.to_mesh_data())
+            .or_else(|| self.entity_base_mesh(index))
+        {
             Some(b) => b,
             None => {
                 self.log(Level::Error, "Paint: cannot build base mesh");
@@ -1043,6 +1049,13 @@ cargo build -p nex-player --release"
             self.paint_strength,
             self.paint_color,
         );
+        // Bake the composite into the entity's editable mesh: the renderer
+        // draws edit meshes with vertex colors, and undo snapshots (Scene)
+        // restore the previous paint state.
+        let colored = paintable.colored_mesh();
+        self.scene
+            .edit_meshes
+            .insert(index, nex_engine::EditableMesh::from_mesh_data(&colored));
         self.paint_meshes.insert(index, paintable);
         if affected > 0 {
             if let Some(r) = self.renderer.as_mut() {
@@ -1559,6 +1572,27 @@ mod tests {
         let trigger = &app.scene.entities[pad + 1];
         assert_eq!(trigger.gameplay, GameplayRole::Trigger);
         assert_eq!(trigger.parent, Some(pad));
+    }
+
+    #[test]
+    fn paint_bakes_into_edit_mesh_for_rendering() {
+        let mut app = App::new();
+        app.scene = Scene::demo();
+        app.scene.selected = Some(1);
+        app.paint_radius = 10.0;
+        app.paint_strength = 1.0;
+        app.paint_color = [1.0, 0.0, 0.0, 1.0];
+        app.apply_paint();
+        let em = app
+            .scene
+            .edit_meshes
+            .get(&1)
+            .expect("paint bakes edit mesh");
+        let v = em.vertices[0];
+        assert!(v.color[0] > 0.9 && v.color[1] < 0.1, "painted red: {v:?}");
+        assert!(app.paint_meshes.contains_key(&1));
+        let layers = app.paint_meshes[&1].layers.len();
+        assert_eq!(app.paint_meshes.get_mut(&1).unwrap().add_layer(), layers);
     }
 
     #[test]

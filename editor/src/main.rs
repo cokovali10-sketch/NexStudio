@@ -418,6 +418,16 @@ impl App {
             app.ensure_edit_mesh();
             app.apply_mesh_op(edit_mode::MeshOp::SubdivideSurface);
         }
+        // Smoke helper: bake a red paint layer onto the cube (visual check).
+        if std::env::args().any(|a| a == "--paint") {
+            if let Some(i) = app.scene.entities.iter().position(|e| e.name == "Cube") {
+                app.scene.selected = Some(i);
+            }
+            app.paint_radius = 10.0;
+            app.paint_strength = 1.0;
+            app.paint_color = [1.0, 0.1, 0.1, 1.0];
+            app.apply_paint();
+        }
         // Smoke helper: revolve the ground plane into a curved sheet (visual check).
         if std::env::args().any(|a| a == "--spin") {
             let target = app

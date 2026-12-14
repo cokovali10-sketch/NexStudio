@@ -44,7 +44,7 @@ video editing, full CAD accuracy.
   sculpt brushes, shape keys, auto-weight rigging.
 - Animation: clips, timeline, Hermite interpolation, state machine, NLA stack.
 - NEX integration: lint/run, scene import, optional FFI.
-- Quality: ~255 unit tests, headless smoke + screenshot, CI.
+- Quality: ~257 unit tests, headless smoke + screenshot, CI.
 
 **Honest gaps:** triangle-only mesh editing, normal-map/tangent robustness,
 shadows are a single 2048 map with 3×3 PCF (no cascades), post FX stop at
@@ -129,6 +129,7 @@ Demo: box-model a chair from a cube, add a mirror + bevel modifier, unwrap it.
   are now area-weighted in `recompute_normals`, with an explicit
   WeightedNormals stack entry.
 - ✅ Snap-to-vertex/edge/face translation.
+- ✅ Decimate modifier (vertex-cluster collapse, game LOD/export).
 - ✅ Unit grid emphasis lines in the viewport grid (every 10th line).
 - ✅ Capsule primitive (cylinder wall + hemisphere caps) in the renderer,
   glTF export, editor base meshes and UV editor.
@@ -142,7 +143,10 @@ Demo: build a PBR material in the node graph, paint it, save and reuse it.
   per-entity GPU texture bindings.
 - ✅ Texture import (PNG/JPEG/BMP) with sRGB base-colour decode and a
   generated mip chain. Remaining: KTX2/compression.
-- Texture painting into image layers with undo (vertex-colour paint exists).
+- ✅ Layered vertex-colour texture painting with undo: paint layers with
+  alpha-over compositing, baked into the entity's editable mesh (rendered
+  with vertex colours, undo/redo snapshots restore them) and exported via
+  glTF `COLOR_0`/`TEXCOORD_0`.
 - 🟡 Asset browser: search filter + missing-file indicators done; folders,
   previews and drag-and-drop remain.
 - Content-addressed asset cache and missing-asset recovery (indicators done).

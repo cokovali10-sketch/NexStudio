@@ -17,17 +17,21 @@ pub fn export_scene(scene: &Scene) -> Result<String, String> {
     let mut meshes: Vec<Value> = Vec::new();
     let mut nodes: Vec<Value> = Vec::new();
 
-    for entity in &scene.entities {
-        let data = match entity.mesh {
-            MeshSource::Primitive(p) => primitive_mesh(p),
-            MeshSource::Asset(_) => match &entity.mesh {
-                MeshSource::Asset(i) => scene
-                    .assets
-                    .get(*i as usize)
-                    .and_then(|a| crate::gltf_import::load(std::path::Path::new(&a.path)).ok())
-                    .unwrap_or_else(|| primitive_mesh(Primitive::Cube)),
-                _ => primitive_mesh(Primitive::Cube),
-            },
+    for (i, entity) in scene.entities.iter().enumerate() {
+        let data = if let Some(edited) = scene.edit_meshes.get(&i) {
+            edited.to_mesh_data()
+        } else {
+            match entity.mesh {
+                MeshSource::Primitive(p) => primitive_mesh(p),
+                MeshSource::Asset(_) => match &entity.mesh {
+                    MeshSource::Asset(i) => scene
+                        .assets
+                        .get(*i as usize)
+                        .and_then(|a| crate::gltf_import::load(std::path::Path::new(&a.path)).ok())
+                        .unwrap_or_else(|| primitive_mesh(Primitive::Cube)),
+                    _ => primitive_mesh(Primitive::Cube),
+                },
+            }
         };
 
         add_mesh(
@@ -183,6 +187,30 @@ fn add_mesh(
         None,
     );
 
+    // Vertex colors (paint + primitive tint) and UVs.
+    let colors: Vec<f32> = data.vertices.iter().flat_map(|v| v.color).collect();
+    let col_bytes = pack_f32_slice(&colors);
+    let col_view = add_buffer_view(bin, buffer_views, &col_bytes);
+    let col_acc = add_accessor(
+        accessors,
+        col_view,
+        3,
+        5126,
+        data.vertices.len() as u32,
+        None,
+    );
+    let uvs: Vec<f32> = data.vertices.iter().flat_map(|v| v.uv).collect();
+    let uv_bytes = pack_f32_slice(&uvs);
+    let uv_view = add_buffer_view(bin, buffer_views, &uv_bytes);
+    let uv_acc = add_accessor(
+        accessors,
+        uv_view,
+        2,
+        5126,
+        data.vertices.len() as u32,
+        None,
+    );
+
     // Indices.
     let idx_bytes = pack_u32_slice(&data.indices);
     let idx_view = add_buffer_view(bin, buffer_views, &idx_bytes);
@@ -197,7 +225,7 @@ fn add_mesh(
 
     meshes.push(json!({
         "primitives": [{
-            "attributes": { "POSITION": pos_acc, "NORMAL": nrm_acc },
+            "attributes": { "POSITION": pos_acc, "NORMAL": nrm_acc, "COLOR_0": col_acc, "TEXCOORD_0": uv_acc },
             "indices": idx_acc,
         }]
     }));
@@ -313,6 +341,9 @@ mod tests {
         let v: Value = serde_json::from_str(&json).unwrap();
         assert_eq!(v["asset"]["version"], "2.0");
         assert!(!v["nodes"].as_array().unwrap().is_empty());
+        let attrs = &v["meshes"][0]["primitives"][0]["attributes"];
+        assert!(attrs["COLOR_0"].is_number(), "vertex colors exported");
+        assert!(attrs["TEXCOORD_0"].is_number(), "UVs exported");
         assert!(
             v["buffers"][0]["uri"]
                 .as_str()

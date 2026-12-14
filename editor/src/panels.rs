@@ -2069,6 +2069,32 @@ impl App {
                         .size(11.0)
                         .color(Color32::from_gray(140)),
                 );
+                if let Some(i) = self.scene.selected
+                    && let Some(p) = self.paint_meshes.get_mut(&i)
+                {
+                    p.sync();
+                    ui.horizontal(|ui| {
+                        ui.label(format!("Layer {}/{}", p.active + 1, p.layers.len()));
+                        if ui.small_button("◀").on_hover_text("Lower layer").clicked() {
+                            p.active = p.active.saturating_sub(1);
+                        }
+                        if ui.small_button("▶").on_hover_text("Upper layer").clicked() {
+                            p.active = (p.active + 1).min(p.layers.len() - 1);
+                        }
+                        if ui.small_button("+").on_hover_text("Add layer").clicked() {
+                            p.add_layer();
+                        }
+                        if ui.small_button("−").on_hover_text("Remove layer").clicked() {
+                            p.remove_layer(p.active);
+                        }
+                    });
+                } else {
+                    ui.label(
+                        RichText::new("Paint once to create a paint layer stack.")
+                            .size(11.0)
+                            .color(Color32::from_gray(140)),
+                    );
+                }
                 if ui.button("Apply paint").clicked() {
                     self.execute_command("paint");
                 }

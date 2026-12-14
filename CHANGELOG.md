@@ -8,6 +8,12 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Material/export polish: layered vertex-colour texture paint (add/remove/
+  reorder layers, alpha-over composite) now bakes into the editable mesh so
+  it renders and undoes with the scene, and glTF export writes `COLOR_0`
+  vertex colours plus `TEXCOORD_0` UVs and prefers edited meshes. New
+  Decimate modifier (vertex-cluster collapse) in the modifier stack for
+  game LOD/export.
 - Modeling polish: `Capsule` primitive (cylinder wall + hemisphere caps,
   smooth normals, wrapped UVs) across renderer, glTF export and editor
   base/UV meshes, plus emphasized major grid lines every 10 units.

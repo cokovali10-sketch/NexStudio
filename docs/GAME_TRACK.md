@@ -53,6 +53,9 @@ roadmap (M0–M7) so the two can progress independently.
 - Audio: mixer playback-rate/pitch per voice, click-free engine-loop synth
   and `engine_pitch(speed)` mapping (script `sound <name> [pitch]`).
 - Collision: yaw-aware tight AABBs for rotated solids/triggers/hazards.
+- Paint/export: layered vertex-colour paint baked into editable meshes
+  (rendered + undoable), glTF `COLOR_0`/`TEXCOORD_0` export, Decimate
+  modifier for game LODs.
 
 ## Gaps for a 60/144 Hz game
 

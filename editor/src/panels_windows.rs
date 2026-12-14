@@ -54,6 +54,10 @@ impl App {
                     if ui.button("Weighted Normals").clicked() {
                         self.modifiers.push(nex_engine::Modifier::WeightedNormals);
                     }
+                    if ui.button("Decimate").clicked() {
+                        self.modifiers
+                            .push(nex_engine::Modifier::Decimate { grid: 12 });
+                    }
                 });
                 ui.separator();
                 let mut remove: Option<usize> = None;
@@ -127,6 +131,12 @@ impl App {
                                         .range(1..=8)
                                         .prefix("segments "),
                                 );
+                            });
+                        }
+                        nex_engine::Modifier::Decimate { grid } => {
+                            ui.horizontal(|ui| {
+                                ui.label("Grid cells");
+                                ui.add(egui::DragValue::new(grid).range(1..=128));
                             });
                         }
                         nex_engine::Modifier::WeightedNormals => {}
