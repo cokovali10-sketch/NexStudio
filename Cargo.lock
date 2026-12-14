@@ -2062,7 +2062,7 @@ dependencies = [
 
 [[package]]
 name = "nex-audio"
-version = "0.2.0"
+version = "1.0.0"
 dependencies = [
  "cpal",
  "nex-engine",
@@ -2070,14 +2070,14 @@ dependencies = [
 
 [[package]]
 name = "nex-build"
-version = "0.2.0"
+version = "1.0.0"
 dependencies = [
  "nex-engine",
 ]
 
 [[package]]
 name = "nex-editor"
-version = "0.2.0"
+version = "1.0.0"
 dependencies = [
  "egui",
  "egui-wgpu",
@@ -2098,7 +2098,7 @@ dependencies = [
 
 [[package]]
 name = "nex-engine"
-version = "0.2.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "bytemuck",
@@ -2121,7 +2121,7 @@ dependencies = [
 
 [[package]]
 name = "nex-player"
-version = "0.2.0"
+version = "1.0.0"
 dependencies = [
  "image",
  "nex-audio",
@@ -2133,7 +2133,7 @@ dependencies = [
 
 [[package]]
 name = "nex-scripting"
-version = "0.2.0"
+version = "1.0.0"
 dependencies = [
  "libloading",
 ]

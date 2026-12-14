@@ -8,6 +8,11 @@
 This document is the long-range plan. Short-term work lives in issues/commits;
 this file states the destination and the order we get there.
 
+> **v1.0 shipped (2026-12-14).** The stable release covers the studio scope
+> described here: modeling, UV/sculpt/rig, layered paint, materials, animation,
+> gameplay runtime, scripts, audio, cooking and the standalone player. Items
+> still listed as future work are deliberately out of the 1.0 scope.
+
 ---
 
 ## 1. Vision and pillars

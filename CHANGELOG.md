@@ -6,6 +6,16 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+_Nothing yet._
+
+## [1.0.0] - 2026-12-14
+
+First stable release: the studio is feature-complete for its documented
+scope — modeling (extrude/bevel/subdivide/Catmull-Clark/booleans/UV),
+layered vertex paint, materials and node graph, animation + rigging,
+gameplay tags with a first-person runtime, NEX scripts, audio with pitch,
+cooking/standalone player, and a CI-gated test suite.
+
 ### Added
 
 - Play-mode transport (Unity-like): pause/resume, single-frame step (`F10`
