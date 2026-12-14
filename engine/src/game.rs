@@ -316,7 +316,12 @@ pub enum ScriptCmd {
     SetPos(String, Vec3),
     Spin(String, f32),
     Sound(String, f32),
-    Prefab { prefab: String, at: String },
+    /// Set the simulation rate (Unity's `Time.timeScale`), clamped 0..=4.
+    TimeScale(f32),
+    Prefab {
+        prefab: String,
+        at: String,
+    },
 }
 
 /// Parse a gameplay script into per-section commands plus human-readable
@@ -338,7 +343,7 @@ pub enum ScriptCmd {
 /// `print <text>`, `move <name> dx dy dz` (per firing),
 /// `move_dt <name> dx dy dz` (units/sec, on_update),
 /// `set_pos <name> x y z`, `spin <name> deg_per_sec` (on_update),
-/// `sound <name> [pitch]`, `prefab <PrefabName> <AnchorName>`.
+/// `sound <name> [pitch]`, `time_scale <rate>`, `prefab <PrefabName> <AnchorName>`.
 pub fn parse_script(text: &str) -> (Vec<Vec<ScriptCmd>>, Vec<String>) {
     let mut sections: Vec<Vec<ScriptCmd>> = vec![Vec::new(); ScriptSection::COUNT];
     let mut errors = Vec::new();
@@ -388,6 +393,7 @@ pub fn parse_script(text: &str) -> (Vec<Vec<ScriptCmd>>, Vec<String>) {
                 None => None,
             },
             "win" => Some(ScriptCmd::Win),
+            "time_scale" => num(1, &mut errors).map(ScriptCmd::TimeScale),
             "print" => {
                 let rest = line[5..].trim().trim_matches('"');
                 Some(ScriptCmd::Print(rest.to_string()))
@@ -703,6 +709,8 @@ pub struct GameSession {
     pub elapsed: f32,
     pub final_time: Option<f32>,
     pub phase: GamePhase,
+    /// Global simulation rate (`0` freezes, `1` real time, `>1` fast forward).
+    pub time_scale: f32,
     /// Hazard resets this run.
     pub deaths: u32,
     spawn_feet: Vec3,
@@ -756,6 +764,7 @@ impl GameSession {
             elapsed: 0.0,
             final_time: None,
             phase: GamePhase::Playing,
+            time_scale: 1.0,
             deaths: 0,
             spawn_feet: level.spawn_feet,
             spawn_yaw_deg: level.spawn_yaw_deg,
@@ -777,6 +786,25 @@ impl GameSession {
             script_started: false,
             pending_script_prints,
         }
+    }
+
+    /// Advance exactly one frame while paused (editor step button / F10),
+    /// then return to the paused phase unless the step won the level.
+    pub fn step_frame(&mut self, dt: f32, input: PlayerInput, scene: &mut Scene) -> GameUpdate {
+        if self.phase != GamePhase::Paused {
+            return GameUpdate::default();
+        }
+        self.phase = GamePhase::Playing;
+        let events = self.update(dt, input, scene);
+        if self.phase == GamePhase::Playing {
+            self.phase = GamePhase::Paused;
+        }
+        events
+    }
+
+    /// Clamp and set the simulation rate (0..=4).
+    pub fn set_time_scale(&mut self, scale: f32) {
+        self.time_scale = scale.clamp(0.0, 4.0);
     }
 
     /// Enable/disable collision for every collider sourced from `entity`.
@@ -988,6 +1016,7 @@ impl GameSession {
                     return;
                 }
                 ScriptCmd::Sound(name, pitch) => events.script_sounds.push((name, pitch)),
+                ScriptCmd::TimeScale(rate) => self.set_time_scale(rate),
                 ScriptCmd::Show(ref name)
                 | ScriptCmd::Hide(ref name)
                 | ScriptCmd::Toggle(ref name) => {
@@ -1082,7 +1111,7 @@ impl GameSession {
         if self.phase != GamePhase::Playing {
             return events;
         }
-        let dt = dt.clamp(0.0, 0.1);
+        let dt = (dt * self.time_scale.clamp(0.0, 4.0)).clamp(0.0, 0.1);
 
         // Gameplay scripts: on_start fires once per run (re-armed by reset).
         if !self.script_started {
@@ -2111,6 +2140,37 @@ mod tests {
     }
 
     #[test]
+    fn script_time_scale_sets_the_run_clock_rate() {
+        let (sections, errors) = parse_script("on_start:\n  time_scale 0.5");
+        assert!(errors.is_empty(), "{errors:?}");
+        assert!(matches!(
+            sections[ScriptSection::OnStart.idx()].as_slice(),
+            [ScriptCmd::TimeScale(r)] if (*r - 0.5).abs() < 1e-6
+        ));
+
+        let mut scene = Scene::demo();
+        scene.entities[0].transform.position.y = -2.0;
+        let mut spawn = Entity {
+            gameplay: GameplayRole::PlayerStart,
+            script: Some("on_start:\n  time_scale 2".to_string()),
+            ..Entity::new("Spawn", Primitive::Cube, Vec3::new(0.0, 0.6, 0.0))
+        };
+        spawn.collides = false;
+        scene.add(spawn);
+
+        let level = GameLevel::from_scene(&scene);
+        let mut play = level.scene.clone();
+        let mut session = GameSession::from_level(level);
+        session.update(0.05, PlayerInput::default(), &mut play);
+        assert!((session.time_scale - 2.0).abs() < 1e-6);
+        // The rate takes effect from the next frame (dt was scaled before
+        // on_start ran), so one 2x frame advances 0.1 s on top of the 0.05.
+        assert!((session.elapsed - 0.05).abs() < 1e-5, "{}", session.elapsed);
+        session.update(0.05, PlayerInput::default(), &mut play);
+        assert!((session.elapsed - 0.15).abs() < 1e-5, "{}", session.elapsed);
+    }
+
+    #[test]
     fn script_on_enter_and_pickup_fire() {
         let mut scene = Scene::demo();
         scene.entities[0].transform.position.y = -2.0;
@@ -2372,5 +2432,55 @@ mod tests {
             assert!(e.visible);
             assert_eq!(e.transform.position, c.base_position);
         }
+    }
+
+    #[test]
+    fn time_scale_accelerates_and_freezes_the_run_clock() {
+        let level = GameLevel::from_scene(&Scene::demo());
+        let mut scene = level.scene.clone();
+        let mut session = GameSession::from_level(level);
+        assert_eq!(session.time_scale, 1.0);
+
+        session.set_time_scale(2.0);
+        session.update(0.05, PlayerInput::default(), &mut scene);
+        assert!((session.elapsed - 0.1).abs() < 1e-5, "2x clock");
+
+        // Zero freezes gameplay but the session stays playable.
+        session.set_time_scale(0.0);
+        let before = session.elapsed;
+        session.update(0.05, PlayerInput::default(), &mut scene);
+        assert_eq!(session.elapsed, before);
+        assert_eq!(session.phase, GamePhase::Playing);
+
+        // Out-of-range requests clamp.
+        session.set_time_scale(99.0);
+        assert_eq!(session.time_scale, 4.0);
+        session.set_time_scale(-3.0);
+        assert_eq!(session.time_scale, 0.0);
+    }
+
+    #[test]
+    fn paused_step_advances_exactly_one_frame() {
+        let level = GameLevel::from_scene(&Scene::demo());
+        let mut scene = level.scene.clone();
+        let mut session = GameSession::from_level(level);
+        session.toggle_pause();
+        assert_eq!(session.phase, GamePhase::Paused);
+
+        // Normal updates are inert while paused.
+        session.update(0.05, PlayerInput::default(), &mut scene);
+        assert_eq!(session.elapsed, 0.0);
+
+        let dt = 1.0 / 30.0;
+        session.step_frame(dt, PlayerInput::default(), &mut scene);
+        assert!((session.elapsed - dt).abs() < 1e-5);
+        assert_eq!(session.phase, GamePhase::Paused, "step re-pauses");
+
+        // A step call while playing is a no-op (the button is pause-only).
+        session.toggle_pause();
+        assert_eq!(session.phase, GamePhase::Playing);
+        let events = session.step_frame(dt, PlayerInput::default(), &mut scene);
+        assert!(events.collected_positions.is_empty());
+        assert!((session.elapsed - dt).abs() < 1e-5);
     }
 }

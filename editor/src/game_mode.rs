@@ -323,32 +323,68 @@ impl App {
         }
     }
 
+    /// Toggle pause/resume and keep cursor + audio in sync (keyboard/UI).
+    pub(crate) fn toggle_game_pause(&mut self) {
+        let Some(session) = self.game_session.as_mut() else {
+            return;
+        };
+        session.toggle_pause();
+        match session.phase {
+            GamePhase::Paused => {
+                self.set_game_cursor(false);
+                if let Ok(mut mixer) = self.audio.lock() {
+                    mixer.set_muted(true);
+                }
+                self.log(Level::Info, "Paused — P to resume, Esc to exit");
+            }
+            GamePhase::Playing => {
+                self.set_game_cursor(true);
+                self.apply_audio_settings();
+                self.log(Level::Info, "Resumed");
+            }
+            GamePhase::Won => {}
+        }
+    }
+
+    /// Restart the run from its spawn (keyboard/UI).
+    pub(crate) fn restart_game(&mut self) {
+        if let Some(session) = self.game_session.as_mut() {
+            session.reset(&mut self.scene);
+            self.set_game_cursor(true);
+            self.log(Level::Info, "Run restarted");
+        }
+    }
+
     /// Per-frame game update: input, fixed-step simulation, pickup bursts
     /// and the first-person camera (with a sprint FOV kick).
     pub(crate) fn update_game_mode(&mut self, dt: f32) {
         let bindings = self.scene.world.key_bindings.clone();
         let bound = |field: &str| bindings.get(field).and_then(egui_key_from_name);
-        let (mut input, restart, mut pause, save, load) = self.egui_ctx.input(|i| {
-            let held = |field: &str| bound(field).is_some_and(|k| i.key_down(k));
-            let pressed = |field: &str| bound(field).is_some_and(|k| i.key_pressed(k));
-            // Arrow keys always work as a supplement to the bound movement keys.
-            let f = (held("forward") || i.key_down(egui::Key::ArrowUp)) as i32
-                - (held("back") || i.key_down(egui::Key::ArrowDown)) as i32;
-            let r = (held("right") || i.key_down(egui::Key::ArrowRight)) as i32
-                - (held("left") || i.key_down(egui::Key::ArrowLeft)) as i32;
-            (
-                PlayerInput {
-                    move_forward: f as f32,
-                    move_right: r as f32,
-                    sprint: i.modifiers.shift || held("sprint"),
-                    jump_pressed: pressed("jump"),
-                },
-                pressed("restart"),
-                pressed("pause"),
-                pressed("save"),
-                pressed("load"),
-            )
-        });
+        let (mut input, restart, mut pause, save, load, step, scale_down, scale_up) =
+            self.egui_ctx.input(|i| {
+                let held = |field: &str| bound(field).is_some_and(|k| i.key_down(k));
+                let pressed = |field: &str| bound(field).is_some_and(|k| i.key_pressed(k));
+                // Arrow keys always work as a supplement to the bound movement keys.
+                let f = (held("forward") || i.key_down(egui::Key::ArrowUp)) as i32
+                    - (held("back") || i.key_down(egui::Key::ArrowDown)) as i32;
+                let r = (held("right") || i.key_down(egui::Key::ArrowRight)) as i32
+                    - (held("left") || i.key_down(egui::Key::ArrowLeft)) as i32;
+                (
+                    PlayerInput {
+                        move_forward: f as f32,
+                        move_right: r as f32,
+                        sprint: i.modifiers.shift || held("sprint"),
+                        jump_pressed: pressed("jump"),
+                    },
+                    pressed("restart"),
+                    pressed("pause"),
+                    pressed("save"),
+                    pressed("load"),
+                    i.key_pressed(egui::Key::F10),
+                    i.key_pressed(egui::Key::OpenBracket),
+                    i.key_pressed(egui::Key::CloseBracket),
+                )
+            });
 
         // Gamepad merges on top of the keyboard (axes clamp, edges OR in).
         if let Some(pad) = self.gamepad.as_mut() {
@@ -365,27 +401,19 @@ impl App {
             }
         }
 
-        if restart && let Some(session) = self.game_session.as_mut() {
-            session.reset(&mut self.scene);
-            self.set_game_cursor(true);
-            self.log(Level::Info, "Run restarted");
+        if restart {
+            self.restart_game();
         }
-        if pause && let Some(session) = self.game_session.as_mut() {
-            session.toggle_pause();
-            match session.phase {
-                GamePhase::Paused => {
-                    self.set_game_cursor(false);
-                    if let Ok(mut mixer) = self.audio.lock() {
-                        mixer.set_muted(true);
-                    }
-                    self.log(Level::Info, "Paused — P to resume, Esc to exit");
-                }
-                GamePhase::Playing => {
-                    self.set_game_cursor(true);
-                    self.apply_audio_settings();
-                    self.log(Level::Info, "Resumed");
-                }
-                GamePhase::Won => {}
+        if pause {
+            self.toggle_game_pause();
+        }
+
+        if let Some(session) = self.game_session.as_mut() {
+            if scale_down {
+                session.set_time_scale(session.time_scale - 0.1);
+            }
+            if scale_up {
+                session.set_time_scale(session.time_scale + 0.1);
             }
         }
 
@@ -400,7 +428,11 @@ impl App {
             let Some(session) = self.game_session.as_mut() else {
                 return;
             };
-            let events = session.update(dt, input, &mut self.scene);
+            let events = if step && session.phase == GamePhase::Paused {
+                session.step_frame(dt.min(1.0 / 30.0), input, &mut self.scene)
+            } else {
+                session.update(dt, input, &mut self.scene)
+            };
             let won_time = events
                 .just_won
                 .then(|| session.final_time.unwrap_or(session.elapsed));
@@ -497,6 +529,15 @@ impl App {
             return;
         };
 
+        // Play-mode frame: green while running, amber when paused and mint on
+        // a win, so the simulation state is readable at a glance.
+        let border = match session.phase {
+            GamePhase::Playing => Color32::from_rgba_unmultiplied(80, 220, 140, 200),
+            GamePhase::Paused => Color32::from_rgba_unmultiplied(240, 190, 90, 210),
+            GamePhase::Won => Color32::from_rgba_unmultiplied(140, 255, 220, 210),
+        };
+        painter.rect_stroke(rect.shrink(1.0), 0.0, Stroke::new(2.0_f32, border));
+
         // Crosshair.
         let c = rect.center();
         let arm = 7.0;
@@ -531,13 +572,18 @@ impl App {
         };
         let title = self.game_title.to_uppercase();
         let stats_line = format!(
-            "{:.0} fps · frame {:.1}/{:.1} ms · cpu {:.1} · gpu {:.1} ms · {} draws",
+            "{:.0} fps · frame {:.1}/{:.1} ms · cpu {:.1} · gpu {:.1} ms · {} draws{}",
             fps,
             p50,
             p99,
             stats.cpu_ms,
             stats.gpu_total_ms(),
             stats.draw_calls,
+            if (session.time_scale - 1.0).abs() > 0.005 {
+                format!(" · time ×{:.2}", session.time_scale)
+            } else {
+                String::new()
+            },
         );
         let longest = [title.len(), progress.len(), stats_line.len()]
             .into_iter()
@@ -598,7 +644,7 @@ impl App {
                 painter.text(
                     box_rect.center() + egui::vec2(0.0, 18.0),
                     Align2::CENTER_CENTER,
-                    "P resume · R restart · Esc editor",
+                    "P resume · F10 step · [ ] time scale · R restart · Esc editor",
                     FontId::proportional(14.0),
                     Color32::from_gray(180),
                 );
@@ -639,6 +685,78 @@ impl App {
                 );
             }
             GamePhase::Playing => {}
+        }
+
+        // Transport bar (Unity-like): pause/resume, single-step and a time
+        // scale slider, so play mode is drivable without memorising keys.
+        let mut toggle = false;
+        let mut step = false;
+        let mut restart_click = false;
+        let mut new_scale: Option<f32> = None;
+        {
+            let ctx = self.egui_ctx.clone();
+            egui::Area::new(egui::Id::new("play-transport"))
+                .anchor(Align2::CENTER_BOTTOM, egui::vec2(0.0, -52.0))
+                .order(egui::Order::Foreground)
+                .show(&ctx, |ui| {
+                    egui::Frame::window(&ctx.style())
+                        .fill(Color32::from_rgba_unmultiplied(7, 11, 19, 215))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                let running = session.phase == GamePhase::Playing;
+                                if ui
+                                    .button(if running { "⏸ Pause" } else { "▶ Resume" })
+                                    .clicked()
+                                {
+                                    toggle = true;
+                                }
+                                if ui
+                                    .add_enabled(
+                                        session.phase == GamePhase::Paused,
+                                        egui::Button::new("⏭ Step"),
+                                    )
+                                    .on_hover_text("Advance one 1/60 s frame (F10)")
+                                    .clicked()
+                                {
+                                    step = true;
+                                }
+                                if ui.button("⟲ Restart").clicked() {
+                                    restart_click = true;
+                                }
+                                ui.separator();
+                                ui.label("Speed");
+                                let mut scale = session.time_scale;
+                                if ui
+                                    .add(
+                                        egui::Slider::new(&mut scale, 0.0..=2.0)
+                                            .step_by(0.1)
+                                            .suffix("×"),
+                                    )
+                                    .changed()
+                                {
+                                    new_scale = Some(scale);
+                                }
+                            });
+                        });
+                });
+        }
+        if toggle {
+            self.toggle_game_pause();
+        }
+        if restart_click {
+            self.restart_game();
+        }
+        if let Some(scale) = new_scale
+            && let Some(session) = self.game_session.as_mut()
+        {
+            session.set_time_scale(scale);
+        }
+        if step && let Some(session) = self.game_session.as_mut() {
+            let events = session.step_frame(1.0 / 60.0, PlayerInput::default(), &mut self.scene);
+            for pos in &events.collected_positions {
+                self.spawn_collect_burst(*pos);
+                self.audio_play_collect(*pos);
+            }
         }
     }
 }

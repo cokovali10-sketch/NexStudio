@@ -56,6 +56,8 @@ roadmap (M0–M7) so the two can progress independently.
 - Paint/export: layered vertex-colour paint baked into editable meshes
   (rendered + undoable), glTF `COLOR_0`/`TEXCOORD_0` export, Decimate
   modifier for game LODs.
+- Play-mode transport: pause/step (`F10`), 0–2× time scale (slider, `[` `]`,
+  script `time_scale <rate>`) and a state-coloured viewport frame.
 
 ## Gaps for a 60/144 Hz game
 

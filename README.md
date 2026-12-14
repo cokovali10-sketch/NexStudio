@@ -4,7 +4,7 @@
 [![Latest release](https://img.shields.io/github/v/release/cokovali10-sketch/NexStudio)](https://github.com/cokovali10-sketch/NexStudio/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-2024-orange.svg)](Cargo.toml)
-[![Tests](https://img.shields.io/badge/tests-257-brightgreen.svg)](#features)
+[![Tests](https://img.shields.io/badge/tests-260-brightgreen.svg)](#features)
 
 A game development studio in Rust: a `wgpu` PBR engine, **NEX** scripting with
 hot reload, C++ hot paths with a pure-Rust fallback — and a built-in modeling
@@ -187,9 +187,13 @@ cargo run -p nex-editor -- --smoke 3   # headless render check, prints stats
   DSL stored per entity — `on_start` / `on_update` / `on_enter` / `on_exit` /
   `on_pickup` / `on_hazard` sections with commands like `show Door`,
   `spin Lamp 90`, `move_dt Platform 1 0 0`, `teleport Pad`,
-  `prefab BlockPrefab Spawn`, `sound Coin`, `win`, `print "…"`. The session
+  `prefab BlockPrefab Spawn`, `sound Coin`, `time_scale 0.5`, `win`,
+  `print "…"`. The session
   parses once (errors surface in the Inspector and as `[script]` prints),
   executes in editor play and `nex-player` identically.
+- **Play-mode transport**: pause/resume, single-frame step (F10) and a
+  0–2× time-scale slider (`[` / `]`, also settable from scripts with
+  `time_scale`) with a green/amber state frame around the viewport.
 - **Gamepad + rebindable keys**: gilrs gamepads work in editor play and
   `nex-player` (left stick move, right stick look, South jump, East/triggers
   sprint, Start pause; merges with keyboard). All ten actions are rebindable

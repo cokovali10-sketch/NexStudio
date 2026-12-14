@@ -8,6 +8,11 @@ versioning follows [SemVer](https://semver.org/spec/v2.0.0.html).
 
 ### Added
 
+- Play-mode transport (Unity-like): pause/resume, single-frame step (`F10`
+  or the Step button), 0–2× time-scale slider/`[` `]` keys and a
+  green/amber/mint viewport state frame. `GameSession` gains a clamped
+  `time_scale` (`set_time_scale`) plus `step_frame`, and scripts can set it
+  with `time_scale <rate>`.
 - Asset browser image thumbnails: PNG/JPEG/BMP assets load a 40px preview
   (cached per path) beside their place button.
 - Material/export polish: layered vertex-colour texture paint (add/remove/
