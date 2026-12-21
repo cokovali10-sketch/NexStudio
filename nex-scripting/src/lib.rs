@@ -6,10 +6,17 @@
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 use std::time::SystemTime;
+
+static NEX_EXE_CACHE: OnceLock<Option<PathBuf>> = OnceLock::new();
 
 /// Locate the NEX CLI: `$NEX_BIN`, `nex` on `PATH`, then a nearby dev checkout.
 pub fn nex_executable() -> Option<PathBuf> {
+    NEX_EXE_CACHE.get_or_init(discover_nex_executable).clone()
+}
+
+fn discover_nex_executable() -> Option<PathBuf> {
     if let Ok(p) = std::env::var("NEX_BIN") {
         let path = PathBuf::from(p);
         if path.is_file() {

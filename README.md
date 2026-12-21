@@ -4,7 +4,7 @@
 [![Latest release](https://img.shields.io/github/v/release/cokovali10-sketch/NexStudio)](https://github.com/cokovali10-sketch/NexStudio/releases/latest)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/rust-2024-orange.svg)](Cargo.toml)
-[![Tests](https://img.shields.io/badge/tests-260-brightgreen.svg)](#features)
+[![Tests](https://img.shields.io/badge/tests-277-brightgreen.svg)](#features)
 [![Status](https://img.shields.io/badge/status-v1.0%20stable-2ea44f.svg)](CHANGELOG.md)
 
 **Status: v1.0 — stable, feature-complete for the documented scope.** The
