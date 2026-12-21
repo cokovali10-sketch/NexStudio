@@ -313,4 +313,53 @@ mod tests {
         let lib = unsafe { NexLibrary::load(dll) }.expect("load dll");
         assert!(lib.nex_main().is_some(), "nex_main symbol exported");
     }
+
+    #[test]
+    fn nex_executable_caches_discovery_result() {
+        let first = nex_executable();
+        let second = nex_executable();
+        assert_eq!(first, second);
+        assert_eq!(nex_available(), first.is_some());
+    }
+
+    #[test]
+    fn diagnostic_report_default_and_formatting() {
+        let default_report = DiagnosticReport::default();
+        assert!(!default_report.ok);
+        assert!(default_report.output.is_empty());
+
+        let report = DiagnosticReport {
+            ok: true,
+            output: "all checks passed".to_string(),
+        };
+        let cloned = report.clone();
+        assert_eq!(cloned.ok, report.ok);
+        assert_eq!(cloned.output, report.output);
+        let debug = format!("{report:?}");
+        assert!(debug.contains("DiagnosticReport"));
+        assert!(debug.contains("all checks passed"));
+    }
+
+    #[test]
+    fn missing_toolchain_or_missing_target_returns_error_report() {
+        let missing_file = Path::new("definitely-missing-script.nex");
+        let missing_dir = Path::new("definitely-missing-project-dir");
+
+        if nex_executable().is_none() {
+            assert!(nex_version().is_none());
+            let expected = "NEX toolchain not found (set NEX_BIN or add `nex` to PATH)";
+            for report in [
+                lint_file(missing_file),
+                check_project(missing_dir),
+                run_script(missing_file),
+            ] {
+                assert!(!report.ok);
+                assert_eq!(report.output, expected);
+            }
+        } else {
+            let report = lint_file(missing_file);
+            assert!(!report.ok);
+            assert!(!report.output.is_empty());
+        }
+    }
 }
